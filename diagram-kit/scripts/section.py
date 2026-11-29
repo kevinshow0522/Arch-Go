@@ -1,8 +1,5 @@
-"""剖面类分析图：技术剖面和剖透视。
-
-技术剖面：剖到的结构实涂，后面看到的用细线；有轴线、毫米尺寸链和标高；树、人、车、路灯作配景。
-          分上下两条：上面是场地剖面，下面是放大的建筑剖面。
-剖透视：  剖到的结构用浓的实色，楼内按一点透视画成淡色和细线，人用对比色的剪影，天空用细线。"""
+"""技术剖面：剖到的结构实涂，后面看到的用细线；有轴线、毫米尺寸链和标高；树、人、车、路灯作配景。
+分上下两条：上面是场地剖面，下面是放大的建筑剖面。树、路灯、云这些配景的画法也在这里，剖轴测（cutaway.py）共用。"""
 import math, random
 from core import *
 from project import *
@@ -69,7 +66,7 @@ BAND_A = (10.9, 300, -160, 372)                       # 上面一条：场地剖
 BAND_B = (19.0, 590, -92, 960)                        # 下面一条：放大的建筑剖面
 NB = -72                                             # 剖切处建筑的北边（切口的里沿）
 FULL = {FH * 2, FH * 4, FH * 6}                      # 这几层的楼板在剖切处是完整的，其余几层被坡道的洞口断开
-AXES = (("A", NB + 0.5), ("B", -59), ("C", BZ1 - 0.5))   # 轴线：轴号和位置
+AXES = (("A", AXIS_A), ("B", AXIS_B), ("C", AXIS_C))      # 轴线：轴号和位置
 
 def use(band): T.k, T.x0, T.z0, T.y0 = band
 
@@ -163,10 +160,10 @@ def _building(detail, rnd):
     # 停着的车和车挡
     kinds = ("sedan", "sedan2", "coupe", "sedan", "sedan2", "coupe")
     for i in range(6):
-        z = -52.6 if i % 2 == 0 else -64.6; o.append(scar(z, i * FH, kind=kinds[i], fill=CTXL, flip=bool(i % 2)))
+        z = -52.6 if i % 2 == 0 else -66; o.append(scar(z, i * FH, kind=kinds[i], fill=CTXL, flip=bool(i % 2)))
         if detail: zz = z + (2.5 if not i % 2 else -2.5); o.append(spoly([(zz - .12, i * FH), (zz - .06, i * FH + .13), (zz + .06, i * FH + .13), (zz + .12, i * FH)], fill=INK2))
     # 屋顶：车、灯杆、面层
-    o.append(scar(-64.2, roof, kind="wagon")); o.append(scar(-52.4, roof, kind="sedan", flip=True))
+    o.append(scar(-66, roof, kind="wagon")); o.append(scar(-52.4, roof, kind="sedan", flip=True))
     for z, fl in ((-68.5, False), (-49.5, True)): o.append(lamp_at(*S(z, roof), T.k, h=3.6, flip=fl))
     # 剖到的：楼板、边梁、栏板和压顶
     for y in LEVELS:
@@ -250,7 +247,7 @@ def tech_section():
     clip = f'<clipPath id="secb"><rect x="{q0[0]}" y="{q0[1]}" width="{q1[0] - q0[0]:.1f}" height="{q1[1] - q0[1]:.1f}"/></clipPath>'
     b = [stree(-89.6, gy(-89.6), h=6.6, r=2.0, kind="column", tone=1, seed=3), _building(True, rnd), _ground(left - 4, right + 4, True)]
     b.append(sperson(-90.4, gy(-90.4), kind="dog")); b.append(sperson(-44.2, 0.15, kind="w2")); b.append(sperson(-43.2, 0.15, kind="b2", flip=True))
-    for i, z, kd in ((1, -50.2, "m2"), (2, -70.9, "b5"), (3, -57.5, "w3"), (4, -47.1, "shop"), (5, -61.5, "m1")): b.append(sperson(z, i * FH, fill=INK2, kind=kd, flip=bool(i % 2)))
+    for i, z, kd in ((1, -50.2, "m2"), (2, -71.2, "b5"), (3, -57.5, "w3"), (4, -48.2, "shop"), (5, -59.6, "m1")): b.append(sperson(z, i * FH, fill=INK2, kind=kd, flip=bool(i % 2)))
     for nm, z in AXES: b.append(line((S(z)[0], S(0, roof + 2.6)[1]), (S(z)[0], S(0, -3.5)[1]), stroke=INK2, stroke_width=.8, stroke_dasharray="12 4 2 4"))
     o.append(clip + f'<g clip-path="url(#secb)">{"".join(b)}</g>')
     ya = S(0, -3.5)[1]

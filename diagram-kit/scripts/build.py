@@ -8,7 +8,7 @@
 只用到 Python 标准库和 numpy。"""
 import argparse, json, shutil, sys
 from pathlib import Path
-import style, core, axon, maps, siteplan, section
+import style, core, axon, maps, siteplan, section, cutaway
 
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--palette", default="terracotta"); ap.add_argument("--palette-file"); ap.add_argument("--static", action="store_true")
 args = ap.parse_args()
@@ -18,9 +18,9 @@ palettes = dict(style.PALETTES)
 if args.palette_file: palettes.update(style.load(args.palette_file))
 if args.palette not in palettes: sys.exit(f"没有这套配色：{args.palette}。可选：{', '.join(palettes)}")
 
-loc, la = maps.location_scene(); tra, ti = maps.traffic_scene(); plan, pi = siteplan.plan_scene(); sect, si = section.tech_section()
-syms = loc + tra + "".join(axon.scene(s) for s in (1, 2, 3, 4)) + plan + sect
-defs = axon.DEFS + core.DEFS2 + siteplan.DEFS3 + maps.DEFS4 + maps.DEFS6 + section.defs()
+loc, la = maps.location_scene(); tra, ti = maps.traffic_scene(); plan, pi = siteplan.plan_scene(); sect, si = section.tech_section(); cut = cutaway.cutaway_scene()
+syms = loc + tra + "".join(axon.scene(s) for s in (1, 2, 3, 4)) + plan + sect + cut
+defs = axon.DEFS + core.DEFS2 + siteplan.DEFS3 + maps.DEFS4 + maps.DEFS6 + cutaway.DEFS8 + section.defs()
 
 # 每张图左栏的文字：图号、结论句、大数字、图例、要点。这是示例项目的内容，换项目时重写。
 AX = "250 190 1300 780"; MP = "200 130 1400 940"          # 底下小图的取景范围
@@ -50,6 +50,9 @@ PAGES = [
       legend=[["fill", "ink", "剖到的结构"], ["fill", "acc", "剖到的坡道"], ["dash", "ink2", "后面一条带上的坡道"], ["dashdot", "ink", "用地红线"], ["flowdash", "acc", "冬至正午的光线"], ["fill", "sand", "影子的范围"]],
       pts=[f"入口坡道 {si['run1']:g} m 升 3.3 m，坡度 {si['s1']}%", f"楼内直坡道 {si['run2']:g} m 升 3.3 m，坡度 {si['s2']}%；两条带隔层交替，布置是示意",
            f"冬至正午太阳高度角 {si['alt']}°（◐ 示例按北纬 32° 算），影长 {si['shadow']} m，离住宅还有 {si['clear']} m"]),
+ dict(sym="cut", tab="剖透视", crop="280 90 1500 1050", no="概念方案 · 剖面 · 剖透视（轴测画法）", title="切开东北角看：车从北边的切口上坡，六层停车，屋顶也停", big=["600", "车位", "六层加屋顶 · ◐ 按 32 ㎡ 一个车位估算"],
+      legend=[["fill", "ink", "剖到的楼板、梁、柱和坡道"], ["fill", "#f5c8bd", "坡道"], ["fill", "#c9b27a", "金属格栅"], ["dash", "ink2", "切掉部分的外轮廓"], ["fill", "sage", "树和绿地"]],
+      pts=["朝东的剖切面沿入口坡道的中线，和技术剖面是同一个位置", "朝北的剖切面过 B 轴，剖到柱和梁，后面是每层的车道", "一层没有切，留着看车位和进出的车道"])
 ]
 
 svg = f'<svg width="0" height="0" style="position:absolute" aria-hidden="true">{defs}{syms}</svg>'; pages = json.dumps(PAGES, ensure_ascii=False)

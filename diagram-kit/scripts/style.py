@@ -45,13 +45,13 @@ TREE_HI = "#c6d4b0"
 
 # ---------- 每个颜色属于哪个家族 ----------
 FAMILY = {
- "acc":   "#d4614b #983f30 #c2503a #e88d72 #c06b59 #d68675 #de8f7d #ecaa9b #f5c8bd #f8ddd6 #fbeeea",
+ "acc":   "#d4614b #983f30 #c2503a #e88d72 #c06b59 #d68675 #de8f7d #ecaa9b #f5c8bd",
  "green": "#a3bb92 #718d63 #cbdabd #6c8258 #748a5f #7f946a #80966b #8aa075 #8eaa7e #8fa579 #96aa80 #9fb388 #a2b48b #a9c08f #b0c19a #b3c69a #b8cba7 #bccba6 #c3d0a8 #c4d1ae #c6d4b0 #c9d6b8 #d3dcbf #e3ebd3",
  "flow":  "#458a92",
- "sand":  "#e0cf9f",
+ "sand":  "#e0cf9f #c9b27a #efe4c4",
  "warm":  "#9a968a #aeafa5 #b79f80 #b9b2a2 #c7c4bb #c9c2b2 #c9c9bf #cbc3b2 #cdcabf #d2d0c6 #d3ccbc #dad8cf #dfddd3 #dfded6 #e4ddcc #e9e2d0 #eae4d7 #eae8de #ebe4d5 #efe5d8 #efede5 #efeee7 #f1ebdd #f1ede3 #f2ecdf #f3ebd6 #f3eee2 #f4f1ea #f6f2e9 #f6f3ec #f7f4ec #fdfbf5",
  "paper": "#fcfcfa",
- "fixed": "#2f3737 #667170 #474d4d #8a908d #a3a9a5 #a6aca8 #b7bdb8 #cfd3cf #3f4638 #4a554e #bcc7c7 #cdd8d8 #cfd8d8 #dfdfda #e6eaea #e9eeee #f1f1ee #ffffff",
+ "fixed": "#2f3737 #667170 #474d4d #8a908d #a3a9a5 #a6aca8 #b7bdb8 #cfd3cf #3f4638 #4a554e #bcc7c7 #cdd8d8 #cfd8d8 #dfdfda #e6eaea #e9eeee #f1f1ee #ffffff #d8b59a #b98b6e",
 }
 _FAM = {h: f for f, hs in FAMILY.items() for h in hs.split()}
 # 页面样式和图例里也要用到的几个颜色，给个好认的变量名；其余的变量名是 k- 加色值
