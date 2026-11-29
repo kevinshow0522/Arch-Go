@@ -1,0 +1,58 @@
+"""生成整套样张页面。
+
+用法：python3 build.py <输出目录> [--palette 键名] [--palette-file 配色.json] [--static]
+  --palette       页面打开时默认用哪套配色，默认 terracotta（定稿配色）
+  --palette-file  加入用户给的配色，格式见 README
+  --static        只带 --palette 那一套，页面上不显示配色切换（给单套导出用）
+换项目数据：设环境变量 DIAGRAM_PROJECT=数据文件名（不带 .py），并改下面 PAGES 里每张图的文字。
+只用到 Python 标准库和 numpy。"""
+import argparse, json, shutil, sys
+from pathlib import Path
+import style, core, axon, maps, siteplan
+
+ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--palette", default="terracotta"); ap.add_argument("--palette-file"); ap.add_argument("--static", action="store_true")
+args = ap.parse_args()
+here = Path(__file__).resolve().parent; out = Path(args.out); (out / "base").mkdir(parents=True, exist_ok=True)
+for f in (here.parent / "assets" / "base").glob("*.jpg"): shutil.copy(f, out / "base" / f.name)        # 区位、交通的底图
+palettes = dict(style.PALETTES)
+if args.palette_file: palettes.update(style.load(args.palette_file))
+if args.palette not in palettes: sys.exit(f"没有这套配色：{args.palette}。可选：{', '.join(palettes)}")
+
+loc, la = maps.location_scene(); tra, ti = maps.traffic_scene(); plan, pi = siteplan.plan_scene()
+syms = loc + tra + "".join(axon.scene(s) for s in (1, 2, 3, 4)) + plan
+defs = axon.DEFS + core.DEFS2 + siteplan.DEFS3 + maps.DEFS4 + maps.DEFS6
+
+# 每张图左栏的文字：图号、结论句、大数字、图例、要点。这是示例项目的内容，换项目时重写。
+AX = "250 190 1300 780"; MP = "200 130 1400 940"          # 底下小图的取景范围
+loc_pts = [f"地铁换乘站在东北方向，直线 {la['metro']} m", f"商业中心 {la['dests']['商业中心']}，体育馆 {la['dests']['体育馆']}", f"下快速路后开 {la['drive']} km 到车行口"]
+PAGES = [
+ dict(sym="loc", tab="区位", crop=MP, no="场地分析 · 区位", title="基地在老城中心，1 km 内有商业中心、公园和地铁换乘站", big=[str(la["metro"]), "m", "到地铁换乘站的直线距离"],
+      legend=[["site", "acc", "基地"], ["hub", "acc", "目的地（圆里的图形表示类型）"], ["mi", "acc", "地铁换乘站"], ["flow", "acc", "主要联系：车从快速路过来"], ["flowdash", "acc", "次要联系：到目的地"], ["dotline", "acc", "步行联系：到地铁站"],
+              ["road", "grey", "快速路、主干路"], ["dash", "grey", "地铁线（点划线是铁路）"], ["ring", "grey", "地铁站"], ["fill", "#c9d6b8", "绿地"]], pts=loc_pts),
+ dict(sym="tra", tab="交通", crop=MP, no="场地分析 · 交通", title="车右进右出，人过一个路口去地铁",
+      big=[str(ti["walk"]), "m", f"步行到地铁换乘站，约 {ti['mins']} 分钟"],
+      legend=[["flow", "acc", "进场车流"], ["flowdash", "acc", "出场车流"], ["dotline", "acc", "步行路线"], ["mi", "acc", "地铁换乘站"], ["dash", "grey", "地铁线"], ["pt", "grey", "公交站"]],
+      pts=["进：车在西侧路口右转上和平路，再右转进场", "出：右转出场，到城东大道路口分流", f"人：出门过和平路和城东大道，走 {ti['walk']} m 到地铁换乘站"]),
+ dict(sym="s1", tab="范围", crop=AX, no="概念方案 · 体量推演 1/4", title="退线 6 m、限高 24 m，围出能建的盒子", big=["24", "m", "规划限高"],
+      legend=[["box", "sand", "可建范围"], ["dashdot", "ink", "用地红线"], ["dash", "ink2", "退线 6 m"], ["tri", "acc", "车行口"]], pts=["红线四边各退 6 m", "盒子 105 × 58 m，高 24 m"]),
+ dict(sym="s2", tab="体量", crop=AX, no="概念方案 · 体量推演 2/4", title="600 个车位，排成六层", big=["600", "车位", "每层约 100 个 · ◐ 按 32 ㎡ 一个车位估算"],
+      legend=[["box", "acc", "这一步新放入的体量"], ["dotline", "ink2", "可建范围的轮廓"], ["dashdot", "ink", "用地红线"]], pts=["层高 3.3 m，总高 19.8 m", "离 24 m 的限高还有 4.2 m"]),
+ dict(sym="s3", tab="退", crop=AX, no="概念方案 · 体量推演 3/4", title="北面后退 6 m，给对面住宅留出缓冲", big=["6", "m", "北面多退的距离"],
+      legend=[["hatch", "acc", "这一步拿掉的部分"], ["fill", "sage", "绿化缓冲"], ["arrow", "acc", "体量动作"]], pts=["回应矛盾 C1：北边临街，但对着住宅（策略 P3）", "缓冲带种两排树，中间留一条步道"]),
+ dict(sym="s4", tab="切", crop=AX, no="概念方案 · 体量推演 4/4", title="北面切开放坡道，正对车行口", big=None,
+      legend=[["hatch", "acc", "这一步拿掉的部分"], ["flow", "teal", "车行流线"], ["fill", "ramp", "坡道"], ["tri", "acc", "车行口"]], pts=["车进门就上坡（策略 P1）", "切口宽 20 m、进深 14 m；坡道尺寸是示意，待剖面检查"]),
+ dict(sym="plan", tab="总平面", crop=AX, no="概念方案 · 总平面", title="车走北面，人走西面，北侧留 17 m 绿带", big=None,
+      stats=[["用地面积", f"{pi['area']:,} m²".replace(",", " ")], ["基底面积", f"{pi['base']:,} m²".replace(",", " ")], ["建筑密度", f"{pi['density']}%"], ["层数 / 高度", "6 层 / 19.8 m"], ["建筑平面", "84 × 40 m"], ["北侧绿带", "17 m"], ["车位", "600 个 ◐"]],
+      legend=[["dashdot", "acc", "用地红线"], ["fill", "#c3d0a8", "草地和绿化缓冲"], ["fill", "ramp", "坡道"], ["tri", "acc", "车行出入口"], ["tri", "ink", "人行入口"]],
+      pts=["车从和平路右进右出，进门 17 m 后上坡道", "北侧 17 m 绿化缓冲，对着住宅", "人从西侧小广场进出"]),
+]
+
+svg = f'<svg width="0" height="0" style="position:absolute" aria-hidden="true">{defs}{syms}</svg>'; pages = json.dumps(PAGES, ensure_ascii=False)
+shown = {args.palette: palettes[args.palette]} if args.static else palettes
+pals = [dict(key=k, label=p.get("label", k), note=p.get("note", ""), accent=p.get("accent", style.BASE["accent"]), flow=p.get("flow", style.BASE["flow"])) for k, p in shown.items()]
+page = (here / "page.html").read_text(encoding="utf-8")
+page = (page.replace("__PALETTE_CSS__", style.css(shown, args.palette)).replace("__SYMBOLS__", style.to_vars(svg)).replace("__PAGES__", style.to_vars(pages))
+            .replace("__PALS__", json.dumps(pals, ensure_ascii=False)).replace("__CUSTOM__", style.custom_table()).replace("__DEFAULT_PAL__", args.palette)
+            .replace("__W__", str(core.W)).replace("__H__", str(core.H)))
+(out / "index.html").write_text(page, encoding="utf-8")
+print("ok", out / "index.html", len(page) // 1024, "KB;", "配色：" + "、".join(p["label"] for p in pals))
