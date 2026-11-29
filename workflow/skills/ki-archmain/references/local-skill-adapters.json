@@ -4,7 +4,7 @@
   "adapters": [
     {
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "f5d53f4ba90ceac18e077d8b94018a0447c5e1944979327732883325c0296e50",
+      "base_sha256": "a3290cbb2130be901d43f12ebde99771c45ee482facf987549fe6ef67dd6ffef",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/ki-design-interfaces/ki-archmain.txt",
       "interface": "ki-design"
@@ -25,15 +25,15 @@
     },
     {
       "target": "concept-scheme/SKILL.md",
-      "base_sha256": "93e973cfe25069ae41a716c2b89e3220075cffd86070a0b9b5015fdfc57a6b6f",
-      "anchor": "# 概念方案推演（05 章）v0.10",
+      "base_sha256": "eeb42f8e71e58db6994379e7fc4e207a753b8c8f0b90fb5240e8e4a6af92ea8e",
+      "anchor": "# 概念方案推演（05 章）v0.11",
       "source": "ki-archmain/references/ki-design-interfaces/concept-scheme.txt",
       "interface": "ki-design"
     },
     {
       "interface": "sketchup-modeling",
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "f5d53f4ba90ceac18e077d8b94018a0447c5e1944979327732883325c0296e50",
+      "base_sha256": "a3290cbb2130be901d43f12ebde99771c45ee482facf987549fe6ef67dd6ffef",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/sketchup-modeling-interfaces/ki-archmain.txt"
     },
@@ -47,8 +47,8 @@
     {
       "interface": "sketchup-modeling",
       "target": "concept-scheme/SKILL.md",
-      "base_sha256": "93e973cfe25069ae41a716c2b89e3220075cffd86070a0b9b5015fdfc57a6b6f",
-      "anchor": "# 概念方案推演（05 章）v0.10",
+      "base_sha256": "eeb42f8e71e58db6994379e7fc4e207a753b8c8f0b90fb5240e8e4a6af92ea8e",
+      "anchor": "# 概念方案推演（05 章）v0.11",
       "source": "ki-archmain/references/sketchup-modeling-interfaces/concept-scheme.txt"
     },
     {
@@ -61,7 +61,7 @@
     {
       "interface": "work-package-execution",
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "f5d53f4ba90ceac18e077d8b94018a0447c5e1944979327732883325c0296e50",
+      "base_sha256": "a3290cbb2130be901d43f12ebde99771c45ee482facf987549fe6ef67dd6ffef",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/execution-interfaces/ki-archmain.txt"
     }
