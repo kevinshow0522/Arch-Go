@@ -4,7 +4,7 @@
   "adapters": [
     {
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "a3290cbb2130be901d43f12ebde99771c45ee482facf987549fe6ef67dd6ffef",
+      "base_sha256": "a53c76112ddc3b8082d00b1343425413548e26f56d4d4db6034ed1d1616b1e4c",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/ki-design-interfaces/ki-archmain.txt",
       "interface": "ki-design"
@@ -33,7 +33,7 @@
     {
       "interface": "sketchup-modeling",
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "a3290cbb2130be901d43f12ebde99771c45ee482facf987549fe6ef67dd6ffef",
+      "base_sha256": "a53c76112ddc3b8082d00b1343425413548e26f56d4d4db6034ed1d1616b1e4c",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/sketchup-modeling-interfaces/ki-archmain.txt"
     },
@@ -54,14 +54,14 @@
     {
       "interface": "sketchup-modeling",
       "target": "architecture-analysis-diagrams/SKILL.md",
-      "base_sha256": "3b4b30df17dd4a2af563690e72ca0262f689a18e2f8790d00446ffd0aab91b04",
+      "base_sha256": "18ee1d2cf513d4a5893c35878805509453612f0e2def1019e2e4c32b83e8b59a",
       "anchor": "# 建筑设计分析图（建筑单体）",
       "source": "ki-archmain/references/sketchup-modeling-interfaces/architecture-analysis-diagrams.txt"
     },
     {
       "interface": "work-package-execution",
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "a3290cbb2130be901d43f12ebde99771c45ee482facf987549fe6ef67dd6ffef",
+      "base_sha256": "a53c76112ddc3b8082d00b1343425413548e26f56d4d4db6034ed1d1616b1e4c",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/execution-interfaces/ki-archmain.txt"
     }

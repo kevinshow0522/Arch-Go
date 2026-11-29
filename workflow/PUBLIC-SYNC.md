@@ -209,3 +209,19 @@
 检查（Node 22，云端容器）：项目服务测试 153 项，151 项通过、2 项 Windows 专项跳过、0 项失败；云端工作台 12 项通过；三份哈希清单与 `verify-source.mjs` 校验通过；`sync-skills` 重跑后仓库里 0 项变化。
 
 没有回装到任何已安装的 Skill 目录，没有重新发布云端站点。
+
+## 2026-11-29 第二次：新建 presentation-expression（07 章展示表达）
+
+接着上一条。2026-11-29 做了十一张分析图样张，用户逐张看过：地图、体量轴测、总平面三类是用户定稿；剖面、功能分区和流线、图表、图标，用户说“先这样可以了”。用户随后说“现在做”，把画法写进方法。上一条修订在另一个对话里同天合进 main，本条在它之上合并，07 的流程、包和版式都照上一条，没有改动。方法版本号仍为 1.30，最近修订日期仍为 2026-11-29。
+
+- 新增正本 skill `presentation-expression` v0.1：各类图都一样的规矩、六类图的画法、箭头节点和图标、配色、图和版式的分工、W7.1 每章怎么做、出图前核对。`kit/` 里是读项目数据生成矢量图的脚本、示例数据、两张公有领域的底图和公有领域的人车剪影素材（来源见 `kit/assets/entourage/SOURCES.md`）。
+- `ki-archmain`：第 3 节包表 W7.1–W7.3 的“展示表达 skill（待建）”改指它；第 11 节末段改写：画法细则在它里面，四套版式的模板文件和动效还没写；“暂用风格”从“skill 建成后去掉”改为“版式的模板文件也补进 skill 以后再去掉”。
+- `architecture-analysis-diagrams`：开头加一段写明分工（它管每张图讲什么、用哪个模板，新 skill 管怎么画；版式用第 11 节选的那一套）。
+- 正本 skill 从 7 个变成 8 个：`sync-skills.mjs` 的正本名单和三个同步测试的名单各加一项；整合包从 10 个变成 11 个。
+- 样张不进 skill，留在仓库根目录 `diagram-kit/samples/`，不在任何哈希清单里。
+
+随之更新：根目录 `SHA256SUMS.txt`；两处接口基线（`ki-archmain`、`architecture-analysis-diagrams`）；两个整合入口，新增一个整合包；`framework-catalog.json`（W7.1–W7.3 的所用 skill、`source_sha256`）；`references/revision-history.md`；`LOCAL-SHA256SUMS.txt`；两处工作台资产；`SOURCE-MANIFEST.json`；两份 README。
+
+检查（Node 22，云端容器）：见本次提交说明。
+
+没有回装到任何已安装的 Skill 目录，没有重新发布云端站点。画图脚本没有自动测试。

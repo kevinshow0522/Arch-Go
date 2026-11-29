@@ -5,13 +5,13 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 38996,
-      "sha256": "0599de4584271ab62b850247b4743239a8eaa498fae81d1b4694978df903fc87"
+      "bytes": 41258,
+      "sha256": "1896c2a64726be36e059bbafcb7bda9e9f1d6c5caa2f24eb378b0959979611f7"
     },
     {
       "path": "README.md",
-      "bytes": 3925,
-      "sha256": "f46ed814ec1fe23bdbc257233774073f92d9dce82f3f3fae752a06315ddb25ad"
+      "bytes": 3995,
+      "sha256": "ba40ee27cb66a8162e0a5602b38db818eecda37e26a7dd07d7ac0c30ab593f57"
     },
     {
       "path": "kigaga-workflow-v0.3/.gitattributes",
@@ -50,8 +50,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/assets/workbench.html",
-      "bytes": 682165,
-      "sha256": "58476a8b3978e810358fb9811151a7358576bb718e2297fc19252b903f806d39"
+      "bytes": 682266,
+      "sha256": "a25d3c6cfd2c8adf32cd1e50b0e128736f75941ad6db492e7b364478d3704ac0"
     },
     {
       "path": "kigaga-workflow-v0.3/check-windows.cmd",
@@ -160,8 +160,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/sync-skills.mjs",
-      "bytes": 16337,
-      "sha256": "a39d7b794f6a4867bd2371696db5e77199f6ed6d30132f93f33d2eb8a7d409c8"
+      "bytes": 16366,
+      "sha256": "58b654de96e5fb2847878cc8a2a90c4ed119e01a8797b51f744baf953fe6ece0"
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/tunnel-runtime.psm1",
@@ -335,8 +335,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/ki-design-skill-sync.test.mjs",
-      "bytes": 5634,
-      "sha256": "498c37b2396933da47a5103ce90e8d3340e595c789dfe1c539a6e017ea1edf90"
+      "bytes": 5660,
+      "sha256": "172dbe5281fbd8798dae6a544298dced708158d3fecee97daffc474093e1271b"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/local-probe.test.mjs",
@@ -390,8 +390,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/process-skill-sync.test.mjs",
-      "bytes": 2342,
-      "sha256": "1d6df5752d45ac5b0bf83681e84e71604aa012bd586196c37bf95d60a7ba29d5"
+      "bytes": 2368,
+      "sha256": "51a12bfa81c2790d6d20ea0a9d07e210a305d6cd2c2ff572aa48096a6cca70f7"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/process-ui.test.mjs",
@@ -445,8 +445,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/sketchup-skill-sync.test.mjs",
-      "bytes": 8505,
-      "sha256": "9c9b8bcc3f99df9a8c169b74444d4508f7715b0a99fdc7429fb2722eae62f586"
+      "bytes": 8531,
+      "sha256": "80a719be42f72ac3412901448503eb2e357e7eb9415da2b33d6f32abd5ce965d"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/snapshot-html.test.mjs",
@@ -1105,8 +1105,8 @@
     },
     {
       "path": "sites/ki-workbench/public/workbench-method.js",
-      "bytes": 32165,
-      "sha256": "c54d2d677016cd32c2dae72f8e90d4f1e3c81a7bbb9d76cfe44ad8b74b33cecf"
+      "bytes": 32266,
+      "sha256": "64a6f2400c7d3c65be4f41126f43b528f2942653d7471de6afb5ca61dec79e2a"
     },
     {
       "path": "sites/ki-workbench/public/workbench-runtime.js",
@@ -1275,8 +1275,8 @@
     },
     {
       "path": "skills/architecture-analysis-diagrams/SKILL.md",
-      "bytes": 12021,
-      "sha256": "49157d9c65e3b813e3cae7fd0d80325e4b6a662929ba30f7a6c19316608ff9ed"
+      "bytes": 12407,
+      "sha256": "3be6e6608dad474706772c30475109da27826cd034bc23801bd746ecbe54dd51"
     },
     {
       "path": "skills/architecture-analysis-diagrams/assets/分析图交互方案.html",
@@ -1326,12 +1326,12 @@
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
       "bytes": 35757,
-      "sha256": "31eb3fc4f931c2581290fc5c47301f5d1aef9861de271acb8d7f6949fe8b889a"
+      "sha256": "f951d9d1839ffa57a15025a224ab27d2b420f2c413f5af85b29de23628b167da"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
-      "bytes": 62241,
-      "sha256": "d48e85a6cc6b4e7b4da6d5dd126318203c72eeca7f57589ff8162123ebe9c1e7"
+      "bytes": 62418,
+      "sha256": "9f7fd7c1aace2a73c491f9d687be0bbd09cbb6fef45c02251136b8b709642b2d"
     },
     {
       "path": "skills/ki-archmain/legacy/README.md",
@@ -1430,8 +1430,8 @@
     },
     {
       "path": "skills/ki-archmain/references/framework-catalog.json",
-      "bytes": 59781,
-      "sha256": "30d28cf9d363365327cd9e9ff523db91a4cb9f0524531e4f3c062c9113a284b5"
+      "bytes": 59882,
+      "sha256": "4bd94f383276424df00ba8ff50fba9184670c8f31239dc13aa8ec21a6bbb44d9"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-entry.md",
@@ -1461,7 +1461,7 @@
     {
       "path": "skills/ki-archmain/references/local-skill-adapters.json",
       "bytes": 3077,
-      "sha256": "09627557d9e10e77a3e662783e2ec824680c44c1f32b8eec7bd96c665e63a627"
+      "sha256": "b84e425452f1479112d42716e5e8667136bc04ddc365f4f285da790a34c32450"
     },
     {
       "path": "skills/ki-archmain/references/mid-entry.md",
@@ -1475,8 +1475,8 @@
     },
     {
       "path": "skills/ki-archmain/references/revision-history.md",
-      "bytes": 31803,
-      "sha256": "907ed620f72bd7b7b1614e77867fab93a1d4d9a0c86ee261336daee6824de508"
+      "bytes": 33071,
+      "sha256": "3de09cccd1e5fa19fe2d7dd97cbf97d3703f2e9e8ec6753ec561e6882f47c022"
     },
     {
       "path": "skills/ki-archmain/references/sketchup-modeling-entry.md",
@@ -2257,6 +2257,236 @@
       "path": "skills/ki-design/崔愷本土设计_电子资源与方法台账_v0.4.xlsx",
       "bytes": 31113,
       "sha256": "40ee52b7cc552332dc34d17c4c9516175ff6a24d9c67eec6eadaa69d25e7f06f"
+    },
+    {
+      "path": "skills/presentation-expression/SKILL.md",
+      "bytes": 14332,
+      "sha256": "5186dd1a4fdd1e86b6ff0116cd4bca73ce4d6d4b6b29199a028b78c02edc654f"
+    },
+    {
+      "path": "skills/presentation-expression/kit/README.md",
+      "bytes": 10254,
+      "sha256": "8ffaac45ea1e87d072e2a42d9de3f84d828d08b8eb3a89bcd62256f0a0ff240e"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/base/city.jpg",
+      "bytes": 639884,
+      "sha256": "f0629cc616f0f1cece7ff51816be94508382e61d90a87aaaafe99d43d030cbd1"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/base/dist.jpg",
+      "bytes": 347894,
+      "sha256": "1fed401ce9dce80b892a1c9c4e111aa1987de8e9b7a6686dd16f35601726704c"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/SOURCES.md",
+      "bytes": 1854,
+      "sha256": "89cc966f7173d57483a3abc31851061d57ed1313ac309e5c4b00dc545e4c5b03"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/entourage.json",
+      "bytes": 364515,
+      "sha256": "9c67dae89944a964fd5c1067a53e101093a9dfd1d875f7f84f71667b66dbe888"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/13824.svg",
+      "bytes": 5193,
+      "sha256": "8850aded10a463248f3f83d56f02ca1c3265fc547aa4c3777795829c0bafdbc0"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/1652.svg",
+      "bytes": 95298,
+      "sha256": "f5d7e5e148a44f5bdedb3d05d45ef74d2e1292679bbdfad4e1d4e58909bc8861"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/190006.svg",
+      "bytes": 3587,
+      "sha256": "72b3c08c6440a9a3ebfeaa718767f412156117f3cbb664bfc318c8151cb34b8b"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/202072.svg",
+      "bytes": 6328,
+      "sha256": "ec7bd754ea5f92c493feaf876b25d91e76c58e6c7f2911d427030b7a2176a176"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/226095.svg",
+      "bytes": 22690,
+      "sha256": "ff9f1f429067446b32c887f032c3f9955d24d5cbc5247f1a581a3cbd676545ea"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/232991.svg",
+      "bytes": 6533,
+      "sha256": "dba9712408297e11b571eaf041b62644bdf26b683a126b2bedbaf621d548eb32"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/247372.svg",
+      "bytes": 3748,
+      "sha256": "af6d9c81c2221aa18474def71e0b8a7b131146d950f9d6a280fdd572aa0b4fc4"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/249626.svg",
+      "bytes": 61866,
+      "sha256": "593431b282085db915efcd67f73c673f71e67c1b570ba2d2b4aafef903584dad"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/252173.svg",
+      "bytes": 20504,
+      "sha256": "82b94b6350ffdb6a39af9d90c16d15e7672bc74fb5bce668eccb546396036e2e"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/262183.svg",
+      "bytes": 13528,
+      "sha256": "5ba0c74884c8840d545f4eebffa3d786bd66dcf8bba8fc8202e3498bcd01c75a"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/268051.svg",
+      "bytes": 7882,
+      "sha256": "157e958e8d5b204163e47d587505493aedbfe09e0893a73942d10cde76f68707"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/298220.svg",
+      "bytes": 28683,
+      "sha256": "3864faa7866cfe530def2c61ffeb2fb816662a31b70ceefea1fea83ece6b4694"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/307717.svg",
+      "bytes": 19611,
+      "sha256": "edb61229e7bfb00a2a81b1cb2038cb21d8bde2fcebaa9a0dbb0fb0ff812481f8"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/342177.svg",
+      "bytes": 3123,
+      "sha256": "acf4572f683bd1fd5a268e32e6ecaf2bf9df31f78a5b18647b0a18b930a299c4"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/345925.svg",
+      "bytes": 8319,
+      "sha256": "ef05265676275bf5a3273351926f0200306fdc4b071e0728b9ce907dd230d12a"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/4823.svg",
+      "bytes": 17564,
+      "sha256": "c44938f1901ab6b20d96ceab2b78c2d85c148066b9ccfdb69fa8176c260c28dc"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/6934.svg",
+      "bytes": 8424,
+      "sha256": "740d5f33150d8e5f3d98348f4d927befc53be176b7291d018f036512ee0fe4f9"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/77239.svg",
+      "bytes": 5703,
+      "sha256": "5ee8b2bedc557dd340b2eca6a13f4e6aa0ff36d486affb2f0a972f6b9f5dfe14"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/77251.svg",
+      "bytes": 6115,
+      "sha256": "ad166505bfeb96e353eaaf5559e5b97d5cc79994c2f888ba074965e758b69eec"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/78061.svg",
+      "bytes": 9299,
+      "sha256": "e11effa8be3e0a413b1cff310533a2c8d1e63ed1a14dc8063beff7c81deab68b"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/9799.svg",
+      "bytes": 15483,
+      "sha256": "5393080b59267450c7fb83e7f3e7e056b66ab84f5bb232b1f9921e6f4d9fd9e1"
+    },
+    {
+      "path": "skills/presentation-expression/kit/assets/entourage/raw/9801.svg",
+      "bytes": 21738,
+      "sha256": "0c47d879cc665964d3c891129cc41341ac6bd6923a86b44690a58169a82239c0"
+    },
+    {
+      "path": "skills/presentation-expression/kit/data/example_parking.py",
+      "bytes": 5217,
+      "sha256": "dd528e864e93c5c47519835771530f169a839911dbc95d32d90ecbd32ac67c4a"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/axon.py",
+      "bytes": 15220,
+      "sha256": "57f1eb8275fd82d1ea0a213708cfde6f8e712ef8e0f47eeba07b3c23cdc8facf"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/build.py",
+      "bytes": 10648,
+      "sha256": "377cc413a0dca85fa8707da9a12ed1bf13b73901c859c87ffe0ee4afe9e10a19"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/charts.py",
+      "bytes": 11758,
+      "sha256": "702a3edc63064f077bb55b5c80f9ab7ef397261c057d709f820ebd2b23cb78cd"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/core.py",
+      "bytes": 16769,
+      "sha256": "1ac17bf5a0bd93cedf95af37a489f66b887bbf4d038da5ca0df8e7629fc6191c"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/cutaway.py",
+      "bytes": 26238,
+      "sha256": "980b9cefaf5a5d17bd72270c8881781e9307f32734387e5cc2ecd19e1efb42f5"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/entourage.py",
+      "bytes": 3395,
+      "sha256": "c5226f717045c4046246fafdf97e4711549a1736881913902718838799789371"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/floorplan.py",
+      "bytes": 11159,
+      "sha256": "b2d255100b8b4309e116b35cd9c32f4de490b6b557a5a487538c6e4ccd8398a7"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/icons.py",
+      "bytes": 4660,
+      "sha256": "b50a9d9727417ae575fe7752701cfea7576339a2c8cf0d147f8edf2202e6dd11"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/layout.py",
+      "bytes": 1940,
+      "sha256": "b7b12fd5b2775abb74d5d014563ec73d41dc70b30efe56f4a06d616565347971"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/make_base.py",
+      "bytes": 1533,
+      "sha256": "724912769a8b74c238f1d681e1c41f9e3f8f6c642a400a22fa369d1dd6549ff7"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/make_entourage.py",
+      "bytes": 5675,
+      "sha256": "a96b34904e347cc1eb7e9f38ad36ec499f97a3a747ba0f438cd0539c93cc088b"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/maps.py",
+      "bytes": 22117,
+      "sha256": "7eb9d06dd20f5beb834cfa36b4e89167aa7ba6608d1ddc1caa0cce54b60d9af0"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/page.html",
+      "bytes": 17310,
+      "sha256": "331abbe1692b217009f8a384310e878377bd284ee79db7d19d6c9f5849f18ab9"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/project.py",
+      "bytes": 422,
+      "sha256": "38db90ff32cf3a806ad24de59eef881c90bf81ea4ff1cf457a13dfeb0e9141d3"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/section.py",
+      "bytes": 29123,
+      "sha256": "6991ed4c52d8c572554931ad13fea01b5ebdfb97cb17851cdb9e7c24f30ab8fd"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/siteplan.py",
+      "bytes": 15242,
+      "sha256": "63f20e573360e572acf96a38de7ac58aafa473f5119a8ad6513205cf9b943087"
+    },
+    {
+      "path": "skills/presentation-expression/kit/scripts/style.py",
+      "bytes": 6559,
+      "sha256": "a6aea54b3529a23c91902227456d10802731b4267932b64dadc3a2246cbfa1b6"
     },
     {
       "path": "skills/professional-sketchup-modeling/BUILD.json",

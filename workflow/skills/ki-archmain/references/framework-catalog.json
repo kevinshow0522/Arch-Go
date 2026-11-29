@@ -1,7 +1,7 @@
 {
   "framework_version": "0.4",
   "integration_date": "2026-10-26",
-  "source_sha256": "d48e85a6cc6b4e7b4da6d5dd126318203c72eeca7f57589ff8162123ebe9c1e7",
+  "source_sha256": "9f7fd7c1aace2a73c491f9d687be0bbd09cbb6fef45c02251136b8b709642b2d",
   "service_stages": {
     "0": "项目启动",
     "a": "项目策划",
@@ -2088,7 +2088,7 @@
         "c"
       ],
       "stage_note": "a/b/c",
-      "skill": "本 skill 第 11 节；画法用 architecture-analysis-diagrams、urban-design-analysis；版式用展示表达 skill（待建）",
+      "skill": "本 skill 第 11 节；画法用 presentation-expression（城市设计、片区规划项目用 urban-design-analysis），每张图用哪个模板看 architecture-analysis-diagrams",
       "chapter": "07",
       "chapter_end": false
     },
@@ -2104,7 +2104,7 @@
         "c"
       ],
       "stage_note": "a/b/c",
-      "skill": "本 skill 第 11 节；展示表达 skill（待建）",
+      "skill": "本 skill 第 11 节；presentation-expression（版式的模板文件待补）",
       "chapter": "07",
       "chapter_end": false
     },
@@ -2119,7 +2119,7 @@
         "c"
       ],
       "stage_note": "b/c",
-      "skill": "展示表达 skill（待建）＋ architecture-analysis-diagrams 交互方案",
+      "skill": "presentation-expression（交互和动效还没写）＋ architecture-analysis-diagrams 交互方案",
       "chapter": "07",
       "chapter_end": false
     },
