@@ -1,0 +1,172 @@
+<title>KI 分析图样张</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@200;300;500;600&family=Noto+Sans+SC:wght@300;400;500;700&display=swap">
+<style>
+/* 一张白纸：左栏放结论、数字、图例、要点；右边是扁平矢量画法的图；下面一排小图，点哪张换哪张。
+   图是脚本由几何数据直接生成的 SVG，没有渲染。图板是“纸”，不随深浅主题变；图上的颜色全部走配色变量。 */
+:root{
+  --chrome-bg:#eeeeeb; --chrome-fg:#1d1f21; --chrome-muted:#6b6f73; --chrome-line:#d9d9d5;
+  --hair:rgba(47,55,55,.16);
+  --font-cn:"Noto Sans SC","PingFang SC","Microsoft YaHei","Hiragino Sans GB","WenQuanYi Zen Hei",sans-serif;
+  --font-num:"Barlow","Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --chrome-bg:#151719; --chrome-fg:#e9e9e6; --chrome-muted:#9ea2a6; --chrome-line:#2f3236; color-scheme:dark } }
+:root[data-theme="dark"]{ --chrome-bg:#151719; --chrome-fg:#e9e9e6; --chrome-muted:#9ea2a6; --chrome-line:#2f3236; color-scheme:dark }
+/* 配色：每套一组变量，由 style.py 生成；data-pal 切换 */
+__PALETTE_CSS__
+html,body{height:100%}
+[hidden]{display:none!important}
+body{background:var(--chrome-bg);color:var(--chrome-fg);font-family:var(--font-cn);font-size:13px;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;padding-block:12px;letter-spacing:.06em}
+.top small{color:var(--chrome-muted);font-weight:300;letter-spacing:.04em}
+.pal{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:6px;letter-spacing:.02em}
+.pal>span{font-size:12px;color:var(--chrome-muted);margin-right:2px}
+.pal button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--chrome-line);background:transparent;color:var(--chrome-fg);border-radius:999px;padding:3px 11px 3px 5px;cursor:pointer;font-size:12px;white-space:nowrap}
+.pal button[aria-pressed="true"]{border-color:var(--chrome-fg);background:color-mix(in srgb,var(--chrome-fg) 7%,transparent)}
+.pal button i{width:15px;height:15px;border-radius:50%;background:linear-gradient(90deg,var(--a) 50%,var(--f) 50%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.pal label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--chrome-muted);margin-left:6px;white-space:nowrap}
+.pal input[type=color]{width:26px;height:22px;padding:0;border:1px solid var(--chrome-line);border-radius:5px;background:none;cursor:pointer}
+.stage{container-type:size;display:flex;align-items:center;justify-content:center;min-height:0;min-width:0}
+.board{position:relative;width:min(100cqw,calc(100cqh * 16 / 9));aspect-ratio:16/9;background:var(--paper);color:var(--ink);container-type:inline-size;overflow:hidden;
+  display:grid;grid-template-columns:25% 1fr;box-shadow:0 0 0 1px var(--chrome-line),0 22px 48px -24px rgba(0,0,0,.3)}
+.side{display:flex;flex-direction:column;gap:1.3cqw;padding:2.6cqw 2.4cqw 2.2cqw 2.4cqw;min-width:0;position:relative;z-index:1;background:linear-gradient(to right,var(--paper) 90%,rgba(252,252,250,0))}
+.figno{font-family:var(--font-num);font-weight:500;font-size:max(9px,.78cqw);letter-spacing:.2em;color:var(--ink-2);display:flex;align-items:center;gap:.7cqw}
+.figno::before{content:"";width:1.8cqw;height:1.5px;background:var(--accent)}
+.title{font-weight:500;font-size:1.56cqw;line-height:1.45;letter-spacing:.04em;word-break:keep-all;overflow-wrap:anywhere;margin:0}
+.big{display:grid;grid-template-columns:auto 1fr;align-items:end;column-gap:.5cqw;color:var(--accent)}
+.big b{font-family:var(--font-num);font-weight:200;font-size:5.6cqw;line-height:.76;letter-spacing:-.02em}
+.big i{font-style:normal;font-weight:500;font-size:1.05cqw;padding-bottom:.2cqw}
+.big em{grid-column:1 / -1;font-style:normal;font-size:max(9px,.78cqw);color:var(--ink-2);margin-top:.8cqw;letter-spacing:.04em;line-height:1.5}
+.stats{display:grid;grid-template-columns:auto 1fr;gap:.45cqw 1.2cqw;margin:0;font-size:max(9px,.82cqw);letter-spacing:.04em}
+.stats dt{color:var(--ink-2)} .stats dd{margin:0;font-family:var(--font-cn);font-weight:500;font-size:max(10px,.95cqw);text-align:right;font-variant-numeric:tabular-nums}
+.sec{border-top:1px solid var(--hair);padding-top:.9cqw;display:grid;gap:.5cqw}
+.sec h3{margin:0 0 .15cqw;font-family:var(--font-num);font-weight:600;font-size:max(8px,.66cqw);letter-spacing:.24em;color:var(--ink-3)}
+.lg{display:flex;align-items:center;gap:.7cqw;font-size:max(9px,.8cqw);letter-spacing:.04em}
+.lg svg{width:2.4cqw;height:1.1cqw;flex:none;overflow:visible}
+.lu{display:flex;flex-wrap:wrap;gap:.4cqw 1cqw;font-size:max(9px,.78cqw);letter-spacing:.04em;margin-bottom:.2cqw}.lu span{white-space:nowrap}.lu i{display:inline-block;width:1.05cqw;height:1.05cqw;margin-right:.4cqw;vertical-align:-.16cqw}
+.pt{display:grid;grid-template-columns:auto 1fr;gap:.7cqw;align-items:start;font-size:max(9px,.8cqw);line-height:1.55;letter-spacing:.03em}
+.num{font-family:var(--font-num);font-weight:600;font-size:max(8px,.7cqw);width:1.5cqw;height:1.5cqw;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--paper)}
+.fade{transition:opacity .3s ease}.swap .fade{opacity:0}
+.main{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
+.view{position:relative;min-height:0;overflow:hidden;margin-left:-7cqw;-webkit-mask-image:linear-gradient(to right,transparent 0,#000 13cqw);mask-image:linear-gradient(to right,transparent 0,#000 13cqw)}
+.view svg.pic{position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;transition:opacity .6s ease,visibility 0s .6s}
+.view svg.pic.on{opacity:1;visibility:visible;transition:opacity .6s ease}
+svg text.cn{font-family:var(--font-cn)} svg text.nm{font-family:var(--font-num)}
+.grain{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;mix-blend-mode:multiply;opacity:.35}
+.thumbs{display:grid;grid-template-columns:repeat(var(--n,7),1fr);gap:.6cqw;padding:.6cqw 1.6cqw .8cqw .4cqw;align-content:center}
+.th{border:0;padding:0;background:none;cursor:pointer;display:grid;gap:.3cqw;text-align:left;min-width:0}
+.th svg{display:block;width:100%;height:5.2cqw;outline:1px solid var(--hair);background:var(--paper)}
+.th em{font-style:normal;font-family:var(--font-num);font-size:max(8px,.66cqw);letter-spacing:.14em;color:var(--ink-2);white-space:nowrap}
+.th em b{font-family:var(--font-cn);font-weight:400;letter-spacing:.08em;margin-left:.4em}
+.th[aria-current="true"] svg{outline:1.5px solid var(--accent)}
+.th[aria-current="true"] em{color:var(--accent-d)}
+.bottom{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding-block:12px;font-size:11.5px;color:var(--chrome-muted)}
+.nav{margin-left:auto;display:flex;gap:8px}
+.btn{border:1px solid var(--chrome-line);background:transparent;color:var(--chrome-fg);border-radius:999px;padding:4px 12px;cursor:pointer}
+.btn:disabled{opacity:.3;cursor:default}
+@media (max-width:760px){
+  body{grid-template-rows:auto auto auto;height:auto;min-height:100%}
+  .stage{container-type:inline-size;display:block}
+  .board{width:100%;aspect-ratio:auto;display:flex;flex-direction:column;box-shadow:none}
+  .main{order:1}.view{aspect-ratio:3/2;margin-left:0;-webkit-mask-image:none;mask-image:none}.side{order:2;border-top:1px solid var(--hair);padding:18px 14px;gap:12px}
+  .title{font-size:18px}.big b{font-size:52px}.big i{font-size:13px}.big em,.lg,.pt,.stats,.lu{font-size:12px}.lu{gap:4px 12px}.lu i{width:12px;height:12px;margin-right:5px;vertical-align:-2px}.stats dd{font-size:14px}.lg svg{width:28px;height:12px}.num{width:18px;height:18px;font-size:10px}
+  .thumbs{grid-template-columns:repeat(4,1fr);padding:8px 12px;gap:8px}.th svg{height:46px}.th em{font-size:10px}
+}
+@media (prefers-reduced-motion: reduce){ .view svg.pic,.fade{transition:none} }
+</style>
+
+__SYMBOLS__
+<header class="top"><span>示例停车楼 · 分析图样张</span><small>项目、地名和数字均为虚构</small>
+  <div class="pal" id="pal" role="group" aria-label="配色"><span>配色</span></div></header>
+<main class="stage">
+  <div class="board">
+    <aside class="side" id="side">
+      <div class="figno fade" id="figno"></div>
+      <h1 class="title fade" id="ttl"></h1>
+      <div class="big fade" id="big"><b></b><i></i><em></em></div>
+      <dl class="stats fade" id="stats"></dl>
+      <div class="sec fade" id="legend"></div>
+      <div class="sec fade" id="points"></div>
+    </aside>
+    <section class="main">
+      <div class="view" id="view">
+        <svg class="grain" aria-hidden="true"><filter id="gr"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .45  0 0 0 0 .42  0 0 0 .2 0"/></filter><rect width="100%" height="100%" filter="url(#gr)"/></svg>
+      </div>
+      <nav class="thumbs" id="thumbs" aria-label="全部图"></nav>
+    </section>
+  </div>
+</main>
+<footer class="bottom"><span id="pageNo"></span><div class="nav"><button class="btn" id="prev" aria-label="上一张">←</button><button class="btn" id="next" aria-label="下一张">→</button></div></footer>
+
+<script>
+const PAGES=__PAGES__;
+const $=id=>document.getElementById(id);
+const COL={grey:"var(--grey)",acc:"var(--accent)",accd:"var(--accent-d)",sage:"var(--green)",teal:"var(--flow)",ink:"var(--ink)",ink2:"var(--ink-2)",sand:"var(--sand)",ramp:"var(--ramp)"};
+function sym(k,c){const col=COL[c]||(c&&(c[0]==="#"||c.startsWith("var("))?c:"var(--ink)"), v=s=>`<svg viewBox="0 0 24 11">${s}</svg>`;
+  return {
+   box:v(`<rect x="1" y="1" width="22" height="9" fill="${col}" fill-opacity=".5" stroke="${c==="acc"?"var(--accent-d)":"var(--ink)"}" stroke-width=".9" ${c==="acc"?"":"stroke-dasharray='3 2'"}/>`),
+   dashdot:v(`<path d="M0 5.500H24" stroke="${col}" stroke-width="1.3" stroke-dasharray="7 2 1.200 2"/>`),
+   dash:v(`<path d="M0 5.500H24" stroke="${col}" stroke-width="1" stroke-dasharray="3 3"/>`),
+   line:v(`<path d="M0 5.500H24" stroke="${col}" stroke-width="2"/>`),
+   dotline:v(`<path d="M1 5.500H24" stroke="${col}" stroke-width="1.800" stroke-dasharray="0.100 3.600" stroke-linecap="round"/>`),
+   hatch:v(`<defs><pattern id="lh" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><line y2="3" stroke="var(--accent)" stroke-width=".8"/></pattern></defs><rect x="1" y="1" width="22" height="9" fill="url(#lh)" stroke="var(--accent)" stroke-width=".9" stroke-dasharray="3 2"/>`),
+   fill:v(`<rect x="1" y="1" width="22" height="9" fill="${col}"/>`),
+   flow:v(`<path d="M0 5.500H17" stroke="${col}" stroke-width="2.200"/><path d="M16 1.500L23 5.500L16 9.500Z" fill="${col}"/>`),
+   flowdash:v(`<path d="M0 5.500H17" stroke="${col}" stroke-width="2" stroke-dasharray="5 3"/><path d="M16 1.500L23 5.500L16 9.500Z" fill="${col}"/>`),
+   metro:v(`<path d="M0 5.500H24" stroke="${col}" stroke-width="5" opacity=".25"/><path d="M0 5.500H24" stroke="${col}" stroke-width="1.400" stroke-dasharray="6 3"/>`),
+   road:v(`<path d="M0 3H24" stroke="${col}" stroke-width="3"/><path d="M0 8.500H24" stroke="${col}" stroke-width="1.400"/>`),
+   arc:v(`<path d="M1 9.500Q11 -3 19 5.500" fill="none" stroke="${col}" stroke-width="1.600"/><path d="M16 1.500L22.500 7L15 8Z" fill="${col}"/>`),
+   site:v(`<circle cx="12" cy="5.500" r="5.500" fill="${col}" fill-opacity=".22"/><circle cx="12" cy="5.500" r="3.500" fill="${col}"/>`),
+   hub:v(`<circle cx="12" cy="5.500" r="5.200" fill="none" stroke="${col}" stroke-width=".9"/><circle cx="12" cy="5.500" r="3.200" fill="${col}"/>`),
+   prim:v(`<path d="M5 5.500H19" stroke="${col}" stroke-width="2.800"/><path d="M0 5.500L6.500 1.500V9.500Z" fill="${col}"/><path d="M24 5.500L17.500 1.500V9.500Z" fill="${col}"/>`),
+   sec:v(`<path d="M5 5.500H19" stroke="${col}" stroke-width="1.500" stroke-dasharray="4 2.500"/><path d="M0 5.500L5 2.500V8.500Z" fill="${col}"/><path d="M24 5.500L19 2.500V8.500Z" fill="${col}"/>`),
+   sitebox:v(`<rect x="1" y="1" width="22" height="9" fill="${col}" fill-opacity=".5" stroke="var(--ink)" stroke-width=".9" stroke-dasharray="3 2"/>`),
+   disc:v(`<circle cx="12" cy="5.500" r="5.200" fill="${col}" fill-opacity=".3" stroke="var(--ink)" stroke-width=".8" stroke-dasharray="2.500 2"/>`),
+   mi:v(`<circle cx="12" cy="5.500" r="5.200" fill="${col}"/><text x="12" y="8" font-size="7" font-weight="700" fill="var(--paper)" text-anchor="middle" font-family="Barlow,Arial,sans-serif">M</text>`),
+   ring:v(`<circle cx="12" cy="5.500" r="5" fill="none" stroke="${col}" stroke-width="1.600"/><circle cx="12" cy="5.500" r="2" fill="${col}"/>`),
+   pt:v(`<circle cx="12" cy="5.500" r="3.400" fill="${col}"/>`),
+   tri:v(`<path d="M7 10L12 1L17 10Z" fill="${col}"/>`),
+   arrow:v(`<path d="M1 3.800H15V1L23 5.500L15 10V7.200H1Z" fill="${col}"/>`)}[k];}
+const view=$("view"), thumbs=$("thumbs");
+PAGES.forEach((s,i)=>{
+  const pic=document.createElementNS("http://www.w3.org/2000/svg","svg"); pic.setAttribute("class","pic"); pic.setAttribute("viewBox","0 0 __W__ __H__"); pic.setAttribute("preserveAspectRatio","xMidYMid slice");
+  pic.setAttribute("role","img"); pic.setAttribute("aria-label",s.tab+"："+s.title); pic.innerHTML=`<use href="#${s.sym}" width="__W__" height="__H__"/>`; view.insertBefore(pic,view.lastElementChild);
+  const b=document.createElement("button"); b.className="th"; b.setAttribute("aria-label",`第 ${i+1} 张：${s.tab}`);
+  b.innerHTML=`<svg viewBox="${s.crop}" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#${s.sym}" width="__W__" height="__H__"/></svg><em>${String(i+1).padStart(2,"0")}<b>${s.tab}</b></em>`; b.onclick=()=>show(i); thumbs.appendChild(b);
+});
+thumbs.style.setProperty("--n",PAGES.length);
+let idx=0; const side=$("side"), pics=[...document.querySelectorAll(".pic")];
+function show(n){
+  n=Math.max(0,Math.min(PAGES.length-1,n)); idx=n; const s=PAGES[n];
+  pics.forEach((p,i)=>p.classList.toggle("on",i===n));
+  [...thumbs.children].forEach((t,i)=>t.setAttribute("aria-current",i===n));
+  $("prev").disabled=n===0; $("next").disabled=n===PAGES.length-1; $("pageNo").textContent=`第 ${n+1} / ${PAGES.length} 张 · ← → 翻页`;
+  side.classList.add("swap");
+  setTimeout(()=>{ $("figno").textContent=s.no; $("ttl").textContent=s.title;
+    const b=$("big"); if(s.big){b.hidden=false;b.children[0].textContent=s.big[0];b.children[1].textContent=s.big[1];b.children[2].textContent=s.big[2];}else b.hidden=true;
+    const st=$("stats"); if(s.stats){st.hidden=false;st.innerHTML=s.stats.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join("");}else st.hidden=true;
+    $("legend").innerHTML="<h3>LEGEND · 图例</h3>"+s.legend.map(([k,c,t])=>k==="lu"?`<div class="lu">${t.map(([n,h])=>`<span><i style="background:${h}"></i>${n}</span>`).join("")}</div>`:`<div class="lg">${sym(k,c)}<span>${t}</span></div>`).join("");
+    $("points").innerHTML="<h3>NOTES · 要点</h3>"+s.pts.map((t,i)=>`<div class="pt"><span class="num">${i+1}</span><span>${t}</span></div>`).join("");
+    side.classList.remove("swap"); },220);
+}
+$("prev").onclick=()=>show(idx-1); $("next").onclick=()=>show(idx+1);
+document.addEventListener("keydown",e=>{if(e.key==="ArrowRight")show(idx+1);if(e.key==="ArrowLeft")show(idx-1);});
+// 配色切换：预置的几套按 data-pal 换整组变量；“自定”只换强调色家族和辅色，其余沿用当前这套
+const PALS=__PALS__, CUSTOM=__CUSTOM__, rootEl=document.documentElement, palBox=$("pal");
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+function clearCustom(){Object.keys(CUSTOM.acc).forEach(k=>rootEl.style.removeProperty("--"+k));rootEl.style.removeProperty("--"+CUSTOM.flow);}
+function press(k){[...palBox.querySelectorAll("button")].forEach(b=>b.setAttribute("aria-pressed",b.dataset.k===k));}
+function setPal(k){const p=PALS.find(p=>p.key===k)||PALS[0];clearCustom();rootEl.dataset.pal=p.key;press(p.key);$("cAcc").value=p.accent;$("cFlow").value=p.flow;store.set("pal",p.key);}
+function setCustom(){for(const [id,tab] of [["cAcc",CUSTOM.acc],["cFlow",CUSTOM.flow]]){const h=$(id).value,c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+  for(const [k,[a,b]] of Object.entries(tab))rootEl.style.setProperty("--"+k,"rgb("+c.map(v=>Math.max(0,Math.min(255,Math.round(a*v+b*255)))).join(",")+")");}
+  press(null);}
+PALS.forEach(p=>{const b=document.createElement("button");b.type="button";b.dataset.k=p.key;b.title=p.note||"";b.innerHTML=`<i style="--a:${p.accent};--f:${p.flow}"></i>${p.label}`;b.onclick=()=>setPal(p.key);palBox.appendChild(b);});
+if(PALS.length<2)palBox.hidden=true;   // 只带一套配色时不显示切换
+palBox.insertAdjacentHTML("beforeend",`<label>自定<input type="color" id="cAcc" aria-label="自定强调色" title="强调色"><input type="color" id="cFlow" aria-label="自定辅色" title="辅色"></label>`);
+$("cAcc").oninput=setCustom;$("cFlow").oninput=setCustom;
+setPal(store.get("pal")||"__DEFAULT_PAL__");
+show(0);
+</script>

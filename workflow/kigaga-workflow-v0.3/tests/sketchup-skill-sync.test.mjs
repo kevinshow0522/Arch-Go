@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 
 const script=fileURLToPath(new URL('../scripts/sync-skills.mjs',import.meta.url));
 const hash=data=>createHash('sha256').update(data).digest('hex');
-const names=['ki-archmain','brief-and-metrics','site-study','case-study','concept-scheme','architecture-analysis-diagrams','urban-design-analysis'];
+const names=['ki-archmain','brief-and-metrics','site-study','case-study','concept-scheme','architecture-analysis-diagrams','urban-design-analysis','presentation-expression'];
 function fixture(t){
   const root=mkdtempSync(join(tmpdir(),'sketchup-skill-sync-'));
   t.after(()=>{assert.ok(resolve(root).startsWith(resolve(tmpdir())+sep));rmSync(root,{recursive:true,force:true});});

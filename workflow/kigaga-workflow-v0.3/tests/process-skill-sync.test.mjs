@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 test('同步本机适配资料时保留GitHub正本哈希，任何补充资料损坏都先拒绝再写入',t=>{
  const dir=mkdtempSync(join(tmpdir(),'ki-skill-sync-130-')),source=join(dir,'source'),local=join(dir,'local'),mirror=join(dir,'mirror'),dest=join(dir,'dest');
  t.after(()=>{assert.ok(resolve(dir).startsWith(resolve(tmpdir())+sep));rmSync(dir,{recursive:true,force:true});});
- const names=['ki-archmain','brief-and-metrics','site-study','case-study','concept-scheme','architecture-analysis-diagrams','urban-design-analysis'],sha=s=>createHash('sha256').update(s).digest('hex'),lines=[];
+ const names=['ki-archmain','brief-and-metrics','site-study','case-study','concept-scheme','architecture-analysis-diagrams','urban-design-analysis','presentation-expression'],sha=s=>createHash('sha256').update(s).digest('hex'),lines=[];
  for(const name of names){mkdirSync(join(source,name),{recursive:true});const text='canonical '+name;writeFileSync(join(source,name,'SKILL.md'),text);lines.push(sha(text)+'  '+name+'/SKILL.md');}
  writeFileSync(join(source,'SHA256SUMS.txt'),lines.join('\n')+'\n');
  const extra=join(local,'ki-archmain','references');mkdirSync(extra,{recursive:true});writeFileSync(join(extra,'service.md'),'local adapter');writeFileSync(join(local,'ki-archmain','LOCAL-SHA256SUMS.txt'),sha('local adapter')+'  ki-archmain/references/service.md\n');
