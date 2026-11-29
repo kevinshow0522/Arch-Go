@@ -112,6 +112,13 @@ def vdim(x_px, y0, y1, text, size=15, ext=10):
 def ramp_poly(r, t=None):
     z0, y0, z1, y1 = r; t = SLAB if t is None else t; return [(z0, y0), (z1, y1), (z1, y1 - t), (z0, y0 - t)]
 
+def gy(z):
+    """室外地面的标高：人行道和绿地比路面高 0.15 m，绿化缓冲朝切口方向找坡到 0。"""
+    road0, road1 = RZ[1] - HALF, RZ[1] + HALF; a, b = SITE[2] + 6, RAMP_ENTRY[0]
+    if road0 < z < road1: return 0.18 if abs(z - RZ[1]) < 1.4 else 0.0
+    if a <= z <= b: return 0.15 * (b - z) / (b - a)
+    return 0.15 if z < a or z > BZ1 else 0.0
+
 def _ground(left, right, detail):
     """剖到的地面：面层实涂，下面一层碎石垫层，再下面是土；路面、路缘、人行道、中央绿带都剖出来。"""
     road0, road1 = RZ[1] - HALF, RZ[1] + HALF; sz0 = SITE[2]; ez0, _, ez1, ey1 = RAMP_ENTRY; ym = (NB - ez0) / (ez1 - ez0) * ey1
@@ -122,10 +129,8 @@ def _ground(left, right, detail):
          f'<rect x="{a[0]}" y="{a[1]}" width="{b[0] - a[0]:.1f}" height="{b[1] - a[1]:.1f}" fill="url(#gravel)" stroke="{MID}" stroke-width=".7"/>',
          spoly(surf + [(right, -0.3), (left, -0.3)], fill=GREY),
          srect(RZ[1] - 1.4, RZ[1] + 1.4, 0.18, 0.34, fill=SAGE), srect(sz0 + 6, ez0 - 0.3, 0.15, 0.32, fill=SAGE), srect(BZ1 + 0.4, right, 0.15, 0.32, fill=SAGE)]
-    for z in (NB + 0.1, BZ1 - 0.1):                                                    # 边梁下的条形基础
-        o.append(srect(z - 0.2, z + 0.2, -1.5, -0.3, fill=INK)); o.append(srect(z - 0.8, z + 0.8, -1.9, -1.5, fill=INK))
-    if detail:
-        for z in (-59,): o.append(srect(z - 0.9, z + 0.9, -1.9, -1.5, fill="none", stroke=INK2, stroke_width=1, stroke_dasharray="5 3")); o.append(srect(z - 0.25, z + 0.25, -1.5, -0.3, fill="none", stroke=INK2, stroke_width=1, stroke_dasharray="5 3"))
+    for _, z in AXES:                                                                  # 柱下独立基础：柱在剖切面后面，没有剖到，画虚线
+        o.append(srect(z - 0.3, z + 0.3, -1.5, -0.3, fill="none", stroke=INK2, stroke_width=1, stroke_dasharray="5 3")); o.append(srect(z - 1.1, z + 1.1, -2.0, -1.5, fill="none", stroke=INK2, stroke_width=1, stroke_dasharray="5 3"))
     return "".join(o)
 
 def _building(detail, rnd):
@@ -138,7 +143,7 @@ def _building(detail, rnd):
         for z in (ez0 + 0.3, ez0 + 7):
             o.append(srect(z, z + 0.55, y + PARAPET, y + FH - SLAB, fill="#f1f1ee", stroke=CTXL, stroke_width=.7))
         o.append(sline((ez0, y + FH), (NB, y + FH), stroke=CTXL, stroke_width=lw)); o.append(sline((ez0, y + PARAPET), (NB, y + PARAPET), stroke=CTXL, stroke_width=.8))
-        if detail: o.append(label(f"{i + 1}F", S((ez0 + NB) / 2, y + 0.38), size=13, cls="nm", fill=CTXL, ls=0.08, halo=False))
+        if detail and i > 1: o.append(label(f"{i + 1}F", S((ez0 + NB) / 2, y + 0.38), size=13, cls="nm", fill=CTXL, ls=0.08, halo=False))      # 一、二层的字会被坡道的标注挡住，不写
     # 楼内后面看到的：柱、梁底线、灯、喷淋管
     for i in range(6):
         y = i * FH; c = y + FH - SLAB
@@ -148,6 +153,12 @@ def _building(detail, rnd):
             o.append(sline((NB + 0.9, c - 0.42), (BZ1 - 0.9, c - 0.42), stroke=CTXL, stroke_width=1.1))                       # 喷淋主管和喷头
             for z in range(-70, -47, 3): o.append(sline((z, c - 0.42), (z, c - 0.55), stroke=CTXL, stroke_width=1.1))
             for z in (-67.5, -62.5, -55.5, -50.2): o.append(srect(z - .5, z + .5, c - 0.16, c - 0.06, fill=SAND, stroke=INK2, stroke_width=.6))   # 灯
+    for y in LEVELS:                                                                   # 剖切处被坡道洞口断开的几层：洞口后面楼板还在，没有剖到，画细线
+        if y in FULL: continue
+        a0, a1 = (NB, ez1) if y == LEVELS[0] else (RAMPS_CUT[0][0], RAMPS_CUT[0][2])
+        o.append(srect(a0, a1, y - SLAB, y, fill="#f1f1ee", stroke=CTXL, stroke_width=lw))
+        if y == LEVELS[0]:                                                             # 二层北边：入口坡道从这里进楼，剖切处没有边梁和栏板，后面的画细线
+            o.append(srect(NB, NB + 0.3, y - 0.75, y, fill="#f1f1ee", stroke=CTXL, stroke_width=lw)); o.append(srect(NB, NB + 0.18, y, y + PARAPET, fill="#f1f1ee", stroke=CTXL, stroke_width=lw))
     for r in RAMPS_BEYOND: o.append(spoly(ramp_poly(r), fill="none", stroke=INK2, stroke_width=1.1 if detail else .9, stroke_dasharray="7 4" if detail else "4 3"))
     # 停着的车和车挡
     kinds = ("sedan", "sedan2", "coupe", "sedan", "sedan2", "coupe")
@@ -160,13 +171,13 @@ def _building(detail, rnd):
     # 剖到的：楼板、边梁、栏板和压顶
     for y in LEVELS:
         if y in FULL: o.append(srect(NB, BZ1, y - SLAB, y, fill=INK))
-        elif y == LEVELS[0]: o.append(srect(ez1, BZ1, y - SLAB, y, fill=INK)); o.append(srect(NB, NB + 1.2, y - SLAB, y, fill=INK))
+        elif y == LEVELS[0]: o.append(srect(ez1, BZ1, y - SLAB, y, fill=INK))
         else: o.append(srect(NB, RAMPS_CUT[0][0], y - SLAB, y, fill=INK)); o.append(srect(RAMPS_CUT[0][2], BZ1, y - SLAB, y, fill=INK))
-        for z in (NB, BZ1 - 0.3): o.append(srect(z, z + 0.3, y - 0.75, y, fill=INK))                                           # 边梁
-        for z in (NB, BZ1 - 0.18): o.append(srect(z, z + 0.18, y, y + PARAPET, fill=INK)); o.append(srect(z - 0.07, z + 0.25, y + PARAPET, y + PARAPET + 0.09, fill=INK))   # 栏板和压顶
+        north = y != LEVELS[0]                                                         # 二层北边是坡道进楼的洞口
+        for z in ((NB, BZ1 - 0.3) if north else (BZ1 - 0.3,)): o.append(srect(z, z + 0.3, y - 0.75, y, fill=INK))                # 边梁
+        for z in ((NB, BZ1 - 0.18) if north else (BZ1 - 0.18,)): o.append(srect(z, z + 0.18, y, y + PARAPET, fill=INK)); o.append(srect(z - 0.07, z + 0.25, y + PARAPET, y + PARAPET + 0.09, fill=INK))   # 栏板和压顶
     o.append(srect(BZ1 - 0.18, BZ1, 0, PARAPET, fill=INK)); o.append(srect(BZ1 - 0.25, BZ1 + 0.07, PARAPET, PARAPET + 0.09, fill=INK))
     if detail:
-        o.append(srect(NB + 0.3, BZ1 - 0.3, roof, roof + 0.1, fill=MID))                                                          # 屋面面层
         zs = BZ1 + 0.55                                                                                                            # 南立面的金属格栅：竖龙骨、横片、每层的支架
         o.append(sline((zs, 0.6), (zs, roof + PARAPET + 0.3), stroke=INK, stroke_width=1.3))
         y = 0.8
@@ -194,7 +205,7 @@ def tech_section():
     use(BAND_A); left, right = -160, -27
     g0 = S(left, 0); o.append(f'<rect x="{g0[0]}" y="60" width="{S(right)[0] - g0[0]:.1f}" height="{g0[1] - 60:.1f}" fill="url(#skyl)" opacity=".8"/>')
     o.append(cloud(S(-138)[0], 150, 1.05)); o.append(cloud(S(-106)[0], 112, .7)); o.append(birds(S(-122)[0], 196, 5, 3))
-    for i, (z, h, r, kd) in enumerate(((-100.5, 7.2, 2.9, "round"), (-94.6, 6.0, 2.3, "round"), (-89, 6.6, 2.0, "column"), (-39.8, 6.4, 2.6, "round"), (-36.2, 5.2, 2.1, "round"), (-30.5, 6.8, 2.0, "column"))): o.append(stree(z, h=h, r=r, kind=kd, tone=i, seed=i))
+    for i, (z, h, r, kd) in enumerate(((-100.5, 7.2, 2.9, "round"), (-94.6, 6.0, 2.3, "round"), (-89, 6.6, 2.0, "column"), (-39.8, 6.4, 2.6, "round"), (-36.2, 5.2, 2.1, "round"), (-30.5, 6.8, 2.0, "column"))): o.append(stree(z, gy(z), h=h, r=r, kind=kd, tone=i, seed=i))
     o.append(spoly([(tip, 0), (ez0, 0), (ez0, roof + PARAPET)], fill=SAND, fill_opacity=.42))                           # 影子的范围
     far = 37; o.append(line(S(tip, 0), S(tip + far * math.cos(a), far * math.sin(a)), stroke=ACC, stroke_width=1.6, stroke_dasharray="9 5"))
     sun = S(tip + (far + 4) * math.cos(a), (far + 4) * math.sin(a))
@@ -218,7 +229,7 @@ def tech_section():
     # 路上：公交车、小汽车、路灯、行道树、行人
     k = T.k; o.append(car_end_at(*S(-135.8), k, bus=True)); o.append(car_end_at(*S(-131.2), k)); o.append(car_end_at(*S(-120.6), k, fill=MID)); o.append(car_end_at(*S(-116.6), k))
     o.append(lamp_at(*S(road0 - 0.8, 0.15), k, h=8.5)); o.append(lamp_at(*S(road1 + 0.8, 0.15), k, h=8.5, flip=True))
-    for z, kd, fl in ((-147.4, "couple", False), (-144.8, "w1", True), (-107.2, "bike2", False), (-104.4, "dog", False), (-97.6, "women5", False), (-42.2, "m2", True)): o.append(sperson(z, 0.15, kind=kd, flip=fl))
+    for z, kd, fl in ((-147.4, "couple", False), (-144.8, "w1", True), (-111.2, "bike2", False), (-105.6, "dog", False), (-97.6, "women5", False), (-42.2, "m2", True)): o.append(sperson(z, gy(z), kind=kd, flip=fl))
     for z in (-126.6, -125.4): o.append(tree_at(*S(z, 0.34), k, r=.5, kind="shrub", seed=int(-z)))
     o.append(stree(road0 - 3.5, h=6.6, r=2.6, tone=2, seed=11)); o.append(stree(road1 + 3.5, h=6.6, r=2.6, tone=0, seed=12))
     for z in (sz0, sz1): o.append(line((S(z)[0], S(0, 27)[1]), (S(z)[0], S(0, -3.4)[1] + 8), stroke=INK, stroke_width=1.4, stroke_dasharray="14 5 2 5"))
@@ -237,9 +248,9 @@ def tech_section():
     use(BAND_B); left, right = BAND_B[2], -41
     q0, q1 = S(left, roof + 7), S(right, -3.5)
     clip = f'<clipPath id="secb"><rect x="{q0[0]}" y="{q0[1]}" width="{q1[0] - q0[0]:.1f}" height="{q1[1] - q0[1]:.1f}"/></clipPath>'
-    b = [stree(-89.6, h=6.6, r=2.0, kind="column", tone=1, seed=3), _building(True, rnd), _ground(left - 4, right + 4, True)]
-    b.append(sperson(-90.4, 0.15, kind="dog")); b.append(sperson(-44.2, 0.15, kind="w2")); b.append(sperson(-43.2, 0.15, kind="b2", flip=True))
-    for i, z, kd in ((1, -50.2, "m2"), (2, -67.4, "b5"), (3, -55.6, "w3"), (4, -50.6, "shop"), (5, -67, "m1")): b.append(sperson(z, i * FH, fill=INK2, kind=kd, flip=bool(i % 2)))
+    b = [stree(-89.6, gy(-89.6), h=6.6, r=2.0, kind="column", tone=1, seed=3), _building(True, rnd), _ground(left - 4, right + 4, True)]
+    b.append(sperson(-90.4, gy(-90.4), kind="dog")); b.append(sperson(-44.2, 0.15, kind="w2")); b.append(sperson(-43.2, 0.15, kind="b2", flip=True))
+    for i, z, kd in ((1, -50.2, "m2"), (2, -70.9, "b5"), (3, -57.5, "w3"), (4, -47.1, "shop"), (5, -61.5, "m1")): b.append(sperson(z, i * FH, fill=INK2, kind=kd, flip=bool(i % 2)))
     for nm, z in AXES: b.append(line((S(z)[0], S(0, roof + 2.6)[1]), (S(z)[0], S(0, -3.5)[1]), stroke=INK2, stroke_width=.8, stroke_dasharray="12 4 2 4"))
     o.append(clip + f'<g clip-path="url(#secb)">{"".join(b)}</g>')
     ya = S(0, -3.5)[1]
@@ -247,6 +258,7 @@ def tech_section():
         x = S(z)[0]; top.append(line((x, ya), (x, ya + 58), stroke=INK2, stroke_width=.8, stroke_dasharray="12 4 2 4"))
         top.append(f'<circle cx="{x}" cy="{ya + 72}" r="14" fill="{PAPER}" stroke="{INK}" stroke-width="1.2"/>' + label(nm, (x, ya + 78), size=16, cls="nm", weight=600, halo=False))
     top.append(hdim(ez0, AXES[0][1], ya + 22, f"{(AXES[0][1] - ez0) * 1000:.0f}")); top.append(hdim(AXES[0][1], AXES[1][1], ya + 22, f"{(AXES[1][1] - AXES[0][1]) * 1000:.0f}")); top.append(hdim(AXES[1][1], AXES[2][1], ya + 22, f"{(AXES[2][1] - AXES[1][1]) * 1000:.0f}"))
+    top.append(hdim(AXES[2][1], BZ1, ya + 22, "")); top.append(label(f"{(BZ1 - AXES[2][1]) * 1000:.0f}", (S(BZ1)[0] + 20, ya + 16), size=15, cls="nm", ls=0.03, weight=500))
     top.append(hdim(ez0, BZ1, ya + 46, f"{(BZ1 - ez0) * 1000:.0f}"))
     xv = S(left)[0] - 14
     for i, y in enumerate([0] + LEVELS[:-1]): top.append(vdim(xv, y, y + FH, f"{FH * 1000:.0f}")); top.append(label(f"{i + 1}F", S(BZ1 - 2.4, y + 1.3), size=15, cls="nm", fill=INK2, ls=0.03))
