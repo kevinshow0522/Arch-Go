@@ -1,17 +1,23 @@
 """把开源中文字体（按字符分块的 woff2）按页面用到的字取子集，嵌成 data URI。
 用法：python3 -I fontembed.py <页面.html> <输出.html>
-页面里用 {{FONTFACES}} 占位；<!--font:族名--> ... <!--/font--> 之间的文字决定取哪些字。
+页面里用 {{FONTFACES}} 占位；<!--font:族名--> ... <!--/font--> 之间的文字决定取哪些字（几个族用逗号隔开）。
 """
 import sys, re, glob, base64, io, os
 from fontTools.ttLib import TTFont
 from fontTools import subset
 
 PKG = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), 'fontpkg')
+def chunks(pat):
+    return sorted(glob.glob(os.path.join(PKG, pat)))
 FONTS = {
-    # 族名: [(字重, 分块文件)]
-    'DYH': [(400, sorted(glob.glob(os.path.join(PKG, 'dyh/package/dist/SmileySans-Oblique/*.woff2'))))],
-    'WenKai': [(400, sorted(glob.glob(os.path.join(PKG, 'wk/package/files/lxgwwenkai-regular-subset-*.woff2')))),
-               (700, sorted(glob.glob(os.path.join(PKG, 'wk/package/files/lxgwwenkai-bold-subset-*.woff2'))))],
+    # 族名: [(字重, 字体文件：整份的 otf，或按字符分块的 woff2)]
+    'DYH': [(400, chunks('dyh/package/dist/SmileySans-Oblique/*.woff2'))],
+    'WenKai': [(400, chunks('wk/package/files/lxgwwenkai-regular-subset-*.woff2')),
+               (700, chunks('wk/package/files/lxgwwenkai-bold-subset-*.woff2'))],
+    'Glow': [(300, chunks('glow/package/GlowSansSC-Normal-Light.otf')),
+             (500, chunks('glow/package/GlowSansSC-Normal-Medium.otf'))],
+    'ZQFS': [(400, chunks('zqfs/package/dist/ZhuqueFangsong-Regular/*.woff2'))],
+    'HWMC': [(400, chunks('hwmct/package/dist/*/*.woff2'))],
 }
 
 def text_of(html):
@@ -49,8 +55,9 @@ def faces(family, chars):
 
 html = open(sys.argv[1], encoding='utf-8').read()
 blocks = {}
-for fam, body in re.findall(r'<!--font:(\w+)-->(.*?)<!--/font-->', html, flags=re.S):
-    blocks[fam] = blocks.get(fam, '') + text_of(body)
+for fams, body in re.findall(r'<!--font:([\w,]+)-->(.*?)<!--/font-->', html, flags=re.S):
+    for fam in fams.split(','):
+        blocks[fam] = blocks.get(fam, '') + text_of(body)
 css = '\n'.join(faces(f, t) for f, t in blocks.items())
 open(sys.argv[2], 'w', encoding='utf-8').write(html.replace('{{FONTFACES}}', css))
 print({f: len(set(t)) for f, t in blocks.items()}, 'css bytes', len(css))

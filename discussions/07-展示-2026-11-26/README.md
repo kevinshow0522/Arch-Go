@@ -7,7 +7,7 @@
 - `07-分析图风格参考.md`：分析图风格参考链接，归成四个风格族。
 - `07-BIG与Sasaki画法特征.md`：两家事务所分析图画法的特征提炼，样本 14 个。
 
-2026-11-29 补：07 和各章并行、模板四套的讨论，记在讨论记录第 22–29 条和要点清单第十节。
+2026-11-29 补：07 和各章并行、模板四套的讨论，记在讨论记录第 22–30 条和要点清单第十、十一节。
 
 样张第一轮（2026-11-29）在 `样张/`：`07-版式样张-v1.html` 直接用浏览器打开；它由 `生成样张.py` 把两张图填进 `样张模板.html` 生成（`python3 生成样张.py 样张模板.html 07-版式样张-v1.html`）。图是示意几何，数字是示例。
 
@@ -21,3 +21,10 @@
 2. `python3 -I 嵌字体.py 中间.html 07-版式样张-v4.html`
 
 第 2 步要先在 `嵌字体.py` 同级建 `fontpkg/`，用 `npm pack @chinese-fonts/dyh lxgw-wenkai-webfont` 取两个字体包，分别解到 `fontpkg/dyh/` 和 `fontpkg/wk/`。字体包不进仓库。
+
+样张第五轮（2026-11-29）：`样张/07-版式样张-v5.html`，色域、大图、留白、素四套。生成：
+
+1. `python3 生成样张-v5.py 样张模板-v5.html 中间.html`
+2. `python3 -I 嵌字体.py 中间.html 07-版式样张-v5.html`
+
+第 2 步要的字体包：`npm pack @fontpkg/glow-sans-sc @chinese-fonts/zqfs`，分别解到 `fontpkg/glow/` 和 `fontpkg/zqfs/`。v1–v4 的模板仍用旧的 `生成样张.py`。
