@@ -4,8 +4,7 @@ INK='var(--ink)'; MID='var(--mid)'; HAIR='var(--hair)'; ACC='var(--accent)'; RED
 
 # ---------- 图 A：地图类 ----------
 def fig_map():
-    o=[]
-    o.append(f'<rect x="0" y="0" width="960" height="540" fill="var(--paper)"/>')
+    o=['<clipPath id="mapclip"><rect x="0" y="104" width="960" height="436"/></clipPath>',f'<rect x="0" y="0" width="960" height="540" fill="var(--paper)"/>','<g clip-path="url(#mapclip)">']
     cols=[(24+i*152,24+i*152+136) for i in range(6)]
     rows=[(118+j*104,118+j*104+88) for j in range(4)]
     site=(4,1)
@@ -45,11 +44,7 @@ def fig_map():
     o.append(lab(ex+16,sy1+34,'人行入口'))
     o.append(lab((mx+ex)/2,ry-12,'步行 420 m ◐','middle'))
     o.append(lab(mx-150,ry-168,'500 m 步行圈','middle',500,MID))
-    # 标题区
-    o.append(f'<rect x="0" y="0" width="960" height="104" fill="var(--paper)"/>')
-    o.append(f'<text x="24" y="50" font-size="30" font-weight="900" fill="{INK}">从地铁站走到场地只要 6 分钟</text>')
-    o.append(f'<text x="24" y="84" font-size="15" font-weight="500" fill="{MID}">图 03-02</text>')
-    o.append(f'<text x="936" y="72" text-anchor="end" class="num" font-size="64" font-weight="600" fill="{ACC}">6<tspan font-size="24" dx="6" font-weight="500">分钟 ◐</tspan></text>')
+    o.append('</g>')
     # 指北针、比例尺
     o.append(f'<g transform="translate(908,494)"><circle r="19" fill="var(--paper)" stroke="{INK}" stroke-width="1"/><path d="M0 -14 L7 10 L0 5 L-7 10 Z" fill="{INK}"/><text y="-23" text-anchor="middle" font-size="13" font-weight="700" fill="{INK}" stroke="var(--paper)" stroke-width="3" paint-order="stroke">N</text></g>')
     o.append(f'<g transform="translate(24,508)"><rect x="-8" y="-24" width="136" height="38" fill="var(--paper)"/><rect x="0" y="0" width="50" height="5" fill="{INK}"/><rect x="50" y="0" width="50" height="5" fill="var(--paper)" stroke="{INK}" stroke-width="1"/><text x="0" y="-7" font-size="13" fill="{INK}">0</text><text x="50" y="-7" text-anchor="middle" font-size="13" fill="{INK}">100</text><text x="100" y="-7" text-anchor="middle" font-size="13" fill="{INK}">200 m</text></g>')
@@ -76,8 +71,6 @@ def ground(ox,oy,x0,y0,x1,y1,fill='none',stroke=RED,dash='10 4 2 4',sw=1.6,op=''
     return poly(pts,fill,stroke,sw,f'stroke-dasharray="{dash}" {op}')
 def fig_axon():
     o=[f'<rect x="0" y="0" width="960" height="540" fill="var(--paper)"/>']
-    o.append(f'<text x="24" y="50" font-size="30" font-weight="900" fill="{INK}">南侧退出一个广场，再用一个棚把楼和车库连起来</text>')
-    o.append(f'<text x="24" y="84" font-size="15" font-weight="500" fill="{MID}">图 05-03</text>')
     steps=['① 按容量放满','② 南侧退出广场','③ 加棚，东端拔高成楼']
     for i,t in enumerate(steps):
         ox=170+i*308; oy=250
@@ -103,8 +96,6 @@ def fig_axon():
             g.append(box(ox,oy,(4,34,12,66,50,13.2),'acc'))
         o.append('<g>'+''.join(g)+'</g>')
         o.append(f'<text x="{ox+18}" y="468" text-anchor="middle" font-size="18" font-weight="700" fill="{INK}">{t}</text>')
-    o.append(f'<path d="M24 494 H936" stroke="{HAIR}" stroke-width="1" fill="none"/>')
-    o.append(f'<text x="24" y="520" font-size="14" fill="{MID}">同机位、同比例；每一步只给改动的部分上色。示意几何，正式出图叠在模型导出线稿上。</text>')
     return '\n'.join(o)
 
 tpl=open(sys.argv[1],encoding='utf-8').read()
