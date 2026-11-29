@@ -2,6 +2,7 @@
 import math, random
 from core import *
 from project import *
+from layout import *
 
 def scene(step):
     st = STATE[step]; n = st.get("n"); G = []; O = []; TOP = []; shadows = []
@@ -86,30 +87,32 @@ def scene(step):
             o.append(line(pr(xa, zc, HB), pr(xb, zc, HB), stroke=T["line"], stroke_width=0.7, stroke_opacity=0.45)); return "".join(o)
         if st.get("notch"):
             O.append(box(BX0, BX1, NZ, BZ1, 0, HB, T, hide=("topN", "vNE", "vNW", "botN"), floors=(FH, 6),
-                         top_extra=lambda: roof(BX0, BX1, n, BZ1)() + stalls(BX0 + 14, BX1 - 5, -66) + stalls(BX0 + 14, BX1 - 5, -54),
+                         top_extra=lambda: roof(BX0, BX1, n, BZ1)() + stalls(CROSS[1][1] + 2, BX1 - 5, -66) + stalls(BX0 + 14, BX1 - 5, -54)
+                         + gpoly(rect(RAMP_X[0], RAMP_X[1], RAMP_UP[0], RAMP_DN[1]), HB, fill="#ecaa9b", stroke=ACC_D, stroke_width=1) + line(pr(RAMP_X[0], RAMP_UP[1], HB), pr(RAMP_X[1], RAMP_UP[1], HB), stroke=ACC_D, stroke_width=.8),      # 屋顶的坡道井
                          extra=lambda: line(pr(NX0, NZ, HB), pr(NX1, NZ, HB), stroke=T["line"], stroke_width=T["inn"]) + line(pr(NX0, NZ, 0), pr(NX1, NZ, 0), stroke=T["line"], stroke_width=T["sil"])))
             O.append(box(BX0, NX0, n, NZ, 0, HB, T, hide=("topS",), floors=(FH, 6), top_extra=lambda: stalls(BX0 + 14, NX0 - 4, -79)))
             O.append(box(NX1, BX1, n, NZ, 0, HB, T, hide=("topS", "vSE"), floors=(FH, 6), top_extra=lambda: stalls(NX1 + 4, BX1 - 5, -79)))
         else:
             zc = [n + 9, (n + BZ1) / 2 + 2, BZ1 - 8]
             O.append(box(BX0, BX1, n, BZ1, 0, HB, T, floors=(FH, 6), top_extra=lambda: roof(BX0, BX1, n, BZ1)() + "".join(stalls(BX0 + 14, BX1 - 5, z) for z in zc)))
-        O.append(box(BX0 + 2, BX0 + 10, BZ1 - 14, BZ1 - 3, HB, HB + 2.8, dict(T, be=T["e"], bn=T["n"])))          # 楼梯间
+        O.append(box(*STAIR, HB, HB + 2.8, dict(T, be=T["e"], bn=T["n"])))          # 楼梯间
         for x, z in ((27.5, -62), (35.3, -62), (48.3, -62), (66.5, -62), (74.3, -62), (30.1, -50), (53.5, -50), (69.1, -50), (79.5, -50)):
-            O.append(car(x, z + (2.6 if step < 4 else 0) - (0 if st.get("notch") else 0), "z", y=HB))
-        for x, z in ((18, -70), (19.2, -69.2), (60, -57)): O.append(person(x, z, HB))
+            if st.get("notch") and RAMP_X[0] - 2 < x < RAMP_X[1] + 2 and z < AXIS_B: continue                  # 定了方案以后，坡道井上不停车
+            O.append(car(x, z + (2.6 if step < 4 else 0), "z", y=HB))
+        for x, z in (((11, -66), (12.2, -65.2), (60, -57)) if st.get("notch") else ((18, -70), (19.2, -69.2), (60, -57))): O.append(person(x, z, HB))
         for x, z in ((-7, -74), (-6, -73), (-9, -60), (0, -50), (40, -36.5)): O.append(person(x, z))
     if st.get("buf"):
         for x, z in ((16, -97.5), (17.2, -97.2), (30, -97.8), (72, -97.4), (73, -98), (84, -97.6), (-8, -97.4)): O.append(person(x, z))
     if st.get("notch"):                                       # 坡道 + 上坡的车
-        rx0, rx1 = GATE_X - 3.6, GATE_X + 3.6
+        rx0, rx1 = ENTRY_X; rh = RAMP_SLOPE * (NZ - n)                         # 切口里这一段坡道升多高
         def ramp():
-            o = [poly([pr(rx0, n, 0), pr(rx1, n, 0), pr(rx1, NZ, 1.65), pr(rx0, NZ, 1.65)], fill="#ecaa9b", stroke=ACC_D, stroke_width=1.2),
-                 poly([pr(rx1, n, 0), pr(rx1, NZ, 0), pr(rx1, NZ, 1.65)], fill="#de8f7d", stroke=ACC_D, stroke_width=1.2)]
+            o = [poly([pr(rx0, n, 0), pr(rx1, n, 0), pr(rx1, NZ, rh), pr(rx0, NZ, rh)], fill="#ecaa9b", stroke=ACC_D, stroke_width=1.2),
+                 poly([pr(rx1, n, 0), pr(rx1, NZ, 0), pr(rx1, NZ, rh)], fill="#de8f7d", stroke=ACC_D, stroke_width=1.2)]
             for z in (-83, -79.5, -76):
-                t = (z - n) / (NZ - n) * 1.65
+                t = (z - n) / (NZ - n) * rh
                 o.append(f'<polyline points="{pts([pr(GATE_X - 1.6, z - 1.2, t - .14), pr(GATE_X, z, t), pr(GATE_X + 1.6, z - 1.2, t - .14)])}" fill="none" stroke="{ACC_D}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>')
             return "".join(o)
-        O.append(Obj(rx0, rx1, n, NZ, 0, 1.65, ramp))
+        O.append(Obj(rx0, rx1, n, NZ, 0, rh, ramp))
         for z in (-112, -99.5): O.append(car(GATE_X - 1.9, z, "z"))
         O.append(car(GATE_X + 1.9, -95, "z"))
     else:

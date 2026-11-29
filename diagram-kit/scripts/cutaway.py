@@ -1,29 +1,28 @@
-"""剖轴测：从东北上方看，把楼的东北角切掉。机位的方向和体量推演是同一个。
+"""剖透视（轴测画法）：从东北上方看，顺着 A 轴把楼纵向剖开，拿掉北边一条。机位的方向和体量推演是同一个。
 
-切法：两个剖切面成 L 形。朝东的 x = XC 和技术剖面是同一个位置（入口坡道的中线）；朝北的 z = ZC 过 B 轴，剖到柱和梁。
-      一层不切，留着看车位。
-画法：剖到的楼板、梁、柱、栏板、坡道涂黑；楼是白的，只有格栅用木色、坡道用一点强调色；
-      人按上衣、裤子分色，车是淡彩，脚下都有影子；地面有铺装分格。
+切法：一个朝北的剖切面 z = ZC，过 A 轴的柱和梁，和技术剖面的 B-B 纵剖面是同一个方向。剖切面后面紧挨着楼内坡道。
+      一层不切，留着看车位；切口里的入口坡道是室外的，也留着。
+画法：剖到的梁、柱、楼板、栏板涂黑；楼是白的，只有格栅用木色、坡道用一点强调色；
+      人按上衣、裤子分色，车是淡彩的体块，脚下都有影子；地面有铺装分格。
 画的顺序：一层一层从下往上画，同一层里从远到近。从上往下看时，同一条视线上高的东西一定更近，所以这样画遮挡是对的。"""
 import math, random
 from core import *
 from project import *
+from layout import *
 import entourage as E
-from section import tree_at, lamp_at, NB
+from section import tree_at, lamp_at
 
-XC, ZC = SEC_X, AXIS_B                               # 两个剖切面
+ZC = AXIS_A                                          # 剖切面
 BN = RAMP_ENTRY[0]                                   # 北立面的位置
-YL = [0.0] + LEVELS                                  # 各层楼面标高；YL[6] 是屋顶
-RMP0, RMP1 = RAMPS_CUT[0][0], RAMPS_CUT[0][2]        # 楼内坡道的起止
+NB = NZ                                              # 切口的里沿
 FOOT = [(BX0, NX0, BN, BZ1), (NX0, NX1, NB, BZ1), (NX1, BX1, BN, BZ1)]        # 楼的平面：整块减去北边的切口
-BEAM = 0.75                                          # 梁高（含板厚）
 TOP, FE, FN = "#ffffff", "#efeee7", "#dfded6"        # 白色体量的三个面：顶、朝东、朝北
 FLOOR, ROOF_C, LN = "#f6f3ec", "#fdfbf5", INK2
 RAMP_C, SLAT = "#f5c8bd", "#c9b27a"
 CARS = [("#ffffff", "#e9eeee"), ("#f1f1ee", "#dfdfda"), ("#e9eeee", "#cdd8d8"), ("#f7f4ec", "#dad8cf"), (SAGE_L, "#b8cba7"), ("#f5c8bd", "#ecaa9b"), ("#cdd8d8", "#bcc7c7"), ("#efe4c4", SAND)]
 
 
-class Cam: s = 15.5; t = Bv(52, -61, 9.0)            # 每米像素数；画面中心对着哪一点
+class Cam: s = 15.5; t = Bv(50, -66, 8.5)            # 每米像素数；画面中心对着哪一点
 
 
 def ax(x, z, y=0.0):
@@ -35,103 +34,94 @@ def apoly(p3, **a): return poly([ax(*p) for p in p3], **a)
 
 def aline(a, b, **k): return line(ax(*a), ax(*b), **k)
 
-def keep(x, z): return x <= XC or z >= ZC             # 没被切掉的范围
+def keep(z): return z >= ZC - 1e-6                    # 没被切掉的范围
 
 def flat(x0, x1, z0, z1, y=0.0, **a): return apoly([(x0, z0, y), (x1, z0, y), (x1, z1, y), (x0, z1, y)], **a)
 
 def abox(x0, x1, z0, z1, y0, y1, top=TOP, e=FE, n=FN, ln=LN, lw=.7, cut=""):
-    """一个盒子看得见的三个面。cut 里写 n 或 e，表示那个面落在剖切面上，涂黑。"""
+    """一个盒子看得见的三个面。cut 里写 n，表示北面落在剖切面上，涂黑。"""
     f = lambda pts, c, k: apoly(pts, fill=INK if k in cut else c, stroke=INK if k in cut else ln, stroke_width=lw, stroke_linejoin="round")
     return (f([(x0, z0, y0), (x1, z0, y0), (x1, z0, y1), (x0, z0, y1)], n, "n") + f([(x1, z0, y0), (x1, z1, y0), (x1, z1, y1), (x1, z0, y1)], e, "e")
             + f([(x0, z0, y1), (x1, z0, y1), (x1, z1, y1), (x0, z1, y1)], top, "t"))
 
 def kbox(x0, x1, z0, z1, y0, y1, **kw):
-    """把盒子按两个剖切面裁开，只留没被切掉的部分；落在剖切面上的面涂黑。返回 [(远近, svg)]。"""
-    out = []
-    for xa, xb in ((x0, min(x1, XC)), (max(x0, XC), x1)):
-        for za, zb in ((z0, min(z1, ZC)), (max(z0, ZC), z1)):
-            if xb - xa < 1e-6 or zb - za < 1e-6 or not keep((xa + xb) / 2, (za + zb) / 2): continue
-            west, north = xb <= XC + 1e-6, zb <= ZC + 1e-6
-            cut = ("e" if west and north and x1 > XC + 1e-6 else "") + ("n" if not west and not north and z0 < ZC - 1e-6 else "")
-            s = abox(xa, xb, za, zb, y0, y1, cut=cut, **kw)
-            out.append((dep((xa + xb) / 2, (za + zb) / 2, y0), s))
-    return out
+    """把盒子按剖切面裁开，只留南边的部分；落在剖切面上的北面涂黑。返回 [(远近, svg)]。"""
+    if z1 <= ZC + 1e-6: return []
+    za = max(z0, ZC); return [(dep((x0 + x1) / 2, (za + z1) / 2, y0), abox(x0, x1, za, z1, y0, y1, cut="n" if z0 < ZC - 1e-6 else "", **kw))]
 
 
-# ---------------------------------------------------------------- 楼板：一块带洞的平板，按剖切面裁掉一角
+# ---------------------------------------------------------------- 楼板：一块带洞的平板，剖切面以北切掉
 def plate(y, holes=(), top=FLOOR, skip=()):
-    """标高 y 的楼板。holes 是坡道的洞口；skip 是不画的洞边（坡道在那里接上楼面）。外沿和洞边露出梁高，剖切面上涂黑。"""
-    xs = sorted({v for r in FOOT + list(holes) for v in r[:2]} | {XC}); zs = sorted({v for r in FOOT + list(holes) for v in r[2:]} | {ZC}); nx, nz = len(xs) - 1, len(zs) - 1
+    """标高 y 的楼板。holes 是洞口；skip 是不画的洞边（坡道在那里接上楼面，或者被坡道挡住）。外沿和洞边露出梁高；剖切面上顺着 A 轴的梁切，涂黑。"""
+    xs = sorted({v for r in FOOT + list(holes) for v in r[:2]}); zs = sorted({v for r in FOOT + list(holes) for v in r[2:]} | {ZC}); nx, nz = len(xs) - 1, len(zs) - 1
     def occ(i, j):
         if not (0 <= i < nx and 0 <= j < nz): return False
         cx, cz = (xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2
-        return keep(cx, cz) and not any(h[0] < cx < h[1] and h[2] < cz < h[3] for h in holes) and any(r[0] < cx < r[1] and r[2] < cz < r[3] for r in FOOT)
+        return keep(cz) and not any(h[0] < cx < h[1] and h[2] < cz < h[3] for h in holes) and any(r[0] < cx < r[1] and r[2] < cz < r[3] for r in FOOT)
     o = []
     for i in range(nx):
         for j in range(nz):
             if occ(i, j): o.append(flat(xs[i], xs[i + 1], zs[j], zs[j + 1], y, fill=top, stroke=top, stroke_width=.9))
     def face(kind, a, b, c, cut):
         if any(s[0] == kind and abs(s[1] - c) < 1e-6 and s[2] - 1e-6 <= a and b <= s[3] + 1e-6 for s in skip): return
-        t = BEAM if (kind == "n" or not cut) else SLAB                                    # 朝北的剖切面顺着 B 轴的梁切，黑带是梁高；朝东的只切到板
-        pts = [(a, c, y - t), (b, c, y - t), (b, c, y), (a, c, y)] if kind == "n" else [(c, a, y - t), (c, b, y - t), (c, b, y), (c, a, y)]
+        pts = [(a, c, y - BEAM), (b, c, y - BEAM), (b, c, y), (a, c, y)] if kind == "n" else [(c, a, y - BEAM), (c, b, y - BEAM), (c, b, y), (c, a, y)]
         o.append(apoly(pts, fill=INK if cut else (FN if kind == "n" else FE), stroke=INK if cut else LN, stroke_width=.7, stroke_linejoin="round"))
-    ncut = lambda i, j: abs(zs[j] - ZC) < 1e-6 and xs[i] >= XC - 1e-6
-    ecut = lambda i, j: abs(xs[i + 1] - XC) < 1e-6 and zs[j + 1] <= ZC + 1e-6
+    ncut = lambda j: abs(zs[j] - ZC) < 1e-6
     for j in range(nz):                                                                   # 朝北的面：北边没有楼板的那些格子
         i = 0
         while i < nx:
             if occ(i, j) and not occ(i, j - 1):
-                i0 = i; c = ncut(i, j)
-                while i + 1 < nx and occ(i + 1, j) and not occ(i + 1, j - 1) and ncut(i + 1, j) == c: i += 1
-                face("n", xs[i0], xs[i + 1], zs[j], c)
+                i0 = i
+                while i + 1 < nx and occ(i + 1, j) and not occ(i + 1, j - 1): i += 1
+                face("n", xs[i0], xs[i + 1], zs[j], ncut(j))
             i += 1
     for i in range(nx):                                                                   # 朝东的面
         j = 0
         while j < nz:
             if occ(i, j) and not occ(i + 1, j):
-                j0 = j; c = ecut(i, j)
-                while j + 1 < nz and occ(i, j + 1) and not occ(i + 1, j + 1) and ecut(i, j + 1) == c: j += 1
-                face("e", zs[j0], zs[j + 1], xs[i + 1], c)
+                j0 = j
+                while j + 1 < nz and occ(i, j + 1) and not occ(i + 1, j + 1): j += 1
+                face("e", zs[j0], zs[j + 1], xs[i + 1], False)
             j += 1
     for i in range(nx):                                                                   # 板面的轮廓线；南边和西边的沿只有这一条线
         for j in range(nz):
             if not occ(i, j): continue
             if not occ(i, j + 1): o.append(aline((xs[i], zs[j + 1], y), (xs[i + 1], zs[j + 1], y), stroke=LN, stroke_width=.7))
             if not occ(i - 1, j): o.append(aline((xs[i], zs[j], y), (xs[i], zs[j + 1], y), stroke=LN, stroke_width=.7))
-    for za, zb in ((NB, NB + 0.3), (AXIS_A - 0.15, AXIS_A + 0.15)):                       # 朝东的剖切面上，东西向的梁露出断面
-        if any(r[0] < XC - 0.1 < r[1] and r[2] < (za + zb) / 2 < r[3] for r in FOOT) and not any(h[0] < XC - 0.1 < h[1] and h[2] < (za + zb) / 2 < h[3] for h in holes):
-            o.append(apoly([(XC, za, y - BEAM), (XC, zb, y - BEAM), (XC, zb, y - SLAB), (XC, za, y - SLAB)], fill=INK, stroke=INK, stroke_width=.7))
     return "".join(o)
 
 
 # ---------------------------------------------------------------- 坡道
-def ramp_piece(r, xa, xb, za, zb, cut="", solid_to=None):
-    """坡道的一段。cut 里写 e 或 n 表示东侧面或北端面落在剖切面上；solid_to 之前的一段下面是实心的（填土起坡）。"""
-    z0, y0, z1, y1 = r; h = lambda z: y0 + (z - z0) / (z1 - z0) * (y1 - y0); o = []
-    o.append(apoly([(xa, za, h(za)), (xb, za, h(za)), (xb, zb, h(zb)), (xa, zb, h(zb))], fill=RAMP_C, stroke=LN, stroke_width=.7))
-    for j in range(1, int((zb - za) / 1.1) + 1):                                          # 防滑条
-        z = za + j * 1.1
-        if z < zb: o.append(aline((xa + .25, z, h(z)), (xb - .25, z, h(z)), stroke=ACC_D, stroke_width=.6, stroke_opacity=.4))
-    if "e" in cut or cut == "" or "E" in cut:                                             # 东侧面
-        zc = min(zb, ZC) if "e" in cut else zb; col = INK if "e" in cut else FE; zs_ = za
-        if solid_to is not None and "e" in cut:
-            o.append(apoly([(xb, za, 0), (xb, solid_to, 0), (xb, solid_to, h(solid_to)), (xb, za, h(za))], fill=INK, stroke=INK, stroke_width=.7)); zs_ = solid_to
-        if zc > zs_: o.append(apoly([(xb, zs_, h(zs_) - SLAB), (xb, zc, h(zc) - SLAB), (xb, zc, h(zc)), (xb, zs_, h(zs_))], fill=col, stroke=INK if "e" in cut else LN, stroke_width=.7))
-    if "n" in cut: o.append(apoly([(xa, za, h(za) - SLAB), (xb, za, h(za) - SLAB), (xb, za, h(za)), (xa, za, h(za))], fill=INK, stroke=INK, stroke_width=.7))
-    return "".join(o)
+def lane_marks(pt, xs_, zc, east):
+    """坡道面上的方向箭头。pt(x, z) 给出坡面上的点。"""
+    s = 1 if east else -1
+    return "".join(f'<polyline points="{pts([ax(*pt(x - s * 1.0, zc - 1.1)), ax(*pt(x, zc)), ax(*pt(x - s * 1.0, zc + 1.1))])}" fill="none" stroke="{ACC_D}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>' for x in xs_)
 
-def ramp_of(j):
-    """从第 j 层楼面往上的那条坡道：(起止和标高, 所在的坡道带)。j=0 是入口坡道。"""
-    if j == 0: return RAMP_ENTRY, STRIP_A
-    return (RAMPS_BEYOND[(j - 1) // 2], STRIP_B) if j % 2 else (RAMPS_CUT[j // 2 - 1], STRIP_A)
+def ramps(k):
+    """从第 k 层往上的两条楼内坡道，沿 x 分成几段，每段各自排远近。北边是上行道，南边是下行道，中间一道矮墙。"""
+    out = []; x0, x1 = RAMP_X; n = 4; zu, zm, zd = RAMP_UP[0] + .15, RAMP_UP[1], RAMP_DN[1] - .15; h = lambda x: ramp_y(k, x); st = dict(stroke=LN, stroke_width=.6, stroke_linejoin="round")
+    for i in range(n):
+        xa, xb = x0 + (x1 - x0) * i / n, x0 + (x1 - x0) * (i + 1) / n; pt = lambda x, z: (x, z, h(x))
+        dn = apoly([pt(xa, zm), pt(xb, zm), pt(xb, zd), pt(xa, zd)], fill=RAMP_C, **st) + lane_marks(pt, [xa + 2.4], (zm + zd) / 2, False)
+        out.append((dep((xa + xb) / 2, (zm + zd) / 2, YL[k]), dn))
+        up = (apoly([(xa, zm, h(xa)), (xb, zm, h(xb)), (xb, zm, h(xb) + .5), (xa, zm, h(xa) + .5)], fill=FN, **st)                                   # 两条道之间的矮墙
+              + apoly([pt(xa, zu), pt(xb, zu), pt(xb, zm), pt(xa, zm)], fill=RAMP_C, **st) + lane_marks(pt, [xb - 2.4], (zu + zm) / 2, True)
+              + apoly([(xa, zu, h(xa) - SLAB), (xb, zu, h(xb) - SLAB), (xb, zu, h(xb)), (xa, zu, h(xa))], fill=FN, **st))                           # 上行道朝北的侧面
+        out.append((dep((xa + xb) / 2, (zu + zm) / 2, YL[k]), up))
+    return out
 
-def ramp_obj(j):
-    r, st = ramp_of(j); o = []
-    if st is STRIP_A:
-        o.append(ramp_piece(r, st[0], XC, r[0], r[2], cut="e", solid_to=NB if j == 0 else None))       # 西半条：东侧面在剖切面上
-        o.append(ramp_piece(r, XC, st[1], ZC, r[2], cut="nE"))                                          # 东半条只剩剖切面以南的一段
-    else: o.append(ramp_piece(r, st[0], st[1], ZC, r[2], cut="nE"))
-    return "".join(o)
+def entry_ramp():
+    """入口坡道：切口里的一段在填土上，进楼以后是板。西半边上行，东半边下行。"""
+    xa, xb = ENTRY_X; z0, _, z1, _ = RAMP_ENTRY; xc = (xa + xb) / 2; out = []; st = dict(stroke=LN, stroke_width=.7, stroke_linejoin="round"); pt = lambda x, z: (x, z, entry_y(z))
+    for za, zb, solid in ((z0, NB, True), (NB, z1, False)):
+        s = apoly([pt(xa, za), pt(xb, za), pt(xb, zb), pt(xa, zb)], fill=RAMP_C, **st)
+        s += apoly([(xb, za, 0 if solid else entry_y(za) - SLAB), (xb, zb, 0 if solid else entry_y(zb) - SLAB), (xb, zb, entry_y(zb)), (xb, za, entry_y(za))], fill=FE, **st)       # 朝东的侧面
+        s += aline(pt(xc, za), pt(xc, zb), stroke=PAPER, stroke_width=1.3, stroke_dasharray="8 6")
+        for z in ([za + 4, za + 9] if solid else [za + 3]):
+            s += f'<polyline points="{pts([ax(*pt(xa + .7, z - 1)), ax(*pt(xa + 1.8, z)), ax(*pt(xa + 2.9, z - 1))])}" fill="none" stroke="{ACC_D}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>'
+            s += f'<polyline points="{pts([ax(*pt(xb - 2.9, z)), ax(*pt(xb - 1.8, z - 1)), ax(*pt(xb - .7, z))])}" fill="none" stroke="{ACC_D}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>'
+        out.append((dep(xc, (za + zb) / 2, 0), s))
+    return out
 
 
 # ---------------------------------------------------------------- 车和人
@@ -180,83 +170,64 @@ def chev(x, z, y, east):
     s = 1 if east else -1
     return f'<polyline points="{pts([ax(x - s * 1.1, z - .9, y), ax(x, z, y), ax(x - s * 1.1, z + .9, y)])}" fill="none" stroke="{TEAL}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
 
-def row_ranges(k):
-    """第 k 层每排车位的 x 范围。北边一排要让开切口，中间和南边要让开坡道带；一层的中间两排还要给进楼的车道让路。"""
-    out = []
-    for z0, z1, head in ROWS:
-        gap = (NX0 - 2.5, NX1 + 2.5) if z0 < NB else ((NX0, STRIP_B[1]) if k == 0 and z0 < AXIS_B else (STRIP_A[0], STRIP_B[1]))
-        out += [((BX0 + 12, gap[0]), (z0, z1), head), ((gap[1], BX1 - 4), (z0, z1), head)]
-    return out
-
 def storey(k, rnd):
     """第 k 层：楼板 → 地上的线 → 柱、栏板、格栅、坡道、车、人（从远到近）。k=0 是一层，k=6 是屋顶。"""
-    y = YL[k]; o = []; it = []; roof = k == 6
+    y = YL[k]; o = []; it = []; roof = k == 6; plan = k == 0 or roof; x0, x1 = RAMP_X
     if k == 0:
         o += [flat(*r, 0.02, fill="#efede5", stroke="#efede5", stroke_width=.8) for r in FOOT]
     else:
-        holes = [(STRIP_A[0], STRIP_A[1], NB, RAMP_ENTRY[2])] if k == 1 else [((STRIP_B if k % 2 == 0 else STRIP_A) + (RMP0, RMP1))]
-        skip = [("n", holes[0][3], holes[0][0], holes[0][1])]
-        o.append(plate(y, holes, top=ROOF_C if roof else FLOOR, skip=skip))
-    plan = k == 0 or roof                                                              # 一层和屋顶从上面看得见整层；中间几层只看得见北立面后面的一排
+        skip = [("n", RAMP_ENTRY[2], *ENTRY_X)] + ([] if roof else [("n", RAMP_DN[1], x0, x1), ("e", x0, RAMP_UP[0], RAMP_DN[1])])      # 屋顶上没有再往上的坡道，井口的梁露在外面
+        o.append(plate(y, slab_holes(k), top=ROOF_C if roof else FLOOR, skip=skip))
+        o.append(apoly([(x0, ZC, y - BEAM), (x1, ZC, y - BEAM), (x1, ZC, y), (x0, ZC, y)], fill=INK, stroke=INK, stroke_width=.7))        # A 轴的梁在坡道井这一段照样通过
+    # 车位。一层和屋顶从上面看得见整层；中间几层只看得见剖切面后面的那一排
     for xr, zr, head in row_ranges(k):
-        if k >= 1 and zr[0] < ZC: xr = (xr[0], min(xr[1], XC))                            # 剖切面以北，只留西边没切掉的一段
-        if xr[1] - xr[0] < STALL_W or (not plan and zr[0] > BN + 6): continue
+        if (k >= 1 and not keep(zr[0])) or (not plan and zr[0] != ZC): continue
         ln, cs = stalls(y + .02, xr, zr)
         if plan: o.append(ln)
         for cx, cz in cs:
-            if any(abs(cx - xl) < 1.5 and zr[0] - .4 < zl < zr[1] + .4 for xl in COL_X for zl in (AXIS_N, AXIS_A, AXIS_B, AXIS_C)): continue      # 车位里有柱子的不停车
-            if rnd.random() < (.8 if plan else .7): it.append((dep(cx, cz, y), car3(cx, cz, y + .02, head, col=rnd.randrange(len(CARS) - (0 if rnd.random() < .45 else 4)))))
-    if k == 0 or roof:
-        for x in range(22, 86, 13):
-            for z, east in ((-74, True), (-58, False)):
-                if (k == 0 or keep(x, z)) and not (NX0 - 2 < x < NX1 + 2 and z < NB) and not (STRIP_A[0] - 1 < x < STRIP_B[1] + 1): o.append(chev(x, z, y + .03, east))
-    if k == 0:                                                                            # 一层被切掉的那一角：柱子剖成黑方块，外轮廓用虚线
+            if any(abs(cx - xl) < 1.25 and zr[0] - .4 < zl < zr[1] + .4 for xl in COL_X for zl in (AXIS_N, AXIS_A, AXIS_B, AXIS_C)): continue      # 车位里有柱子的不停车
+            if rnd.random() < (.8 if plan else .72): it.append((dep(cx, cz, y), car3(cx, cz, y + .02, head, col=rnd.randrange(len(CARS) - (0 if rnd.random() < .45 else 4)))))
+    if plan:
+        for x in range(21, 86, 13):
+            for (za, zb), east in zip(AISLES, (True, False)):
+                z = (za + zb) / 2
+                if (k == 0 or keep(z)) and not (NX0 - 2 < x < NX1 + 2 and z < NB) and not any(a - 1 < x < b + 1 for a, b in CROSS): o.append(chev(x, z, y + .03, east))
+    if k == 0:                                                                            # 一层被切掉的北边一条：北排的柱子剖成黑方块，外轮廓用虚线
         for xl in COL_X:
-            for zl in (AXIS_N, AXIS_A):
-                if xl > XC and (zl > NB or xl > NX1): o.append(flat(xl - .3, xl + .3, zl - .3, zl + .3, .04, fill=INK))
-        for a, b in (((NX1, BN), (BX1, BN)), ((BX1, BN), (BX1, ZC)), ((NX1, BN), (NX1, NB)), ((XC, NB), (NX1, NB))): o.append(aline((*a, .04), (*b, .04), stroke=INK2, stroke_width=1.1, stroke_dasharray="7 5"))
-    # 柱
+            if not NX0 < xl < NX1: o.append(flat(xl - .3, xl + .3, AXIS_N - .3, AXIS_N + .3, .04, fill=INK))
+        for a, b in (((BX0, BN), (NX0, BN)), ((NX0, BN), (NX0, NB)), ((NX0, NB), (ENTRY_X[0], NB)), ((ENTRY_X[1], NB), (NX1, NB)), ((NX1, NB), (NX1, BN)), ((NX1, BN), (BX1, BN)), ((BX0, BN), (BX0, ZC)), ((BX1, BN), (BX1, ZC))):
+            o.append(aline((*a, .04), (*b, .04), stroke=INK2, stroke_width=1.1, stroke_dasharray="7 5"))
+        it += entry_ramp()
+        it.append((dep(52.2, -78.5, 0) + 4, car3(52.2, -78.5, entry_y(-78.5) + .02, "S", col=2, slope=RAMP_SLOPE))); it.append((dep(55.8, -82, 0) + 4, car3(55.8, -82, entry_y(-82) + .02, "N", col=0, slope=-RAMP_SLOPE)))
+    # 柱：A 轴的在剖切面上（北面涂黑），B、C 轴的在后面
     if not roof:
         for xl in COL_X:
-            for zl in (AXIS_N, AXIS_A, AXIS_B, AXIS_C):
-                if (zl < NB and NX0 < xl < NX1) or not keep(xl, zl + (.2 if zl == AXIS_B else 0)): continue
-                if STRIP_A[0] < xl < STRIP_B[1] and RMP0 < zl < RMP1 and xl not in (STRIP_A[1],): continue
-                it += kbox(xl - .3, xl + .3, zl - .3, zl + .3, y, y + FH - BEAM, lw=.6)
-    # 栏板：看得见的几条边；屋顶四边都有
-    segs = []
-    for a, b in zip(COL_X, COL_X[1:]):
-        if b <= NX0 + .1: segs.append((a - .3 if a == COL_X[0] else a, b if b < NX0 - 1 else NX0, BN, BN + .18))
-    segs += [(NX0 - .18, NX0, BN, NB), (BX1 - .18, BX1, BN, BZ1)]
-    if k >= 1: segs += [(NX0, STRIP_A[0], NB, NB + .18), (STRIP_A[1], NX1, NB, NB + .18)] + ([(STRIP_A[0], STRIP_A[1], NB, NB + .18)] if k >= 2 else [])
-    if roof: segs += [(BX0, BX1, BZ1 - .18, BZ1), (BX0, BX0 + .18, BN, BZ1), (STRIP_B[0] - .18, STRIP_B[0], RMP0, RMP1), (STRIP_B[1], STRIP_B[1] + .18, RMP0, RMP1), (STRIP_B[0], STRIP_B[1], RMP0 - .18, RMP0)]
+            for zl in (AXIS_A, AXIS_B, AXIS_C): it += kbox(xl - .3, xl + .3, zl - .3, zl + .3, y, y + FH - BEAM, lw=.6)
+        it += ramps(k)
+        if k in (0, 2, 4): xcar = 23.25; it.append((dep(xcar, -68.5, y) + .5, car3(xcar, sum(RAMP_UP) / 2, ramp_y(k, xcar) + .02, "E", col=(1, 0, 4, 2, 5, 3)[k], slope=RAMP_SLOPE)))        # 上行的车
+        if k in (1, 3): xcar = 28.75; it.append((dep(xcar, -63.5, y) + .5, car3(xcar, sum(RAMP_DN) / 2, ramp_y(k, xcar) + .02, "W", col=(3, 2, 0, 6, 1, 0)[k], slope=-RAMP_SLOPE)))                 # 下行的车
+    # 栏板：东立面；坡道井南边每层一道；屋顶四边都有
+    segs = [(BX1 - .18, BX1, BN, BZ1)]
+    if k >= 1: segs.append((x0, x1, RAMP_DN[1], RAMP_DN[1] + .18))
+    if roof: segs += [(BX0, BX1, BZ1 - .18, BZ1), (BX0, BX0 + .18, BN, BZ1), (x0 - .18, x0, RAMP_UP[0], RAMP_DN[1])]
     for sg in segs: it += kbox(*sg, y, y + PARAPET, lw=.6)
-    # 北立面的金属格栅：隔一跨一片，从栏板顶到梁底
-    if not roof:
-        for i, (a, b) in enumerate(zip(COL_X, COL_X[1:])):
-            if b > NX0 or i % 2: continue
-            x = a + .5; s = []
-            while x < b - .3: s.append(aline((x, BN, y + PARAPET), (x, BN, y + FH - BEAM), stroke=SLAT, stroke_width=2.1)); x += .42
-            it.append((dep((a + b) / 2, BN - .3, y), "".join(s)))
-    # 往上一层的坡道，和坡道上的车
-    if not roof:
-        r, st = ramp_of(k); zc = r[0] + (6.5 if k else 9); xc = st[0] + 1.8
-        car = car3(xc, zc, r[1] + (zc - r[0]) / (r[2] - r[0]) * (r[3] - r[1]) + .02, "S", col=5 if k == 0 else rnd.randrange(4), slope=(r[3] - r[1]) / (r[2] - r[0])) if st is STRIP_A else ""
-        it.append((dep(XC, max(r[0], BN) + 4, y), ramp_obj(k) + car))
-    # 车道上的车和人
-    if 1 <= k <= 5:                                                                       # 朝北的剖切面后面是车道
-        x = (70, 80, 68.6, 84, 73)[k - 1]; it.append((dep(x, -59.4, y), car3(x, -59.4, y + .02, "W", col=rnd.randrange(len(CARS)))))
-        for j, px in enumerate(((77.5, 86), (68.5,), (76, 86.2), (67.5,), (80.5, 85.6))[k - 1]): it.append((dep(px, -61.0, y), pers(px, -61.05 + j * .25, y + .02, seed=k * 11 + j)))
-        if k >= 2: it.append((dep(52.6, -70.9, y), pers(52.6, -71.0, y + .02, seed=k * 5 + 2)))       # 二层这里是入口坡道的洞口，不站人
+    if not roof:                                                                          # 东立面南边一跨的金属格栅：从栏板顶到梁底
+        z = AXIS_B + .6; s = []
+        while z < AXIS_C - .4: s.append(aline((BX1, z, y + PARAPET), (BX1, z, y + FH - BEAM), stroke=SLAT, stroke_width=2.1)); z += .42
+        it.append((dep(BX1 + .3, (AXIS_B + AXIS_C) / 2, y), "".join(s)))
+    # 人
+    if 1 <= k <= 5:
+        for j, px in enumerate(((11.2, 41.5), (10.2, 86.2), (12, 40.2), (86, 10.6), (39.8, 12.4))[k - 1]): it.append((dep(px, ZC + .6, y), pers(px, ZC + .7 + j * .2, y + .02, seed=k * 11 + j)))
     if k == 0:
-        it.append((dep(69, -74, 0), car3(69, -74, .02, "E", col=2))); it.append((dep(60.6, -80, 0), car3(60.6, -80, .02, "N", col=0)))
-        for j, (px, pz) in enumerate(((66.5, -75.8), (67.4, -76), (79, -72.2), (86.2, -75.4), (61.8, -66), (75.5, -73.2), (83, -72))): it.append((dep(px, pz, 0), pers(px, pz, .02, seed=40 + j)))
+        for x, z, hd, c in ((27.5, -74, "E", 2), (66.5, -73.6, "E", 1), (47.2, -80, "S", 3), (60.8, -78, "N", 6)): it.append((dep(x, z, 0), car3(x, z, .02, hd, col=c)))
+        for j, (px, pz) in enumerate(((24.5, -75.4), (25.6, -75.8), (39.5, -72.6), (12, -74.8), (68, -76), (79.5, -72.4), (80.6, -72.8), (86.4, -75), (42.4, -74.4), (65.6, -73.6))): it.append((dep(px, pz, 0), pers(px, pz, .02, seed=40 + j)))
     if roof:
-        for j, (px, pz) in enumerate(((30, -74.4), (31, -74.8), (40.5, -58.6), (22, -57.4), (70, -57.6), (71, -58), (82, -58.4), (52.4, -58), (36, -58.2))):
-            if keep(px, pz): it.append((dep(px, pz, y), pers(px, pz, y + .02, seed=70 + j)))
-        for px, pz, fl in ((20, -76.6, False), (36, -76.6, True), (26, -60.4, False), (46, -55.6, True), (76, -55.6, False)):
+        for j, (px, pz) in enumerate(((41, -66.4), (41.9, -66), (10.6, -66.8), (47, -58.2), (53, -57.6), (54, -58.1), (82, -58.6), (30, -57.4), (60, -58.4), (86, -64))): it.append((dep(px, pz, y), pers(px, pz, y + .02, seed=70 + j)))
+        for px, pz, fl in ((46.5, -60.6, False), (76.5, -60.6, True), (30, -55.6, True), (80, -55.6, False)):
             p = ax(px, pz, y); it.append((dep(px, pz, y), lamp_at(p[0], p[1], Cam.s * .92, h=4.2, flip=fl)))
-        it += [(dep(11, -54.5, y), abox(BX0 + 2, BX0 + 10, BZ1 - 14, BZ1 - 3, y, y + 2.8, lw=.7) + apoly([(BX0 + 10, BZ1 - 10.5, y), (BX0 + 10, BZ1 - 8.9, y), (BX0 + 10, BZ1 - 8.9, y + 2.1), (BX0 + 10, BZ1 - 10.5, y + 2.1)], fill="#cdd8d8", stroke=LN, stroke_width=.6))]                 # 楼梯间
-        r, st = ramp_of(5); zc = -52.5; it.append((dep(st[0] + 3.6, zc, y), car3(st[0] + 3.6, zc, r[1] + (zc - r[0]) / (r[2] - r[0]) * FH + .02, "S", col=4, slope=FH / (r[2] - r[0]))))      # 从坡道开上屋顶的车
+        it.append((dep(sum(STAIR[:2]) / 2, sum(STAIR[2:]) / 2, y), abox(*STAIR, y, y + 2.8, lw=.7)
+                   + apoly([(STAIR[1], STAIR[2] + 2.2, y), (STAIR[1], STAIR[2] + 3.8, y), (STAIR[1], STAIR[2] + 3.8, y + 2.1), (STAIR[1], STAIR[2] + 2.2, y + 2.1)], fill="#cdd8d8", stroke=LN, stroke_width=.6)))      # 楼梯间和门
+        xcar = 33.5; it.append((dep(xcar, -68.5, y), car3(xcar, sum(RAMP_UP) / 2, ramp_y(5, xcar) + .02, "E", col=4, slope=RAMP_SLOPE)))                 # 从坡道开上屋顶的车
     o += [s for _, s in sorted(it, key=lambda t: t[0])]
     return "".join(o)
 
@@ -295,14 +266,13 @@ def cutaway_scene():
     # 楼前面（北边、东边）的东西：树、路上的车、人。它们比楼更靠近相机，放在楼之后画
     f = []
     for i, x in enumerate(range(int(sx0) + 8, int(sx1) - 4, 11)):
-        if abs(x - GATE_X) > 9 and not 60 < x < 96: f.append((dep(x, -100.5), tree(x, -100.5, h=6.8 + (i % 2) * .5, r=2.8, tone=i + 1, seed=i + 30)))
-    for i, x in enumerate(range(BX0 + 4, NX0 - 6, 8)): f.append((dep(x, -89.2), tree(x, -89.2, h=5.6, r=1.9, kind="column", tone=i, seed=i + 50)))
+        if abs(x - GATE_X) > 9: f.append((dep(x, -100.5), tree(x, -100.5, h=6.4 + (i % 2) * .5, r=2.6, tone=i + 1, seed=i + 30)))
     for i, x in enumerate(range(-24, 104, 14)):                                           # 行道树种在人行道上，位置和技术剖面一致
         if abs(x - GATE_X) > 8: f.append((dep(x, rn1 + 3.5), tree(x, rn1 + 3.5, h=6.6, r=2.6, tone=i, seed=i + 7)))
     for i, z in enumerate(range(-98, -24, 14)): f.append((dep(RX[2] - HALF - 3.5, z), tree(RX[2] - HALF - 3.5, z, h=6.6, r=2.6, tone=i + 1, seed=i + 17)))
     for z in range(-80, -48, 8): f.append((dep(95.5, z), tree(95.5, z, h=5.4, r=2.0, tone=z, seed=-z)))
     for x, z, hd, c in ((18, -120.5, "E", 1), (66, -117, "E", 3), (92, -120.5, "E", 6), (40, -131.5, "W", 0), (84, -135, "W", 4), (GATE_X - 2.2, -105, "S", 2), (121, -84, "S", 1), (124.5, -52, "S", 3), (134, -70, "N", 0)): f.append((dep(x, z), car3(x, z, .02, hd, col=c)))
-    for j, (x, z) in enumerate(((20, -97.4), (21.2, -97.8), (33, -97.2), (72, -97.5), (73.3, -98), (86, -97.3), (-2, -97.6), (30, -106.4), (58.5, -106.2), (66, -106.6), (67.2, -106), (96, -106.4), (105.6, -92), (106.4, -78), (105.8, -62), (40.5, -92.5), (47, -89), (62.5, -90.5))):
+    for j, (x, z) in enumerate(((20, -97.4), (21.2, -97.8), (33, -97.2), (72, -97.5), (73.3, -98), (86, -97.3), (-2, -97.6), (30, -106.4), (62.4, -106.6), (66, -106.6), (67.2, -106), (96, -106.4), (105.6, -92), (106.4, -78), (105.8, -62), (44, -97.6), (63.5, -97.3))):
         f.append((dep(x, z), pers(x, z, .02, seed=100 + j)))
     for x, fl in ((-10, False), (18, True), (74, False), (102, True)): p = ax(x, rn1 + .8); f.append((dep(x, rn1 + .8), lamp_at(p[0], p[1], Cam.s * .92, h=8.5, flip=fl)))      # 路灯
     sgn = (GATE_X + 6.2, -105.4); f.append((dep(*sgn), abox(sgn[0] - .12, sgn[0] + .12, sgn[1] - .12, sgn[1] + .12, 0, 2.6, lw=.5) + abox(sgn[0] - .9, sgn[0] + .9, sgn[1] - .1, sgn[1] + .1, 2.6, 4.4, top=ACC, e=ACC_D, n=ACC, ln=ACC_D, lw=.6)
@@ -313,10 +283,10 @@ def cutaway_scene():
     for k in range(6): p = ax(BX1 + 1.6, ZC, YL[k] + 1.2); top.append(label(f"{k + 1}F", (p[0] - 6, p[1]), size=17, cls="nm", anchor="end", weight=600, ls=0.04))
     def lead(text, at, to, anchor="start"):
         a = ax(*at); return line(a, to, stroke=INK, stroke_width=1) + f'<circle cx="{a[0]}" cy="{a[1]}" r="3.200" fill="{INK}"/>' + label(text, (to[0] + (6 if anchor == "start" else -6), to[1] + 6), size=18, weight=600, ls=0.1, anchor=anchor)
-    p = ax(STRIP_A[0], -82, .5); top.append(lead("入口坡道", (STRIP_A[0] + 1.2, -82, .6), (p[0] + 74, p[1] + 64)))
-    p = ax(32, -64, roof); top.append(label("屋顶停车", p, size=18, weight=600, ls=0.14))
-    p = ax(79, -94.2, 0); top.append(label("绿化缓冲", p, size=18, weight=600, ls=0.14))
-    for n, q in ((1, ax(STRIP_A[0] - 1.6, -84.6, .3)), (2, ax(BX1 - 4.2, ZC, YL[3] + 1.5)), (3, ax(78, -79.4, .3))): top.append(marker(n, q, r=15))
+    p = ax(ENTRY_X[0], -83, .4); top.append(lead("入口坡道", (ENTRY_X[0] + 1.2, -83, .5), (p[0] + 70, p[1] + 70)))
+    p = ax(26, ZC, roof); top.append(lead("楼内坡道 · 上行在北，下行在南", (26, -64, roof - 1.4), (p[0] + 40, p[1] - 150)))
+    top.append(label("屋顶停车", ax(66.5, -58, roof), size=18, weight=600, ls=0.14)); top.append(label("绿化缓冲", ax(79, -94.2, 0), size=18, weight=600, ls=0.14))
+    for n, q in ((1, ax(ENTRY_X[0] - 1.6, -84.8, .3)), (2, ax(31.5, ZC, YL[3] + 1.5)), (3, ax(76, -80.5, .3))): top.append(marker(n, q, r=15))
     return wrap("cut", "".join(o) + "".join(top), "", vig="vigp")
 
 

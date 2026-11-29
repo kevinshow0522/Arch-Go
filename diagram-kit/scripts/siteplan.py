@@ -2,6 +2,7 @@
 import math, random
 from core import *
 from project import *
+from layout import *
 
 KS = (0.40, -0.36)
 
@@ -106,20 +107,22 @@ def plan_scene():
     roof = [(BX0, n), (NX0, n), (NX0, NZ), (NX1, NZ), (NX1, n), (BX1, n), (BX1, BZ1), (BX0, BZ1)]; i = 1.2
     o.append(P.poly(roof, fill="#ffffff", stroke=INK, stroke_width=2, stroke_linejoin="miter"))
     o.append(P.poly([(BX0 + i, n + i), (NX0 - i, n + i), (NX0 - i, NZ + i), (NX1 + i, NZ + i), (NX1 + i, n + i), (BX1 - i, n + i), (BX1 - i, BZ1 - i), (BX0 + i, BZ1 - i)], fill="none", stroke=INK, stroke_width=.8, stroke_opacity=.45))
-    bands = [(-82, -77, [(BX0 + 12, NX0 - 2.5), (NX1 + 2.5, BX1 - 4)]), (-71, -61, [(BX0 + 12, BX1 - 4)]), (-55, -50, [(BX0 + 12, BX1 - 4)])]; stalls = []
-    for z0, z1, spans in bands:
-        for xa, xb in spans:
-            k = int((xb - xa) / 2.5); xb = xa + k * 2.5
-            for j in range(k + 1): o.append(P.line((xa + j * 2.5, z0), (xa + j * 2.5, z1), stroke="#cdcabf", stroke_width=.8))
-            for z in ((z0, z1) if z1 - z0 < 6 else (z0, (z0 + z1) / 2, z1)): o.append(P.line((xa, z), (xb, z), stroke="#cdcabf", stroke_width=.8))
-            for j in range(k):
-                for zc in ([(z0 + z1) / 2] if z1 - z0 < 6 else [z0 + 2.5, z1 - 2.5]): stalls.append((xa + j * 2.5 + 1.25, zc))
-    for x, z in rnd.sample(stalls, 24): o.append(pcar(P, x, z, "z", fill=rnd.choice(["#ffffff", "#f6f3ec", "#e6eaea", "#efe5d8"])))
-    for z, dx in ((-74, 1), (-58, -1)):
-        for x in ((16, 34, 74, 84) if z == -74 else (20, 78)):
-            p = P.p(x, z); o.append(f'<path d="M{-7 * dx} -5L0 0L{-7 * dx} 5" fill="none" stroke="{TEAL}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" transform="translate({p[0]},{p[1]})"/>')
-    o.append(P.rect(BX0 + 2, BX0 + 10, BZ1 - 14, BZ1 - 3, fill="#f1ede3", stroke=INK, stroke_width=1.4))
-    o.append(P.line((BX0 + 2, BZ1 - 14), (BX0 + 10, BZ1 - 3), stroke=INK, stroke_width=.8)); o.append(P.line((BX0 + 10, BZ1 - 14), (BX0 + 2, BZ1 - 3), stroke=INK, stroke_width=.8))
+    stalls = []
+    for (xa, xb), (z0, z1), _ in row_ranges(6):                                             # 屋顶的车位：和楼内每层是同一套布置
+        k = int((xb - xa) / STALL_W); xb = xa + k * STALL_W
+        for j in range(k + 1): o.append(P.line((xa + j * STALL_W, z0), (xa + j * STALL_W, z1), stroke="#cdcabf", stroke_width=.8))
+        for z in (z0, z1): o.append(P.line((xa, z), (xb, z), stroke="#cdcabf", stroke_width=.8))
+        stalls += [(xa + (j + .5) * STALL_W, (z0 + z1) / 2) for j in range(k)]
+    for x, z in rnd.sample(stalls, 26): o.append(pcar(P, x, z, "z", fill=rnd.choice(["#ffffff", "#f6f3ec", "#e6eaea", "#efe5d8"])))
+    def chev(x, z, dx, col=TEAL):
+        p = P.p(x, z); return f'<path d="M{-7 * dx} -5L0 0L{-7 * dx} 5" fill="none" stroke="{col}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" transform="translate({p[0]},{p[1]})"/>'
+    o.append(P.rect(RAMP_X[0], RAMP_X[1], RAMP_UP[0], RAMP_DN[1], fill="#ecaa9b", stroke=ACC_D, stroke_width=1.3))          # 坡道井：上行在北，下行在南，西低东高
+    o.append(P.line((RAMP_X[0], RAMP_UP[1]), (RAMP_X[1], RAMP_UP[1]), stroke=ACC_D, stroke_width=1))
+    for x in (20, 26, 32): o.append(chev(x, sum(RAMP_UP) / 2, 1, ACC_D)); o.append(chev(x, sum(RAMP_DN) / 2, -1, ACC_D))
+    for x in (22, 32, 70, 78): o.append(chev(x, sum(AISLES[0]) / 2, 1))                                                       # 车道的主要方向：北车道向东，南车道向西
+    for x in (24, 50, 74): o.append(chev(x, sum(AISLES[1]) / 2, -1))
+    o.append(P.rect(*STAIR, fill="#f1ede3", stroke=INK, stroke_width=1.4))
+    o.append(P.line((STAIR[0], STAIR[2]), (STAIR[1], STAIR[3]), stroke=INK, stroke_width=.8)); o.append(P.line((STAIR[1], STAIR[2]), (STAIR[0], STAIR[3]), stroke=INK, stroke_width=.8))
     o.append(P.rect(GATE_X - 3.6, GATE_X + 3.6, n, NZ, fill="#ecaa9b", stroke=ACC_D, stroke_width=1.3))
     for z in (-83, -79.5, -76):
         p = P.p(GATE_X, z); o.append(f'<path d="M-8 -5L0 4L8 -5" fill="none" stroke="{ACC_D}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" transform="translate({p[0]},{p[1]})"/>')
