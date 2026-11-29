@@ -1,0 +1,532 @@
+<title>07 版式样张</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter+Tight:wght@500;600;800&family=Jost:wght@300;400;500&family=Noto+Sans+SC:wght@400;500;700;900&family=Noto+Serif+SC:wght@400;600;900&display=swap">
+<style>
+{{FONTFACES}}
+/* 灰台面上摆 16:9 的页。四套各照一张用户选的参考；分析图只有一套，项目只换强调色。 */
+:root{
+  --desk:#e4e5e8; --desk-fg:#1c1d20; --desk-mid:#5b5e66; --desk-line:#c2c4ca; --panel:#f3f4f5;
+  --paper:#ffffff; --ink:#16171a; --mid:#6b6e75; --hair:#b9bcc2; --block:#eeeff1; --bldg:#e0e2e5; --rule:#dfe2e5;
+  --redline:#c8102e; --accent:#ed6d3d; --on-accent:#ffffff; --ona:#111111;
+  --sky:#e3e6e9; --sky2:#ebeef0; --conc:#f4f4f2; --void:#34373c; --glass:#70757d; --gnd:#cdd0d4; --tree:#aab2ad;
+  --navy:#2a3859; --cream:#ebe6d9; --cr:#ece7db; --bk:#1e1c18; --po-sky:#cfc8b9;
+  --sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --serif:"Noto Serif SC","Songti SC","SimSun",serif;
+  --glowb:"GlowB","Noto Sans SC","PingFang SC",sans-serif;
+  --tight:"Inter Tight","Helvetica Neue",Arial,sans-serif;
+  --anton:"Anton","Impact","Arial Narrow",sans-serif;
+  --jost:"Jost","Futura","Avenir Next",sans-serif;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --desk:#1a1b1e; --desk-fg:#ecedef; --desk-mid:#a3a6ad; --desk-line:#3a3c42; --panel:#25262a; color-scheme:dark } }
+:root[data-theme="dark"]{ --desk:#1a1b1e; --desk-fg:#ecedef; --desk-mid:#a3a6ad; --desk-line:#3a3c42; --panel:#25262a; color-scheme:dark }
+:root[data-accent="ruri"]{ --accent:#1e50a2; --ona:#ffffff }
+:root[data-accent="tokiwa"]{ --accent:#007b43; --ona:#ffffff }
+[hidden]{display:none!important}
+
+body{background:var(--desk);color:var(--desk-fg);font-family:var(--sans);font-size:15px;line-height:1.7}
+.wrap{max-width:1180px;margin:0 auto;padding-block:28px 64px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:28px}
+h1{font-size:28px;font-weight:900;margin:0;line-height:1.3}
+h2{font-size:19px;font-weight:900;margin:0;line-height:1.4}
+p{margin:0}
+.lede{max-width:48em;color:var(--desk-mid)}
+.lede a{color:inherit}
+.intro{display:flex;flex-direction:column;gap:14px}
+.pick{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border:0;padding:0;margin:0}
+.pick legend{float:left;padding:0;margin-right:10px;font-weight:700}
+.pick label{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 8px;border:1px solid var(--desk-line);background:var(--panel);cursor:pointer}
+.pick input{position:absolute;opacity:0;pointer-events:none}
+.pick i{width:16px;height:16px;border-radius:50%;display:block}
+.pick label:has(input:checked){border-color:var(--desk-fg);box-shadow:inset 0 0 0 1px var(--desk-fg)}
+.pick label:has(input:focus-visible){outline:2px solid var(--desk-fg);outline-offset:2px}
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}
+.tab{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:var(--panel);border:1px solid var(--desk-line)}
+.tab b{font-size:17px;font-weight:900}
+.tab span{font-size:13px;color:var(--desk-mid);line-height:1.5}
+.tab small{font-size:12px;color:var(--desk-mid)}
+.tab[aria-selected="true"]{border-color:var(--desk-fg);box-shadow:inset 0 0 0 1px var(--desk-fg)}
+.tab:focus-visible{outline:2px solid var(--desk-fg);outline-offset:2px}
+.panel{display:flex;flex-direction:column;gap:14px}
+.panel>header{display:flex;flex-direction:column;gap:6px}
+.panel>header p{color:var(--desk-mid);max-width:56em}
+.slides{display:flex;flex-direction:column;gap:22px}
+.slot{display:flex;flex-direction:column;gap:6px;min-width:0;container-type:inline-size}
+.slot>b{font-size:13px;color:var(--desk-mid);font-weight:700;letter-spacing:.1em}
+.slide{box-sizing:border-box;aspect-ratio:16/9;position:relative;overflow:hidden;background:var(--paper);color:var(--ink);
+  box-shadow:0 1px 2px rgba(0,0,0,.18),0 8px 24px rgba(0,0,0,.10)}
+.slide *{box-sizing:border-box}
+.slide svg{display:block;width:100%;height:100%}
+.slide svg.logo{display:inline-block;width:2.2cqw;height:2.2cqw;vertical-align:middle;flex:none}
+.slide h3,.slide p,.slide ol{margin:0}
+.slide ol{list-style:none;padding:0}
+.abs{position:absolute}
+.ask{background:var(--panel);border:1px solid var(--desk-line);padding:20px 22px;display:flex;flex-direction:column;gap:10px}
+.ask ol{margin:0;padding-left:1.4em;display:flex;flex-direction:column;gap:6px;max-width:56em}
+
+/* ================= 图一「橙黑」：照参考 4 · 未来荧黑 + Inter Tight ================= */
+.ob{--paper:#ffffff;background:#f1f1f1;color:#111;font-family:var(--glowb);font-weight:500}
+.ob .lt{font-family:var(--tight)}
+.ob .lab{position:absolute;left:1.8cqw;top:1.6cqw;font-weight:700;font-size:1.2cqw;line-height:1.3}
+.ob .desc{position:absolute;left:19cqw;top:1.6cqw;width:42cqw;font-size:.98cqw;line-height:1.5}
+.ob .ft{position:absolute;left:1.8cqw;right:1.8cqw;bottom:1.3cqw;display:flex;gap:6cqw;font-size:.9cqw}
+.ob .ft b{font-weight:700}
+.ob .ft .pg{margin-left:auto}
+.ob .stage{position:absolute;left:1.8cqw;right:1.8cqw;top:7cqw;bottom:4.2cqw;display:grid;gap:.5cqw}
+.ob .tile{position:relative;min-width:0;min-height:0;overflow:hidden;background:#fff}
+.ob .tile.k{background:#111;color:#fff}
+.ob .tile.a{background:var(--accent);color:var(--ona)}
+.ob-cover,.ob-ch{background:var(--accent);color:var(--ona)}
+.ob-cover h3{position:absolute;left:2cqw;top:.4cqw;font-weight:700;font-size:18.4cqw;line-height:1.12;letter-spacing:-.02em;white-space:nowrap}
+.ob-cover .sub{left:14cqw;bottom:2.4cqw;font-size:2.7cqw;line-height:1.15}
+.ob-cover .meta{left:2.2cqw;bottom:2.6cqw;font-size:.95cqw;line-height:1.3}
+.ob-cover .who{right:2.2cqw;bottom:2.6cqw;font-size:.95cqw}
+.ob .toc{grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr}
+.ob .toc .tile{padding:1.3cqw 1.5cqw;display:flex;flex-direction:column}
+.ob .toc b{font-weight:500;font-size:2.5cqw;line-height:1.2}
+.ob .toc p{font-size:1.5cqw;line-height:1.35;margin-top:.3cqw}
+.ob .toc .n{margin-top:auto;font-size:.9cqw}
+.ob .toc .p{position:absolute;right:1.5cqw;bottom:1.3cqw;font-size:.9cqw}
+.ob-ch .rows{position:absolute;left:1.8cqw;right:1.8cqw;top:9cqw;bottom:4.6cqw;display:flex;flex-direction:column;justify-content:flex-end}
+.ob-ch .row{display:grid;grid-template-columns:17.2cqw 1fr;align-items:baseline;border-top:1px solid color-mix(in srgb,var(--ona) 38%,transparent);padding:.6cqw 0}
+.ob-ch .row span{font-size:.9cqw}
+.ob-ch .r1 b{font-weight:500;font-size:10.4cqw;line-height:1.12;letter-spacing:-.02em}
+.ob-ch .r2 b{font-weight:500;font-size:3cqw;line-height:1.25;text-wrap:balance}
+.ob-ch .r3 b{font-weight:500;font-size:1.5cqw}
+.ob .map{grid-template-columns:1fr 22cqw;grid-template-rows:1fr 1fr}
+.ob .map .fig{grid-row:1/3}
+.ob .map .num,.ob .map .say{display:flex;flex-direction:column;justify-content:space-between;padding:1.2cqw 1.5cqw}
+.ob .map .num b{font-weight:600;font-size:13cqw;line-height:.85;letter-spacing:-.04em}
+.ob .map .num span{font-size:1.5cqw}
+.ob .map .say b{font-weight:500;font-size:2.3cqw;line-height:1.25;text-wrap:balance}
+.ob .map .say span{font-size:.9cqw}
+.ob .steps{grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 9cqw}
+.ob .steps .tile{display:flex;flex-direction:column}
+.ob .steps .tile>span{padding:1.1cqw 1.4cqw 0;font-size:1.5cqw}
+.ob .steps .tile svg{flex:1;min-height:0}
+.ob .steps .wide{grid-column:1/4;flex-direction:row;align-items:center;justify-content:space-between;padding:0 1.5cqw}
+.ob .steps .wide b{font-weight:500;font-size:2.5cqw}
+.ob .steps .wide span{padding:0;font-size:.9cqw}
+
+/* ================= 图二「藏青」：照参考 17，目录照参考 13 · 思源黑体特粗长体 + Anton ================= */
+.nv{font-family:var(--sans);font-weight:500}
+.nv-d{background:var(--navy);color:var(--cream)}
+.nv-l,.nv .onc{--paper:var(--cream);--block:#dcd6c8;--bldg:#cbc5b6;--ink:#1c2740;--mid:#5f6577;--hair:#aaa9a4}
+.nv-l{background:var(--cream);color:var(--navy)}
+.nv .onc{background:var(--cream);color:var(--navy)}
+.nv .hd,.nv .ft{position:absolute;left:3cqw;right:3cqw;display:flex;justify-content:space-between;font-size:.95cqw}
+.nv .hd{top:2.2cqw;letter-spacing:.14em}
+.nv .ft{bottom:2.2cqw;font-weight:700}
+.nv .an{font-family:var(--anton);font-weight:400}
+.nv .tall{display:inline-block;font-weight:900;transform:scaleX(.8);transform-origin:left top;white-space:nowrap;line-height:1.14}
+.nv-cover .orb{left:50%;top:-14cqw;width:40cqw;height:40cqw;margin-left:-20cqw;border-radius:50%;overflow:hidden}
+.nv-cover .orb svg{filter:grayscale(1) contrast(1.06)}
+.nv-cover .date{left:6cqw;top:20.6cqw;font-size:3.3cqw;line-height:1.05;letter-spacing:.02em}
+.nv-cover .tag{left:0;right:0;top:31.4cqw;text-align:center;font-size:1.25cqw;letter-spacing:.5em;padding-left:.5em}
+.nv-cover h3{left:3cqw;right:3cqw;bottom:1.2cqw;font-weight:900;font-size:18.4cqw;line-height:1.05;letter-spacing:-.01em;white-space:nowrap;text-align:center}
+.nv-toc h3{left:5.6cqw;top:5.4cqw;font-weight:500;font-size:2.6cqw;letter-spacing:.5em;line-height:1.2}
+.nv-toc h3 span{background:linear-gradient(transparent 60%,color-mix(in srgb,var(--navy) 20%,transparent) 60%);padding-left:.1em}
+.nv-toc ol{left:5.6cqw;right:5.6cqw;top:11.4cqw;bottom:4.6cqw;display:grid;grid-template-columns:repeat(6,1fr);column-gap:1.9cqw}
+.nv-toc li{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
+.nv-toc .strip{position:relative;width:100%;height:29cqw;overflow:hidden;background:var(--navy);
+  --paper:var(--navy);--ink:var(--cream);--hair:#7f8aa6;--block:#33426a;--bldg:#3e4f7c;--mid:#c5c1b4;
+  --sky:var(--navy);--sky2:#33426a;--conc:#4b5c88;--void:#17203a;--gnd:#17203a;--tree:#4b5c88;--glass:#7f8aa6}
+.nv-toc .strip b{position:absolute;right:-.8cqw;bottom:-1.5cqw;font-size:12cqw;line-height:1;color:var(--cream)}
+.nv-toc li strong{margin-top:1.3cqw;font-weight:700;font-size:1.45cqw}
+.nv-toc li span{margin-top:.5cqw;font-size:1cqw;line-height:1.5}
+.nv .pts{display:grid;grid-template-columns:1fr 1fr;gap:1.3cqw 2.4cqw}
+.nv .pts li{display:grid;grid-template-columns:auto 1fr;column-gap:.9cqw;align-items:center;font-size:1.02cqw;line-height:1.4;letter-spacing:.04em}
+.nv .pts li b{font-size:2.1cqw;line-height:1}
+.nv-ch .no{left:5cqw;top:8cqw;font-size:5.4cqw;line-height:1}
+.nv-ch h3{left:5cqw;top:15.4cqw;font-size:12.6cqw}
+.nv-ch .pts{left:5cqw;width:38cqw;top:34cqw}
+.nv-ch .plate{left:50cqw;right:5cqw;top:8cqw;height:30.6cqw;overflow:hidden}
+.nv-ch .say{left:50cqw;right:5cqw;top:40.6cqw;font-size:1.5cqw;line-height:1.6;text-wrap:balance}
+.nv-page h3{left:4.6cqw;top:9.4cqw;font-size:5.8cqw}
+.nv-page .pts{left:4.6cqw;width:31cqw;top:34cqw}
+.nv-page .fig{left:39cqw;right:3cqw;top:50%;transform:translateY(-52%)}
+.nv-page .fig svg{height:auto}
+.nv-page .fig p{font-size:.95cqw;margin-top:.9cqw;letter-spacing:.06em;opacity:.75}
+.nv-page .fig .onc{padding:1cqw}
+
+/* ================= 文一「黑白」：照参考 7 · 思源黑体 + Inter Tight ================= */
+.bw{background:#f8f8f8;color:#161616;font-family:var(--sans);--paper:#ececec;--block:#dedede;--bldg:#cfcfcf}
+.bw .big{position:absolute;left:1.6cqw;top:.2cqw;font-weight:900;line-height:1.1;letter-spacing:-.045em;white-space:nowrap}
+.bw .big i{font-style:normal;font-family:var(--tight);font-weight:800;letter-spacing:-.03em}
+.bw .meta{position:absolute;left:2cqw;right:2cqw;display:grid;grid-template-columns:24cqw 1fr auto;font-size:.95cqw;line-height:1.4;font-weight:500}
+.bw .meta span:last-child{text-align:right}
+.bw .sub{position:absolute;left:1.9cqw;bottom:1.8cqw;font-weight:700;font-size:3.6cqw;line-height:1.16;letter-spacing:-.02em}
+.bw .fine{position:absolute;right:2cqw;bottom:2cqw;text-align:right;font-size:.9cqw;line-height:1.4;font-weight:500}
+.bw-toc .list{position:absolute;left:2cqw;right:2cqw;bottom:2cqw}
+.bw-toc .list li{display:grid;grid-template-columns:5cqw 23cqw 1fr auto;align-items:baseline;border-top:1.5px solid #161616;padding:.8cqw 0 .9cqw}
+.bw-toc .list b{font-family:var(--tight);font-weight:800;font-size:1.2cqw}
+.bw-toc .list strong{font-weight:700;font-size:2.1cqw;letter-spacing:-.02em;line-height:1.2}
+.bw-toc .list span{font-size:1.15cqw;font-weight:500}
+.bw-toc .list em{font-style:normal;font-family:var(--tight);font-weight:600;font-size:1.2cqw}
+.bw-page .hd2{position:absolute;left:2cqw;top:1.5cqw;width:26cqw;font-weight:700;font-size:2.5cqw;line-height:1.18;letter-spacing:-.02em}
+.bw-page .txt{position:absolute;left:2cqw;top:10.6cqw;width:24cqw;font-size:1.02cqw;line-height:1.6;font-weight:500;display:flex;flex-direction:column;gap:1cqw}
+.bw-page .blk{position:absolute;left:30cqw;right:2cqw;top:2cqw;bottom:2cqw;background:var(--paper);overflow:hidden;display:flex;align-items:center}
+.bw-page .kn{position:absolute;left:1.8cqw;bottom:4.4cqw;display:flex;align-items:baseline;gap:.8cqw}
+.bw-page .kn b{font-family:var(--tight);font-weight:800;font-size:9.6cqw;line-height:.8;letter-spacing:-.05em}
+.bw-page .kn span{font-size:1.15cqw;font-weight:700;line-height:1.3}
+.bw-page .pgn{position:absolute;left:2cqw;bottom:2cqw;font-size:.9cqw;font-weight:500}
+.bw-page table{border-collapse:collapse;width:100%;font-size:1.02cqw;font-variant-numeric:tabular-nums}
+.bw-page th{text-align:left;font-weight:700;border-top:1.5px solid #161616;border-bottom:1px solid #161616;padding:.35em 0}
+.bw-page td{border-bottom:1px solid #cfcfcf;padding:.35em 0}
+.bw-page .r{text-align:right}
+.bw-page tr.sum td{font-weight:700;border-bottom:1.5px solid #161616}
+
+/* ================= 文二「细框」：照参考 20 · 思源宋体 + Jost ================= */
+.fr{background:var(--cr);color:var(--bk);font-family:var(--serif);--paper:#f6f2e8;--block:#e5dfd1;--bldg:#d6cfbf}
+.fr .frame{position:absolute;inset:2.6cqw;border:2px solid var(--accent);pointer-events:none}
+.fr .jo{font-family:var(--jost)}
+.fr i{font-style:normal}
+.fr .vl,.fr .vr{position:absolute;top:50%;transform:translateY(-50%);writing-mode:vertical-rl;font-size:.85cqw;letter-spacing:.5em;color:var(--accent);white-space:nowrap}
+.fr .vl{left:4.2cqw}
+.fr .vr{right:4.2cqw}
+.fr .tp{position:absolute;left:7cqw;right:7cqw;top:4.8cqw;display:grid;grid-template-columns:1fr auto 1fr;align-items:start;color:var(--accent);font-size:.92cqw;letter-spacing:.34em;line-height:1.75}
+.fr .tp span:last-child{text-align:right}
+.fr .bt{position:absolute;left:7cqw;right:7cqw;bottom:4.6cqw;display:flex;gap:3cqw;align-items:flex-end;color:var(--accent);font-size:.92cqw;letter-spacing:.34em;line-height:1.8}
+.fr .bt div{border-left:1px solid var(--accent);padding-left:1.2cqw}
+.fr .bt b{margin-left:auto;font-family:var(--jost);font-weight:500;font-size:1.3cqw;letter-spacing:.2em}
+.fr .off{position:absolute;inset:1.4cqw -1.4cqw -1.4cqw 1.4cqw;background:var(--accent)}
+.fr .sq{position:absolute;border:2px solid var(--accent);color:var(--accent);display:grid;place-items:center}
+.fr-cover .ttl{left:10cqw;top:50%;transform:translateY(-50%)}
+.fr-cover .ttl h3{font-weight:900;font-size:7cqw;line-height:1.14;letter-spacing:.06em}
+.fr-cover .ttl p{margin-top:1.8cqw;color:var(--accent);font-size:1.3cqw;letter-spacing:.6em}
+.fr-cover .art{right:18cqw;top:8.6cqw;width:26.5cqw;height:36.4cqw}
+.fr-cover .pan{position:absolute;inset:0;overflow:hidden;background:var(--po-sky)}
+.fr-cover .sq{right:-4.4cqw;bottom:-3.2cqw;width:12.4cqw;height:12.4cqw;grid-template-columns:auto auto;justify-content:start;align-content:start;place-items:start;gap:.2cqw .4cqw;padding:.8cqw 0 0 .7cqw;font-weight:900;font-size:3.3cqw;line-height:1.08}
+.fr-toc h3{left:10cqw;top:12.6cqw;font-weight:900;font-size:4.4cqw;letter-spacing:.3em;line-height:1.1}
+.fr-toc ol{left:10cqw;right:10cqw;top:22.6cqw;display:grid;grid-template-columns:repeat(3,1fr);gap:3.2cqw 3cqw}
+.fr-toc li{border-left:1px solid var(--accent);padding-left:1.4cqw;display:flex;flex-direction:column;gap:.35cqw}
+.fr-toc li b{font-weight:400;font-size:1.1cqw;letter-spacing:.3em;color:var(--accent)}
+.fr-toc li strong{font-weight:600;font-size:1.75cqw;letter-spacing:.08em}
+.fr-toc li span{font-size:1.05cqw;line-height:1.6}
+.fr-toc li em{font-style:normal;font-size:.9cqw;letter-spacing:.3em;color:var(--accent)}
+.fr-ch .seal{left:14cqw;top:50%;width:19cqw;height:19cqw;margin-top:-10.2cqw}
+.fr-ch .seal .in{position:absolute;inset:0;background:var(--bk);color:var(--cr);display:grid;place-items:center;font-weight:900;font-size:11cqw;line-height:1}
+.fr-ch .seal .sq{right:-4.6cqw;bottom:-3.6cqw;width:8.6cqw;height:8.6cqw;place-items:end;padding:0 .5cqw .1cqw 0;font-family:var(--jost);font-weight:500;font-size:1.9cqw;letter-spacing:.06em}
+.fr-ch .txt{left:47cqw;right:12cqw;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:1.4cqw}
+.fr-ch .txt small{color:var(--accent);font-size:1.1cqw;letter-spacing:.6em}
+.fr-ch .txt h3{font-weight:900;font-size:5.6cqw;letter-spacing:.16em;line-height:1.1}
+.fr-ch .txt p{font-size:1.6cqw;line-height:1.9;text-wrap:balance}
+.fr-page .txt{left:10cqw;width:29cqw;top:11cqw;bottom:11cqw;display:flex;flex-direction:column;justify-content:center;gap:1.2cqw;font-size:1.22cqw;line-height:1.95}
+.fr-page .txt small{color:var(--accent);font-size:1cqw;letter-spacing:.4em}
+.fr-page .txt h3{font-weight:600;font-size:2.4cqw;line-height:1.45;text-wrap:balance}
+.fr-page .kn{display:flex;align-items:flex-end;gap:1cqw;border-left:1px solid var(--accent);padding-left:1.2cqw;color:var(--accent)}
+.fr-page .kn b{font-weight:300;font-size:6cqw;line-height:.85}
+.fr-page .kn span{font-size:1cqw;line-height:1.6;letter-spacing:.1em}
+.fr-page .art{margin:0;left:44cqw;right:11.4cqw;top:50%;transform:translateY(-54%)}
+.fr-page .art .pw{position:relative}
+.fr-page .art .pan{position:relative;background:var(--paper);padding:.9cqw}
+.fr-page .art svg{height:auto}
+.fr-page .art figcaption{margin-top:2.4cqw;font-size:.98cqw;letter-spacing:.1em;color:var(--accent)}
+.fr-page table{border-collapse:collapse;width:100%;font-size:1.12cqw;font-variant-numeric:tabular-nums;line-height:1.5}
+.fr-page th{text-align:left;font-weight:600;color:var(--accent);border-bottom:1px solid var(--accent);padding:.4em 0}
+.fr-page td{border-bottom:1px solid color-mix(in srgb,var(--accent) 30%,transparent);padding:.4em 0}
+.fr-page .r{text-align:right}
+.fr-page tr.sum td{font-weight:600;border-bottom:1px solid var(--accent)}
+
+@keyframes flow{to{stroke-dashoffset:-18}}
+@keyframes halo{0%{r:8px;fill-opacity:.4}100%{r:26px;fill-opacity:0}}
+.flow{animation:flow 1.1s linear infinite}
+.halo{animation:halo 1.8s ease-out infinite}
+@media (prefers-reduced-motion:reduce){ .flow,.halo{animation:none} }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<g id="map-base" style="font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;font-style:normal;font-synthesis:none">
+{{MAP_BASE}}
+</g>
+<g id="map-compass" style="font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;font-style:normal">{{MAP_COMPASS}}</g>
+<g id="map-scale" style="font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;font-style:normal">{{MAP_SCALE}}</g>
+<clipPath id="mapclip"><rect x="0" y="104" width="960" height="436"/></clipPath>
+<g id="fig-map"><g clip-path="url(#mapclip)"><use href="#map-base"/></g><use href="#map-compass" transform="translate(908,494)"/><use href="#map-scale" transform="translate(24,508)"/></g>
+<g id="fig-axon" style="font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;font-style:normal">
+{{FIG_AXON}}
+</g>
+<g id="fig-elev">
+{{FIG_ELEV}}
+</g>
+<g id="fig-poster">
+{{FIG_POSTER}}
+</g>
+<symbol id="logo" viewBox="0 0 32 32"><rect x="2" y="17" width="19" height="12" fill="currentColor"/><rect x="22" y="5" width="8" height="24" fill="currentColor"/><rect x="2" y="12.5" width="19" height="2.2" fill="currentColor"/></symbol>
+</defs></svg>
+
+<div class="wrap">
+  <div class="intro">
+    <h1>07 版式样张 · 第六轮</h1>
+    <p class="lede">这一轮只照你在<a href="https://claude.ai/artifact/LQc8KYQPykXM7A947GegBe" target="_blank" rel="noopener">参考板</a>上选的 4、7、13、17、20 来做，没有另外加想法。四套 16:9，每套有封面、目录、扉页、内容页。分析图仍是一套，四套里放的是同两张。图是示意几何，数字是示例。</p>
+    <fieldset class="pick">
+      <legend>项目配色</legend>
+      <label><input type="radio" name="accent" id="acc-kaki" value="" checked><i style="background:#ed6d3d"></i>柿色</label>
+      <label><input type="radio" name="accent" id="acc-ruri" value="ruri"><i style="background:#1e50a2"></i>瑠璃色</label>
+      <label><input type="radio" name="accent" id="acc-tokiwa" value="tokiwa"><i style="background:#007b43"></i>常磐色</label>
+    </fieldset>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="四套模板">
+    <button class="tab" role="tab" id="tab-t1" aria-controls="t1" aria-selected="true"><small>以图为主 · 照参考 4</small><b>图一「橙黑」</b><span>色面上直接放黑字，黑色分格</span></button>
+    <button class="tab" role="tab" id="tab-t2" aria-controls="t2" aria-selected="false"><small>以图为主 · 照参考 17，目录照 13</small><b>图二「藏青」</b><span>藏青和米白交替，特粗长体标题</span></button>
+    <button class="tab" role="tab" id="tab-t3" aria-controls="t3" aria-selected="false"><small>以文字为主 · 照参考 7</small><b>文一「黑白」</b><span>标题顶满页宽，说明字极小</span></button>
+    <button class="tab" role="tab" id="tab-t4" aria-controls="t4" aria-selected="false"><small>以文字为主 · 照参考 20</small><b>文二「细框」</b><span>米白纸、细线框、两色几何画面</span></button>
+  </div>
+
+  <!-- ================= 图一 橙黑 ================= -->
+  <section class="panel" id="t1" role="tabpanel" aria-labelledby="tab-t1">
+    <header><h2>图一「橙黑」</h2><p>照参考 4。从它那里取了五样：封面整页铺强调色、标题顶在最上面；色面上放黑字，不放白字；左上角两行小标签，旁边一小段说明；内容放进留细缝的分格里，黑格里放白字；页脚极小。字用未来荧黑的中粗体。</p></header>
+    <!--font:GlowB-->
+    <div class="slides">
+      <div class="slot"><b>封面</b><div class="slide ob ob-cover">
+        <h3 class="fit" data-pad="2">城南停车楼</h3>
+        <div class="abs sub">概念方案<br>汇报</div><div class="abs meta lt">2026<br>11</div><div class="abs who">KI 建筑设计</div>
+      </div></div>
+      <div class="slot"><b>目录</b><div class="slide ob">
+        <div class="lab">目录</div><div class="desc">六章，每章一句结论。橙色那一格是现在讲到的地方。</div>
+        <div class="stage toc">
+          <div class="tile k"><b>立项与目标</b><p>服务地铁换乘的一座停车楼</p><span class="n lt">01</span><span class="p lt">P.03</span></div>
+          <div class="tile k"><b>规模与指标</b><p>900 个车位，3.2 万平方米</p><span class="n lt">02</span><span class="p lt">P.05</span></div>
+          <div class="tile a"><b>场地研究</b><p>南侧是唯一能做广场的一边</p><span class="n lt">03</span><span class="p lt">P.11</span></div>
+          <div class="tile k"><b>案例借鉴</b><p>停车楼也可以是城市客厅</p><span class="n lt">04</span><span class="p lt">P.17</span></div>
+          <div class="tile k"><b>概念方案</b><p>一栋楼、一个棚、一座车库</p><span class="n lt">05</span><span class="p lt">P.23</span></div>
+          <div class="tile k"><b>方案深化</b><p>三流分离，两种立面表情</p><span class="n lt">06</span><span class="p lt">P.33</span></div>
+        </div>
+        <div class="ft"><b>城南停车楼</b><span>概念方案</span><span class="pg lt">02</span></div>
+      </div></div>
+      <div class="slot"><b>扉页</b><div class="slide ob ob-ch">
+        <div class="lab">第三章<br>场地研究</div><div class="desc">这一章回答两件事：这块地放不放得下一座 900 车位的停车楼，人从哪边来。</div>
+        <div class="rows">
+          <div class="row r1"><span>章名</span><b>场地研究</b></div>
+          <div class="row r2"><span>结论</span><b>三面临路，离地铁站步行 6 分钟，南侧是唯一能做广场的一边</b></div>
+          <div class="row r3"><span class="lt">03-01</span><b>区位：在地铁站东侧</b></div>
+          <div class="row r3"><span class="lt">03-02</span><b>到达：步行 6 分钟</b></div>
+          <div class="row r3"><span class="lt">03-03</span><b>四边界面：只有南侧能退出广场</b></div>
+        </div>
+        <div class="ft"><b>城南停车楼</b><span>概念方案</span><span class="pg lt">11</span></div>
+      </div></div>
+      <div class="slot"><b>内容页 · 地图</b><div class="slide ob">
+        <div class="lab">场地研究<br>到达条件</div><div class="desc">沿人行道量 420 米，按每分钟 70 米算。地图量测，未实地走过，标 ◐。对应策略 P1：人行入口朝地铁站一侧开。</div>
+        <div class="stage map">
+          <div class="tile fig"><svg viewBox="0 14 960 526" preserveAspectRatio="xMidYMid slice" role="img" aria-label="地图：地铁站到场地步行 420 米"><use href="#map-base"/><use href="#map-compass" transform="translate(872,494)"/><use href="#map-scale" transform="translate(74,508)"/></svg></div>
+          <div class="tile a num"><b class="lt">6</b><span>分钟 ◐</span></div>
+          <div class="tile k say"><b>从地铁站走到场地只要 6 分钟</b><span class="lt">03-02</span></div>
+        </div>
+        <div class="ft"><b>城南停车楼</b><span>概念方案</span><span class="pg lt">12</span></div>
+      </div></div>
+      <div class="slot"><b>内容页 · 推演</b><div class="slide ob">
+        <div class="lab">概念方案<br>体量推演</div><div class="desc">同机位、同比例，每一步只给改动的部分上色。几何是示意，正式出图叠在模型导出线稿上。</div>
+        <div class="stage steps">
+          <div class="tile"><span>① 按容量放满</span><svg viewBox="28 150 304 225" role="img" aria-label="第一步"><use href="#fig-axon"/></svg></div>
+          <div class="tile"><span>② 南侧退出广场</span><svg viewBox="336 150 304 225" role="img" aria-label="第二步"><use href="#fig-axon"/></svg></div>
+          <div class="tile"><span>③ 加棚，东端拔高成楼</span><svg viewBox="644 150 304 225" role="img" aria-label="第三步"><use href="#fig-axon"/></svg></div>
+          <div class="tile k wide"><b>南侧退出一个广场，再用一个棚把楼和车库连起来</b><span class="lt">05-03</span></div>
+        </div>
+        <div class="ft"><b>城南停车楼</b><span>概念方案</span><span class="pg lt">27</span></div>
+      </div></div>
+    </div>
+    <!--/font-->
+  </section>
+
+  <!-- ================= 图二 藏青 ================= -->
+  <section class="panel" id="t2" role="tabpanel" aria-labelledby="tab-t2" hidden>
+    <header><h2>图二「藏青」</h2><p>照参考 17，目录照参考 13。取了这几样：藏青页和米白页交替；封面顶上一个被裁掉一半的黑白圆图，底下标题顶满页宽；内页标题用特粗的长体，叠三行；要点用大数字编号；目录是六条竖图，每条右下角压一个被裁掉一半的大数字。藏青是这套模板自带的颜色，项目的强调色只出现在图里。</p></header>
+    <div class="slides">
+      <div class="slot"><b>封面</b><div class="slide nv nv-d nv-cover">
+        <div class="hd"><span>KI 建筑设计</span><span>概念方案汇报</span></div>
+        <div class="abs orb"><svg viewBox="560 0 900 900" preserveAspectRatio="xMidYMid slice" role="img" aria-label="立面示意，占照片的位置"><use href="#fig-elev"/></svg></div>
+        <div class="abs date an">2026\<br>11</div>
+        <div class="abs tag">一栋楼 · 一个棚 · 一座车库</div>
+        <h3 class="abs fit" data-pad="3">城南停车楼</h3>
+      </div></div>
+      <div class="slot"><b>目录</b><div class="slide nv nv-l nv-toc">
+        <div class="hd"><span>城南停车楼</span><span>概念方案汇报</span></div>
+        <h3 class="abs"><span>目 录</span></h3>
+        <ol class="abs">
+          <li><div class="strip"><svg viewBox="930 60 320 703" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#fig-elev"/></svg><b class="an">1</b></div><strong>立项与目标</strong><span>服务地铁换乘的<br>一座停车楼</span></li>
+          <li><div class="strip"><svg viewBox="128 140 120 264" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#fig-axon"/></svg><b class="an">2</b></div><strong>规模与指标</strong><span>900 个车位<br>3.2 万平方米</span></li>
+          <li><div class="strip"><svg viewBox="500 60 200 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#map-base"/></svg><b class="an">3</b></div><strong>场地研究</strong><span>南侧是唯一能做<br>广场的一边</span></li>
+          <li><div class="strip"><svg viewBox="300 380 210 462" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#fig-elev"/></svg><b class="an">4</b></div><strong>案例借鉴</strong><span>停车楼也可以是<br>城市客厅</span></li>
+          <li><div class="strip"><svg viewBox="745 120 125 275" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#fig-axon"/></svg><b class="an">5</b></div><strong>概念方案</strong><span>一栋楼、一个棚、<br>一座车库</span></li>
+          <li><div class="strip"><svg viewBox="1120 420 200 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#fig-elev"/></svg><b class="an">6</b></div><strong>方案深化</strong><span>三流分离<br>两种立面表情</span></li>
+        </ol>
+      </div></div>
+      <div class="slot"><b>扉页</b><div class="slide nv nv-d nv-ch">
+        <div class="hd"><span>城南停车楼</span><span>概念方案汇报</span></div>
+        <div class="abs no an">03</div>
+        <h3 class="abs"><span class="tall">场地研究</span></h3>
+        <ol class="abs pts">
+          <li><b class="an">01</b><span>区位<br>在地铁站东侧</span></li><li><b class="an">02</b><span>到达<br>步行 6 分钟</span></li>
+          <li><b class="an">03</b><span>四边界面<br>只有南侧能退出广场</span></li><li><b class="an">04</b><span>日照<br>南侧冬至有 4 小时</span></li>
+        </ol>
+        <div class="abs plate onc"><svg viewBox="100 30 720 480" preserveAspectRatio="xMidYMid slice" role="img" aria-label="区位图"><use href="#map-base"/><use href="#map-compass" transform="translate(776,470)"/><use href="#map-scale" transform="translate(126,484)"/></svg></div>
+        <p class="abs say">场地三面临路，离地铁站步行 6 分钟，南侧是唯一能做广场的一边</p>
+        <div class="ft"><span>KI 建筑设计</span><span>11</span></div>
+      </div></div>
+      <div class="slot"><b>内容页 · 地图</b><div class="slide nv nv-l nv-page">
+        <div class="hd"><span>城南停车楼</span><span>03 场地研究</span></div>
+        <h3 class="abs"><span class="tall">从地铁站<br>走到场地<br>只要 6 分钟</span></h3>
+        <ol class="abs pts">
+          <li><b class="an">01</b><span>距离<br>沿人行道 420 米</span></li><li><b class="an">02</b><span>步速<br>每分钟 70 米</span></li>
+          <li><b class="an">03</b><span>时间<br>约 6 分钟 ◐</span></li><li><b class="an">04</b><span>对策<br>人行入口朝西开</span></li>
+        </ol>
+        <div class="abs fig"><svg viewBox="0 104 960 436" role="img" aria-label="地图：地铁站到场地步行 420 米"><use href="#fig-map"/></svg><p>图 03-02　底图：示意几何</p></div>
+        <div class="ft"><span>KI 建筑设计</span><span>12</span></div>
+      </div></div>
+      <div class="slot"><b>内容页 · 推演</b><div class="slide nv nv-d nv-page">
+        <div class="hd"><span>城南停车楼</span><span>05 概念方案</span></div>
+        <h3 class="abs"><span class="tall">南侧退出广场，<br>再用一个棚<br>连起楼和车库</span></h3>
+        <ol class="abs pts">
+          <li><b class="an">01</b><span>放满<br>900 个车位</span></li><li><b class="an">02</b><span>南退<br>16 米，让出广场</span></li>
+          <li><b class="an">03</b><span>加棚<br>东端拔高成楼</span></li>
+        </ol>
+        <div class="abs fig"><div class="onc"><svg viewBox="0 120 960 370" role="img" aria-label="轴测：体量推演三步"><use href="#fig-axon"/></svg></div><p>图 05-03　几何：示意</p></div>
+        <div class="ft"><span>KI 建筑设计</span><span>27</span></div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ================= 文一 黑白 ================= -->
+  <section class="panel" id="t3" role="tabpanel" aria-labelledby="tab-t3" hidden>
+    <header><h2>文一「黑白」</h2><p>照参考 7。取了这几样：只用黑和白；标题套方括号，特粗、字距收紧，从左到右顶满页面最上面；标题底下一行极小的说明分三栏；中间整片留空；左下角一句粗体的副题；内容页是左边一窄栏字、右边一大块浅灰底的图。颜色只在图里出现。</p></header>
+    <div class="slides">
+      <div class="slot"><b>封面</b><div class="slide bw">
+        <h3 class="big fit" data-pad="1.6"><i>[</i>城南停车楼<i>]</i></h3>
+        <div class="meta" style="top:20.4cqw"><span>KI 建筑设计<br>编制</span><span>概念方案<br>汇报文本</span><span>2026 年 11 月<br>第一版</span></div>
+        <div class="sub">一栋楼、一个棚、<br>一座车库。</div>
+        <div class="fine">示例数据<br>仅用于看版式</div>
+      </div></div>
+      <div class="slot"><b>目录</b><div class="slide bw bw-toc">
+        <h3 class="big" style="font-size:9.4cqw"><i>[</i>目录<i>]</i></h3>
+        <div class="meta" style="top:11.6cqw"><span>六章</span><span>每章开头先给一句结论</span><span>第 2 页</span></div>
+        <ol class="list">
+          <li><b>01</b><strong>项目背景与定位</strong><span>服务地铁换乘的一座停车楼</span><em>03</em></li>
+          <li><b>02</b><strong>规模与指标</strong><span>900 个车位，3.2 万平方米</span><em>05</em></li>
+          <li><b>03</b><strong>场地研究</strong><span>南侧是唯一能做广场的一边</span><em>08</em></li>
+          <li><b>04</b><strong>案例对标</strong><span>三个对标项目的规模与运营</span><em>12</em></li>
+          <li><b>05</b><strong>投资估算与实施</strong><span>约 1.6 亿元，分两期实施</span><em>15</em></li>
+          <li><b>06</b><strong>结论与建议</strong><span>可以立项，先做强排验证</span><em>18</em></li>
+        </ol>
+      </div></div>
+      <div class="slot"><b>扉页</b><div class="slide bw">
+        <h3 class="big fit" data-pad="1.6"><i>[</i>场地研究<i>]</i></h3>
+        <div class="meta" style="top:24.4cqw"><span>第三章</span><span>本章三张图：区位、到达、四边界面</span><span>第 8 页</span></div>
+        <div class="sub">三面临路，离地铁站步行 6 分钟，<br>南侧是唯一能做广场的一边。</div>
+        <div class="fine">03 / 06</div>
+      </div></div>
+      <div class="slot"><b>内容页 · 正文与地图</b><div class="slide bw bw-page">
+        <div class="hd2">离地铁站步行 6 分钟，<br>停车换乘成立</div>
+        <div class="txt"><p>场地在地铁站以东，沿人行道走 420 米，落在 500 米步行圈以内。开车来的人把车停进楼里，走过去坐地铁，不需要另设接驳车。</p><p>人行入口朝西开，对着地铁站来的方向；车行入口放在北侧次路上。</p></div>
+        <div class="kn"><b>6′</b><span>分钟 ◐<br>按每分钟 70 米算</span></div>
+        <div class="pgn">03.2　到达条件　第 9 页</div>
+        <div class="blk"><svg viewBox="110 14 684 526" preserveAspectRatio="xMidYMid slice" role="img" aria-label="地图：地铁站到场地步行 420 米"><use href="#map-base"/><use href="#map-compass" transform="translate(752,494)"/><use href="#map-scale" transform="translate(140,508)"/></svg></div>
+      </div></div>
+      <div class="slot"><b>内容页 · 指标与图</b><div class="slide bw bw-page">
+        <div class="hd2">900 个车位，<br>3.2 万平方米</div>
+        <div class="txt">
+          <table><thead><tr><th>分项</th><th class="r">面积 ㎡</th><th class="r">占比</th></tr></thead><tbody><tr><td>停车</td><td class="r">28,800</td><td class="r">90.0%</td></tr><tr><td>配套服务</td><td class="r">2,200</td><td class="r">6.9%</td></tr><tr><td>设备用房</td><td class="r">1,000</td><td class="r">3.1%</td></tr><tr class="sum"><td>合计</td><td class="r">32,000</td><td class="r">100.0%</td></tr></tbody></table>
+          <p>单车位面积 35.6 平方米，在同类停车楼的常见范围内。强排验证放得下，南侧还能退出一个广场。</p></div>
+        <div class="kn"><b>900</b><span>个车位</span></div>
+        <div class="pgn">02.7　规模目标　第 6 页</div>
+        <div class="blk"><svg viewBox="0 120 960 370" role="img" aria-label="轴测：体量推演三步"><use href="#fig-axon"/></svg></div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ================= 文二 细框 ================= -->
+  <section class="panel" id="t4" role="tabpanel" aria-labelledby="tab-t4" hidden>
+    <header><h2>文二「细框」</h2><p>照参考 20。取了这几样：米白的纸，四周一圈强调色的细线框；画面只用强调色和黑两种颜色平涂，后面垫一块错开的强调色；右下角压一个空心方框；两侧各一行竖排小字；底下的小字前面带一根细竖线。封面的画面是这个项目的体量：朝南的面是强调色，其余是黑。</p></header>
+    <div class="slides">
+      <div class="slot"><b>封面</b><div class="slide fr fr-cover"><i class="frame"></i>
+        <div class="tp"><span>KI 建筑设计<br>项目策划</span><span class="jo">KI</span><span><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></span></div>
+        <span class="vl">城南停车楼　项目策划报告</span><span class="vr">二〇二六年十一月</span>
+        <div class="abs ttl"><h3>城南<br>停车楼</h3><p>项目策划报告</p></div>
+        <div class="abs art"><i class="off"></i><div class="pan"><svg viewBox="0 0 600 760" preserveAspectRatio="xMidYMid slice" role="img" aria-label="体量的两色平涂"><use href="#fig-poster"/></svg></div><i class="sq"><span>城</span><span>南</span><span>停</span><span>车</span></i></div>
+        <div class="bt"><div>策划阶段<br>第一版</div><div>示例数据<br>仅用于看版式</div><b>2026</b></div>
+      </div></div>
+      <div class="slot"><b>目录</b><div class="slide fr fr-toc"><i class="frame"></i>
+        <div class="tp"><span>KI 建筑设计<br>项目策划</span><span class="jo">KI</span><span><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></span></div>
+        <span class="vl">城南停车楼　项目策划报告</span><span class="vr">目录</span>
+        <h3 class="abs">目录</h3>
+        <ol class="abs">
+          <li><b class="jo">01</b><strong>项目背景与定位</strong><span>服务地铁换乘的一座停车楼</span><em class="jo">P.03</em></li>
+          <li><b class="jo">02</b><strong>规模与指标</strong><span>900 个车位，3.2 万平方米</span><em class="jo">P.05</em></li>
+          <li><b class="jo">03</b><strong>场地研究</strong><span>南侧是唯一能做广场的一边</span><em class="jo">P.08</em></li>
+          <li><b class="jo">04</b><strong>案例对标</strong><span>三个对标项目的规模与运营</span><em class="jo">P.12</em></li>
+          <li><b class="jo">05</b><strong>投资估算与实施</strong><span>约 1.6 亿元，分两期实施</span><em class="jo">P.15</em></li>
+          <li><b class="jo">06</b><strong>结论与建议</strong><span>可以立项，先做强排验证</span><em class="jo">P.18</em></li>
+        </ol>
+        <div class="bt"><div>六章<br>每章先给结论</div><b>02</b></div>
+      </div></div>
+      <div class="slot"><b>扉页</b><div class="slide fr fr-ch"><i class="frame"></i>
+        <div class="tp"><span>KI 建筑设计<br>项目策划</span><span class="jo">KI</span><span><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></span></div>
+        <span class="vl">城南停车楼　项目策划报告</span><span class="vr">第三章</span>
+        <div class="abs seal"><i class="off"></i><div class="in">叁</div><i class="sq">03</i></div>
+        <div class="abs txt"><small>第三章</small><h3>场地研究</h3><p>场地三面临路，离地铁站步行六分钟，南侧是唯一能做广场的一边。</p></div>
+        <div class="bt"><div>本章三张图<br>区位 · 到达 · 界面</div><b>08</b></div>
+      </div></div>
+      <div class="slot"><b>内容页 · 正文与地图</b><div class="slide fr fr-page"><i class="frame"></i>
+        <div class="tp"><span>KI 建筑设计<br>项目策划</span><span class="jo">KI</span><span><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></span></div>
+        <span class="vl">城南停车楼　项目策划报告</span><span class="vr">场地研究</span>
+        <div class="abs txt"><small>三 · 二　到达条件</small><h3>离地铁站步行六分钟，停车换乘成立</h3><p>场地在地铁站以东，沿人行道走 420 米，落在五百米步行圈以内。开车来的人把车停进楼里，走过去坐地铁，不需要另设接驳车。</p><div class="kn"><b class="jo">6</b><span>分钟 ◐<br>按每分钟 70 米算</span></div></div>
+        <figure class="abs art"><div class="pw"><i class="off"></i><div class="pan"><svg viewBox="0 104 960 436" role="img" aria-label="地图：地铁站到场地步行 420 米"><use href="#fig-map"/></svg></div></div><figcaption>图 3-2　从地铁站走到场地只要 6 分钟</figcaption></figure>
+        <div class="bt"><div>底图<br>示意几何</div><b>09</b></div>
+      </div></div>
+      <div class="slot"><b>内容页 · 指标与图</b><div class="slide fr fr-page"><i class="frame"></i>
+        <div class="tp"><span>KI 建筑设计<br>项目策划</span><span class="jo">KI</span><span><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></span></div>
+        <span class="vl">城南停车楼　项目策划报告</span><span class="vr">规模与指标</span>
+        <div class="abs txt"><small>二 · 七　规模目标</small><h3>九百个车位，三万二千平方米</h3>
+          <table><thead><tr><th>分项</th><th class="r">面积 ㎡</th><th class="r">占比</th></tr></thead><tbody><tr><td>停车</td><td class="r">28,800</td><td class="r">90.0%</td></tr><tr><td>配套服务</td><td class="r">2,200</td><td class="r">6.9%</td></tr><tr><td>设备用房</td><td class="r">1,000</td><td class="r">3.1%</td></tr><tr class="sum"><td>合计</td><td class="r">32,000</td><td class="r">100.0%</td></tr></tbody></table>
+          <div class="kn"><b class="jo">900</b><span>个车位<br>单车位 35.6 平方米</span></div></div>
+        <figure class="abs art"><div class="pw"><i class="off"></i><div class="pan"><svg viewBox="0 120 960 370" role="img" aria-label="轴测：体量推演三步"><use href="#fig-axon"/></svg></div></div><figcaption>图 2-3　强排验证：放得下，南侧还能退出广场</figcaption></figure>
+        <div class="bt"><div>指标表<br>v0.3</div><b>06</b></div>
+      </div></div>
+    </div>
+  </section>
+
+  <section class="ask">
+    <h2>请看这几处</h2>
+    <ol>
+      <li>每套和它照的那张参考像不像，味道对不对。</li>
+      <li>参考 13 的竖条目录我只用在了「藏青」里。要不要别的几套也用。</li>
+      <li>「藏青」和「黑白」的中文都是思源黑体，一个压成特粗长体，一个是正常的粗体。原因在下面的说明里。</li>
+    </ol>
+  </section>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement;
+  document.querySelectorAll('input[name="accent"]').forEach(function(r){
+    r.addEventListener('change',function(){ if(r.value){root.setAttribute('data-accent',r.value);} else {root.removeAttribute('data-accent');} });
+    if(r.checked&&r.value){root.setAttribute('data-accent',r.value);}
+  });
+  /* 让标题正好顶满页宽：量一次宽度，换算成 cqw，之后随页面等比缩放 */
+  function fit(){
+    document.querySelectorAll('.fit').forEach(function(el){
+      var slide=el.closest('.slide'); if(!slide||!slide.clientWidth) return;
+      var pad=parseFloat(el.getAttribute('data-pad')||'2');
+      el.style.width='max-content'; el.style.right='auto'; el.style.fontSize='10cqw';
+      var w=el.getBoundingClientRect().width; if(!w) return;
+      var target=slide.clientWidth*(100-2*pad)/100;
+      el.style.fontSize=(10*target/w).toFixed(3)+'cqw'; el.style.left=pad+'cqw';
+    });
+  }
+  var tabs=[].slice.call(document.querySelectorAll('.tab'));
+  function show(id){
+    if(!document.getElementById(id)) id='t1';
+    tabs.forEach(function(t){ var on=t.getAttribute('aria-controls')===id; t.setAttribute('aria-selected',on?'true':'false'); t.tabIndex=on?0:-1; document.getElementById(t.getAttribute('aria-controls')).hidden=!on; });
+    fit();
+  }
+  tabs.forEach(function(t,i){
+    t.addEventListener('click',function(){ var id=t.getAttribute('aria-controls'); show(id); try{history.replaceState(null,'','#'+id);}catch(e){location.hash=id;} });
+    t.addEventListener('keydown',function(e){ var d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0; if(!d)return; var n=tabs[(i+d+tabs.length)%tabs.length]; n.focus(); n.click(); });
+  });
+  show((location.hash||'#t1').slice(1));
+  window.addEventListener('hashchange',function(){ show(location.hash.slice(1)); });
+  if(document.fonts&&document.fonts.ready){ document.fonts.ready.then(fit); }
+  window.addEventListener('load',fit);
+})();
+</script>

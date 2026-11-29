@@ -17,6 +17,8 @@ FONTS = {
     'Glow': [(300, chunks('glow/package/GlowSansSC-Normal-Light.otf')),
              (500, chunks('glow/package/GlowSansSC-Normal-Medium.otf'))],
     'ZQFS': [(400, chunks('zqfs/package/dist/ZhuqueFangsong-Regular/*.woff2'))],
+    'GlowB': [(500, chunks('glow/package/GlowSansSC-Normal-Medium.otf')),
+              (700, chunks('glow/package/GlowSansSC-Normal-Bold.otf'))],
     'HWMC': [(400, chunks('hwmct/package/dist/*/*.woff2'))],
 }
 
