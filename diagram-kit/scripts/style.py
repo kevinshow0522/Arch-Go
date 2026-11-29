@@ -45,7 +45,7 @@ TREE_HI = "#c6d4b0"
 
 # ---------- 每个颜色属于哪个家族 ----------
 FAMILY = {
- "acc":   "#d4614b #983f30 #c2503a #e88d72 #c06b59 #d68675 #de8f7d #ecaa9b #f5c8bd",
+ "acc":   "#d4614b #983f30 #c2503a #e88d72 #c06b59 #d68675 #de8f7d #ecaa9b #f5c8bd #f8ddd6 #fbeeea",
  "green": "#a3bb92 #718d63 #cbdabd #6c8258 #748a5f #7f946a #80966b #8aa075 #8eaa7e #8fa579 #96aa80 #9fb388 #a2b48b #a9c08f #b0c19a #b3c69a #b8cba7 #bccba6 #c3d0a8 #c4d1ae #c6d4b0 #c9d6b8 #d3dcbf #e3ebd3",
  "flow":  "#458a92",
  "sand":  "#e0cf9f",

@@ -8,7 +8,7 @@
 只用到 Python 标准库和 numpy。"""
 import argparse, json, shutil, sys
 from pathlib import Path
-import style, core, axon, maps, siteplan
+import style, core, axon, maps, siteplan, section
 
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--palette", default="terracotta"); ap.add_argument("--palette-file"); ap.add_argument("--static", action="store_true")
 args = ap.parse_args()
@@ -18,9 +18,9 @@ palettes = dict(style.PALETTES)
 if args.palette_file: palettes.update(style.load(args.palette_file))
 if args.palette not in palettes: sys.exit(f"没有这套配色：{args.palette}。可选：{', '.join(palettes)}")
 
-loc, la = maps.location_scene(); tra, ti = maps.traffic_scene(); plan, pi = siteplan.plan_scene()
-syms = loc + tra + "".join(axon.scene(s) for s in (1, 2, 3, 4)) + plan
-defs = axon.DEFS + core.DEFS2 + siteplan.DEFS3 + maps.DEFS4 + maps.DEFS6
+loc, la = maps.location_scene(); tra, ti = maps.traffic_scene(); plan, pi = siteplan.plan_scene(); sect, si = section.tech_section()
+syms = loc + tra + "".join(axon.scene(s) for s in (1, 2, 3, 4)) + plan + sect
+defs = axon.DEFS + core.DEFS2 + siteplan.DEFS3 + maps.DEFS4 + maps.DEFS6 + section.defs()
 
 # 每张图左栏的文字：图号、结论句、大数字、图例、要点。这是示例项目的内容，换项目时重写。
 AX = "250 190 1300 780"; MP = "200 130 1400 940"          # 底下小图的取景范围
@@ -45,6 +45,11 @@ PAGES = [
       stats=[["用地面积", f"{pi['area']:,} m²".replace(",", " ")], ["基底面积", f"{pi['base']:,} m²".replace(",", " ")], ["建筑密度", f"{pi['density']}%"], ["层数 / 高度", "6 层 / 19.8 m"], ["建筑平面", "84 × 40 m"], ["北侧绿带", "17 m"], ["车位", "600 个 ◐"]],
       legend=[["dashdot", "acc", "用地红线"], ["fill", "#c3d0a8", "草地和绿化缓冲"], ["fill", "ramp", "坡道"], ["tri", "acc", "车行出入口"], ["tri", "ink", "人行入口"]],
       pts=["车从和平路右进右出，进门 17 m 后上坡道", "北侧 17 m 绿化缓冲，对着住宅", "人从西侧小广场进出"]),
+ dict(sym="sect", tab="技术剖面", crop="280 90 1500 1050", no="概念方案 · 剖面 · 技术剖面", title="楼高 19.8 m，冬至正午的影子落在路上，到不了对面住宅",
+      big=[f"{si['gap']:g}", "m", "停车楼北立面到对面住宅"],
+      legend=[["fill", "ink", "剖到的结构"], ["fill", "acc", "剖到的坡道"], ["dash", "ink2", "后面一条带上的坡道"], ["dashdot", "ink", "用地红线"], ["flowdash", "acc", "冬至正午的光线"], ["fill", "sand", "影子的范围"]],
+      pts=[f"入口坡道 {si['run1']:g} m 升 3.3 m，坡度 {si['s1']}%", f"楼内直坡道 {si['run2']:g} m 升 3.3 m，坡度 {si['s2']}%；两条带隔层交替，布置是示意",
+           f"冬至正午太阳高度角 {si['alt']}°（◐ 示例按北纬 32° 算），影长 {si['shadow']} m，离住宅还有 {si['clear']} m"]),
 ]
 
 svg = f'<svg width="0" height="0" style="position:absolute" aria-hidden="true">{defs}{syms}</svg>'; pages = json.dumps(PAGES, ensure_ascii=False)

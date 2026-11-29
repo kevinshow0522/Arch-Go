@@ -47,3 +47,13 @@ def street_trees():
             if abs(x - RX[1]) > 24 and abs(x - RX[2]) > 24 and not (abs(x - GATE_X) < 9 and z > RZ[1]): T.append((x, z))
     return T
 STREET_TREES = street_trees()
+
+# ---------- 剖面：沿坡道中线南北向剖，向东看（北在左） ----------
+SEC_X = GATE_X                                  # 剖切位置
+SLAB = 0.35; PARAPET = 1.1                      # 楼板厚、栏板高
+LEVELS = [FH * i for i in range(1, 7)]          # 2 层到屋顶的楼面标高
+RAMP_ENTRY = (-86, 0.0, -58, FH)                # 入口坡道：从 (z, 标高) 到 (z, 标高)
+RAMPS_CUT = [(-70, FH * 2, -48, FH * 3), (-70, FH * 4, -48, FH * 5)]                      # 剖到的楼内坡道
+RAMPS_BEYOND = [(-70, FH, -48, FH * 2), (-70, FH * 3, -48, FH * 4), (-70, FH * 5, -48, FH * 6)]   # 后面那一条坡道带
+RESID = (-234, -151, 12.0, 3.0)                 # 对面住宅：北墙、南墙、高度、层高
+LATITUDE = 32.0                                 # 示例假定的纬度，用来算冬至正午的太阳高度角

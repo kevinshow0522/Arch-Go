@@ -12,6 +12,9 @@
 | 交通 | `scripts/maps.py` | 同一种底；进场实线、出场虚线、步行点线，靠线型区分 |
 | 体量推演（轴测，四步） | `scripts/axon.py` | 白纸底，面只分三个明度，三级线宽，平涂影子，树、人、车作配景 |
 | 总平面 | `scripts/siteplan.py` | 满铺淡彩，主体建筑最白、轮廓最重，树冠成团带纹理 |
+| 技术剖面 | `scripts/section.py` | 上面一条场地剖面讲日照，下面一条放大的建筑剖面讲坡道和层高；剖到的实涂，有轴线、毫米尺寸链和标高 |
+
+剖透视还没有做。
 
 样张在 `samples/示例停车楼/index.html`，用浏览器直接打开。项目是虚构的一座停车楼，地名和数字都是编的。
 
@@ -25,18 +28,22 @@ scripts/
   axon.py         轴测类
   maps.py         地图类（区位、交通），箭头和节点的画法也在这里
   siteplan.py     总平面
+  section.py      剖面；树、路灯、云这些配景的画法也在这里
+  entourage.py    人和车：调用配景素材库
+  make_entourage.py  把下载来的剪影整理成素材库
   project.py      读入项目数据
   make_base.py    把影像处理成浅灰底图
   page.html       页面模板：左栏、主图、底下一排小图、配色切换
 data/
   example_parking.py   示例项目的数据：路网、周边建筑、基地、建筑尺寸
 assets/base/      区位、交通用的两张底图
+assets/entourage/ 人和车的剪影素材库，来源清单见里面的 SOURCES.md
 samples/          生成好的样张
 ```
 
 ## 怎么运行
 
-需要 Python 3 和 numpy；`make_base.py` 另外需要 Pillow。
+需要 Python 3 和 numpy；`make_base.py` 另外需要 Pillow，`make_entourage.py` 另外需要 svgelements。
 
 ```bash
 cd diagram-kit/scripts
@@ -99,6 +106,14 @@ python3 build.py 输出目录 --palette-file 配色.json --palette myproject
 
 在画图脚本里新写一个色值时，要在 `style.py` 的 `FAMILY` 里登记它属于哪个家族，否则生成时会报错。这样可以保证没有颜色漏在配色之外。
 
+## 人和车
+
+剖面里的人和车不是手画的几何形，是从真实照片和真实车型描出来的剪影，取自公有领域的素材库，按真实身高和车长放进图里。现有 15 种行人、3 种骑车人、5 种侧面的车、3 种正面的车。
+
+- 加素材：把 SVG 放进 `assets/entourage/raw/`，在 `make_entourage.py` 的 `SPEC` 里登记名字和真实尺寸，重新运行它。
+- 用素材：`entourage.put("m1", x, y, 每米像素数, color=颜色)`。
+- 轴测和总平面里的人和车还是早先的简单画法，没有换。
+
 ## 换项目
 
 1. 照 `data/example_parking.py` 另写一份数据，运行时设环境变量 `DIAGRAM_PROJECT=文件名`（不带 `.py`）。
@@ -116,7 +131,7 @@ python3 build.py 输出目录 --palette-file 配色.json --palette myproject
 
 - 默认配色下，七张图的生成结果和用户定稿的那一版逐字节一致。
 - `make_base.py` 能从原始影像重新做出 `assets/base/` 里的两张底图，逐字节一致。
-- 五套配色各看过区位、体量、切、总平面四张的截图。
+- 五套配色各看过区位、体量、切、总平面四张的截图。技术剖面只看过默认配色。
 - 配色切换靠样式变量，只在 Chromium 里看过；手机宽度没有逐张检查。
 
 这些脚本不在仓库的自动校验里。
