@@ -8,7 +8,7 @@
 只用到 Python 标准库和 numpy。"""
 import argparse, json, shutil, sys
 from pathlib import Path
-import style, core, axon, maps, siteplan, section, cutaway, layout
+import style, core, axon, maps, siteplan, section, cutaway, layout, floorplan, charts
 
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--palette", default="terracotta"); ap.add_argument("--palette-file"); ap.add_argument("--static", action="store_true")
 args = ap.parse_args()
@@ -18,8 +18,8 @@ palettes = dict(style.PALETTES)
 if args.palette_file: palettes.update(style.load(args.palette_file))
 if args.palette not in palettes: sys.exit(f"没有这套配色：{args.palette}。可选：{', '.join(palettes)}")
 
-loc, la = maps.location_scene(); tra, ti = maps.traffic_scene(); plan, pi = siteplan.plan_scene(); sect, si = section.tech_section(); cut = cutaway.cutaway_scene()
-syms = loc + tra + "".join(axon.scene(s) for s in (1, 2, 3, 4)) + plan + sect + cut
+loc, la = maps.location_scene(); tra, ti = maps.traffic_scene(); plan, pi = siteplan.plan_scene(); sect, si = section.tech_section(); cut = cutaway.cutaway_scene(); flw, fi = floorplan.flow_scene(); cht, ci = charts.chart_scene(la)
+syms = loc + tra + "".join(axon.scene(s) for s in (1, 2, 3, 4)) + plan + flw + sect + cut + cht
 defs = axon.DEFS + core.DEFS2 + siteplan.DEFS3 + maps.DEFS4 + maps.DEFS6 + cutaway.DEFS8 + section.defs()
 
 # 每张图左栏的文字：图号、结论句、大数字、图例、要点。这是示例项目的内容，换项目时重写。
@@ -46,6 +46,10 @@ PAGES = [
       stats=[["用地面积", f"{pi['area']:,} m²".replace(",", " ")], ["基底面积", f"{pi['base']:,} m²".replace(",", " ")], ["建筑密度", f"{pi['density']}%"], ["层数 / 高度", "6 层 / 19.8 m"], ["建筑平面", "84 × 40 m"], ["北侧绿带", "17 m"], ["车位", f"{NSTALL} 个"]],
       legend=[["dashdot", "acc", "用地红线"], ["fill", "#c3d0a8", "草地和绿化缓冲"], ["fill", "ramp", "坡道"], ["tri", "acc", "车行出入口"], ["tri", "ink", "人行入口"]],
       pts=["车从和平路右进右出，进门 17 m 后上坡道", "北侧 17 m 绿化缓冲，对着住宅", "人从西侧小广场进出"]),
+ dict(sym="flow", tab="分区流线", crop="170 80 1480 1060", no="概念方案 · 功能分区和流线", title="车从北面进出，人从西面进出；楼内车流单向绕行",
+      stats=[["首层车位", f"{fi['n1']} 个"], ["其中充电车位", f"{fi['ev']} 个"], ["车行口", "1 处，右进右出"], ["人行入口", "1 处，在西侧"], ["交通核", "1 处，在西南角"], ["最远步行", f"约 {fi['far']} m"]],
+      legend=[["fill", "#e4ddcc", "普通车位"], ["fill", "#d1e2e4", "充电车位"], ["fill", "#f5c8bd", "坡道"], ["fill", "#efe4c4", "交通核"], ["flow", "teal", "车进"], ["flowdash", "teal", "车出"], ["dotline", "acc", "人行"]],
+      pts=["车从和平路右转进门，分两路：上入口坡道去二层，或贴着坡道西侧进首层", "入口坡道，西半边上行、东半边下行", "楼内坡道上行、下行并排；标准层上行绕南半圈，下行绕北半圈", "交通核在西南角，楼梯加两部电梯", "人从西侧小广场进楼，不穿过车行口"]),
  dict(sym="sect", tab="技术剖面", crop="280 90 1500 1050", no="概念方案 · 剖面 · 技术剖面", title="两条坡道都是 15%；冬至正午的影子落在路上，到不了对面住宅",
       big=[f"{si['slope']}", "%", f"入口坡道和楼内坡道的坡度，升一层 3.3 m 要 {si['run']:g} m"],
       legend=[["fill", "ink", "剖到的结构"], ["fill", "acc", "剖到的坡道"], ["dashdot", "ink", "用地红线、轴线"], ["flowdash", "acc", "冬至正午的光线"], ["fill", "sand", "影子的范围"]],
@@ -53,7 +57,10 @@ PAGES = [
            f"冬至正午太阳高度角 {si['alt']}°（◐ 示例按北纬 32° 算），影长 {si['shadow']} m，离住宅还有 {si['clear']} m"]),
  dict(sym="cut", tab="剖透视", crop="280 90 1500 1050", no="概念方案 · 剖面 · 剖透视（轴测画法）", title="顺着 A 轴纵向剖开：车从切口上坡到二层，再沿楼内坡道一层层往上", big=[str(NSTALL), "车位", f"按这套布置数出来的，六层加屋顶；比早先按面积估的 600 少 {600 - NSTALL} 个"],
       legend=[["fill", "ink", "剖到的梁、柱、楼板"], ["fill", "#f5c8bd", "坡道"], ["fill", "#c9b27a", "金属格栅"], ["dash", "ink2", "切掉部分的外轮廓"], ["fill", "sage", "树和绿地"]],
-      pts=["入口坡道从切口进楼，直上二层", "楼内坡道在西翼中间，上行、下行并排，每层在同一个位置；剖切面和技术剖面的纵剖面是同一个方向", "一层没有切，留着看车位和进出的车道"])
+      pts=["入口坡道从切口进楼，直上二层", "楼内坡道在西翼中间，上行、下行并排，每层在同一个位置；剖切面和技术剖面的纵剖面是同一个方向", "一层没有切，留着看车位和进出的车道"]),
+ dict(sym="chart", tab="图表", crop="170 80 1560 1060", no="概念方案 · 指标图表", title=f"平日够用；比赛日下午接近停满", big=[str(ci['floors']['total']), "车位", f"六层加屋顶，每层 {min(ci['floors']['n'])} 到 {max(ci['floors']['n'])} 个"],
+      legend=[["line", "acc", "要讲的那一项"], ["dash", "ink2", "对照项"], ["fill", "acc", "建筑基底"], ["fill", "#a3bb92", "绿地"], ["fill", "sand", "广场铺装"], ["fill", "#c7c4bb", "车道"]],
+      pts=["各层车位按楼内布置逐层数出", f"占用率曲线和 {charts.CAP}% 参考线是示意数据，不是调查结果", f"用地四项相加等于用地面积 {ci['land']['area']:,.0f} m²".replace(",", " "), f"距离是区位图上的直线距离；步行按每分钟 {charts.WALK} m"])
 ]
 
 svg = f'<svg width="0" height="0" style="position:absolute" aria-hidden="true">{defs}{syms}</svg>'; pages = json.dumps(PAGES, ensure_ascii=False)

@@ -47,7 +47,7 @@ TREE_HI = "#c6d4b0"
 FAMILY = {
  "acc":   "#d4614b #983f30 #c2503a #e88d72 #c06b59 #d68675 #de8f7d #ecaa9b #f5c8bd",
  "green": "#a3bb92 #718d63 #cbdabd #6c8258 #748a5f #7f946a #80966b #8aa075 #8eaa7e #8fa579 #96aa80 #9fb388 #a2b48b #a9c08f #b0c19a #b3c69a #b8cba7 #bccba6 #c3d0a8 #c4d1ae #c6d4b0 #c9d6b8 #d3dcbf #e3ebd3",
- "flow":  "#458a92",
+ "flow":  "#458a92 #d1e2e4",
  "sand":  "#e0cf9f #c9b27a #efe4c4",
  "warm":  "#9a968a #aeafa5 #b79f80 #b9b2a2 #c7c4bb #c9c2b2 #c9c9bf #cbc3b2 #cdcabf #d2d0c6 #d3ccbc #dad8cf #dfddd3 #dfded6 #e4ddcc #e9e2d0 #eae4d7 #eae8de #ebe4d5 #efe5d8 #efede5 #efeee7 #f1ebdd #f1ede3 #f2ecdf #f3ebd6 #f3eee2 #f4f1ea #f6f2e9 #f6f3ec #f7f4ec #fdfbf5",
  "paper": "#fcfcfa",
@@ -114,8 +114,9 @@ def css(palettes, default):
     return "\n".join(out)
 
 def custom_table():
-    """给页面上“自定颜色”用：强调色家族每个变量的 (a, b)，和辅色的变量名。"""
-    return json.dumps({"acc": {var(h): [round(v, 4) for v in fit(h, BASE["accent"])] for h, f in _FAM.items() if f == "acc"}, "flow": var(BASE["flow"])})
+    """给页面上“自定颜色”用：强调色、辅色两个家族里每个变量的 (a, b)。"""
+    tab = lambda fam, base: {var(h): [round(v, 4) for v in fit(h, base)] for h, f in _FAM.items() if f == fam}
+    return json.dumps({"acc": tab("acc", BASE["accent"]), "flow": tab("flow", BASE["flow"])})
 
 def load(path):
     """读用户给的配色文件：{"键名": {"label": "名字", "accent": "#……", 其余可选}}。"""

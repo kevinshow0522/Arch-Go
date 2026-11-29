@@ -189,7 +189,7 @@ def storey(k, rnd):
             if rnd.random() < (.8 if plan else .72): it.append((dep(cx, cz, y), car3(cx, cz, y + .02, head, col=rnd.randrange(len(CARS) - (0 if rnd.random() < .45 else 4)))))
     if plan:
         for x in range(21, 86, 13):
-            for (za, zb), east in zip(AISLES, (True, False)):
+            for (za, zb), east in zip(AISLES, (True, False) if k else (False, True)):                      # 首层逆时针绕行，和流线平面一致；屋顶顺时针
                 z = (za + zb) / 2
                 if (k == 0 or keep(z)) and not (NX0 - 2 < x < NX1 + 2 and z < NB) and not any(a - 1 < x < b + 1 for a, b in CROSS): o.append(chev(x, z, y + .03, east))
     if k == 0:                                                                            # 一层被切掉的北边一条：北排的柱子剖成黑方块，外轮廓用虚线
