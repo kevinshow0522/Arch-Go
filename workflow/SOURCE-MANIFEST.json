@@ -5,8 +5,8 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 37867,
-      "sha256": "ecf5cbfa98f21c2a3525bd19a53ecbd311f9fa3adebd20444fbba8e7a39bec46"
+      "bytes": 41258,
+      "sha256": "1896c2a64726be36e059bbafcb7bda9e9f1d6c5caa2f24eb378b0959979611f7"
     },
     {
       "path": "README.md",
@@ -50,8 +50,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/assets/workbench.html",
-      "bytes": 681753,
-      "sha256": "71ad419fd1e73f28fdf568f57955f32f90885a188be4e197236fcc1ccc5c8921"
+      "bytes": 682266,
+      "sha256": "a25d3c6cfd2c8adf32cd1e50b0e128736f75941ad6db492e7b364478d3704ac0"
     },
     {
       "path": "kigaga-workflow-v0.3/check-windows.cmd",
@@ -1105,8 +1105,8 @@
     },
     {
       "path": "sites/ki-workbench/public/workbench-method.js",
-      "bytes": 31753,
-      "sha256": "640cb3a1fe925bb869c41aba0e5b0d96f83b671a417f10036235c158a54fcf97"
+      "bytes": 32266,
+      "sha256": "64a6f2400c7d3c65be4f41126f43b528f2942653d7471de6afb5ca61dec79e2a"
     },
     {
       "path": "sites/ki-workbench/public/workbench-runtime.js",
@@ -1275,8 +1275,8 @@
     },
     {
       "path": "skills/architecture-analysis-diagrams/SKILL.md",
-      "bytes": 12344,
-      "sha256": "7cc852efbebf8a43813363d87f467ead8f8df49349a7732eeb7b80c9c05bf91d"
+      "bytes": 12407,
+      "sha256": "3be6e6608dad474706772c30475109da27826cd034bc23801bd746ecbe54dd51"
     },
     {
       "path": "skills/architecture-analysis-diagrams/assets/分析图交互方案.html",
@@ -1320,18 +1320,18 @@
     },
     {
       "path": "skills/concept-scheme/SKILL.md",
-      "bytes": 25697,
-      "sha256": "c92b72bb3c0c39aa7d2aadb8ef9e2332fa53c9a7fd531b80e389a7752d3b4702"
+      "bytes": 26150,
+      "sha256": "3cbd9737724178c1845229d06782d735d1a48e59af215135250c312c52d83a82"
     },
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
       "bytes": 35757,
-      "sha256": "47e847a380df242ede770b7c0d1e84626b30dc8df3eb8292407a6fa88669df64"
+      "sha256": "f951d9d1839ffa57a15025a224ab27d2b420f2c413f5af85b29de23628b167da"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
-      "bytes": 57453,
-      "sha256": "259ef602d6e84a8fc5a6c1720496e10ebc387b1960e440e3dc0b07fa542413ed"
+      "bytes": 62418,
+      "sha256": "9f7fd7c1aace2a73c491f9d687be0bbd09cbb6fef45c02251136b8b709642b2d"
     },
     {
       "path": "skills/ki-archmain/legacy/README.md",
@@ -1430,8 +1430,8 @@
     },
     {
       "path": "skills/ki-archmain/references/framework-catalog.json",
-      "bytes": 59379,
-      "sha256": "13f668d988e1fb7e896069526d9a03bcccb1d0c25730949c587eca14cf52bc71"
+      "bytes": 59882,
+      "sha256": "4bd94f383276424df00ba8ff50fba9184670c8f31239dc13aa8ec21a6bbb44d9"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-entry.md",
@@ -1461,7 +1461,7 @@
     {
       "path": "skills/ki-archmain/references/local-skill-adapters.json",
       "bytes": 3077,
-      "sha256": "02195a2abb01806a8f0095d1a7f43732757d768b74028ba8b02768f95d7effae"
+      "sha256": "b84e425452f1479112d42716e5e8667136bc04ddc365f4f285da790a34c32450"
     },
     {
       "path": "skills/ki-archmain/references/mid-entry.md",
@@ -1475,8 +1475,8 @@
     },
     {
       "path": "skills/ki-archmain/references/revision-history.md",
-      "bytes": 30955,
-      "sha256": "baa23ce112f446eeef18f386ea42f81fee53dd8259c9302d397ea1e1b16a808f"
+      "bytes": 33071,
+      "sha256": "3de09cccd1e5fa19fe2d7dd97cbf97d3703f2e9e8ec6753ec561e6882f47c022"
     },
     {
       "path": "skills/ki-archmain/references/sketchup-modeling-entry.md",
@@ -1511,7 +1511,7 @@
     {
       "path": "skills/ki-archmain/references/work-package-execution.md",
       "bytes": 15524,
-      "sha256": "dd6ce18b8e4c3b883a0136fdabcf946c1498390cd1c631711be7473899ea1fe7"
+      "sha256": "78a61c4206fb213d07fd2a78a63e4a2e2c2b094edcedbb6fc9ab36a7a95bc097"
     },
     {
       "path": "skills/ki-design/CHANGELOG.md",
@@ -2260,8 +2260,8 @@
     },
     {
       "path": "skills/presentation-expression/SKILL.md",
-      "bytes": 13187,
-      "sha256": "dc15b59ae48f5f98907f187c5c128d4e552b182602c678fbc71d2f4a4245418e"
+      "bytes": 14332,
+      "sha256": "5186dd1a4fdd1e86b6ff0116cd4bca73ce4d6d4b6b29199a028b78c02edc654f"
     },
     {
       "path": "skills/presentation-expression/kit/README.md",

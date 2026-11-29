@@ -1,7 +1,7 @@
 {
   "framework_version": "0.4",
   "integration_date": "2026-10-26",
-  "source_sha256": "259ef602d6e84a8fc5a6c1720496e10ebc387b1960e440e3dc0b07fa542413ed",
+  "source_sha256": "9f7fd7c1aace2a73c491f9d687be0bbd09cbb6fef45c02251136b8b709642b2d",
   "service_stages": {
     "0": "项目启动",
     "a": "项目策划",
@@ -1627,7 +1627,7 @@
   ],
   "method_version": "1.30",
   "method_revision": "2026-11-29",
-  "revision_note": "Local adapter: explicit core rows and chapter-end requirements are separate. 2026-11-25: three-depth matrix, merged work packages (retired ids keep merged_into) and entry backfill follow the user decisions of that day. 2026-11-28: method_revision added; stage 0 confirms 01.5 on its own with no segment controller; planning-depth benchmark figures carry credibility marks only and the benchmark conclusion is confirmed with 02.7; 05 starts by agreeing the design approach with the user in the W5.1 conversation; reverse-derived mainline cards are dropped. Same day: W3.2 lists stages a/b/c; 06.9 carries the chapter summary instead of 06.8. 2026-11-29: W7.2 and W7.3 point to the new presentation-expression skill.",
+  "revision_note": "Local adapter: explicit core rows and chapter-end requirements are separate. 2026-11-25: three-depth matrix, merged work packages (retired ids keep merged_into) and entry backfill follow the user decisions of that day. 2026-11-28: method_revision added; stage 0 confirms 01.5 on its own with no segment controller; planning-depth benchmark figures carry credibility marks only and the benchmark conclusion is confirmed with 02.7; 05 starts by agreeing the design approach with the user in the W5.1 conversation; reverse-derived mainline cards are dropped. Same day: W3.2 lists stages a/b/c; 06.9 carries the chapter summary instead of 06.8. 2026-11-29: 07 runs in parallel with the chapters; W7.1 becomes per-chapter figure drawing started after each segment confirmation, W7.2 becomes final assembly with the consistency check, W7.3 is the interactive view; package ids are unchanged.",
   "catalog_policy": "方法库目录是默认版本；项目目录由AI按项目拟定并与用户讨论，章名、编号、标题、条目均可调整；项目条目注明参考的方法索引（M+库内编号）；项目目录保存为“项目目录”记录并记曾用编号",
   "entry_backfill": {
     "a": [
@@ -2078,24 +2078,7 @@
     },
     {
       "id": "W7.1",
-      "title": "成果选择与统一性校核",
-      "items": [
-        "07.1",
-        "07.2"
-      ],
-      "stages": [
-        "a",
-        "b",
-        "c"
-      ],
-      "stage_note": "a/b/c",
-      "skill": "本 skill 第 11 节",
-      "chapter": "07",
-      "chapter_end": false
-    },
-    {
-      "id": "W7.2",
-      "title": "文本展示",
+      "title": "分章出图（每章一个子代理，各段段末确认后开）",
       "items": [
         "07.1"
       ],
@@ -2105,13 +2088,29 @@
         "c"
       ],
       "stage_note": "a/b/c",
-      "skill": "presentation-expression",
+      "skill": "本 skill 第 11 节；画法用 presentation-expression（城市设计、片区规划项目用 urban-design-analysis），每张图用哪个模板看 architecture-analysis-diagrams",
+      "chapter": "07",
+      "chapter_end": false
+    },
+    {
+      "id": "W7.2",
+      "title": "合成呈现：封面、目录、扉页、结论页，统一性校核，导出",
+      "items": [
+        "07.1"
+      ],
+      "stages": [
+        "a",
+        "b",
+        "c"
+      ],
+      "stage_note": "a/b/c",
+      "skill": "本 skill 第 11 节；presentation-expression（版式的模板文件待补）",
       "chapter": "07",
       "chapter_end": false
     },
     {
       "id": "W7.3",
-      "title": "交互展示与分析动效",
+      "title": "交互界面（选了这种呈现方式时做）",
       "items": [
         "07.2"
       ],
@@ -2120,7 +2119,7 @@
         "c"
       ],
       "stage_note": "b/c",
-      "skill": "presentation-expression（动效还没定）＋ architecture-analysis-diagrams 交互方案",
+      "skill": "presentation-expression（交互和动效还没写）＋ architecture-analysis-diagrams 交互方案",
       "chapter": "07",
       "chapter_end": false
     },
