@@ -3,6 +3,7 @@
 import math, random
 import numpy as np
 from style import *
+from icons import glyph
 
 # ---------- 画幅和轴测投影 ----------
 W, H = 1800, 1200
@@ -161,13 +162,7 @@ def label(t, p, size=20, fill=INK, anchor="middle", weight=500, ls=0.12, halo=Tr
 def marker(n, p, r=18):
     return (f'<g transform="translate({p[0]},{p[1]})"><circle r="{r}" fill="{INK}" stroke="{PAPER}" stroke-width="2.5"/>'
             f'<text font-size="{r * 1.15:.0f}" fill="{PAPER}" text-anchor="middle" dominant-baseline="central" font-weight="600" class="nm">{n}</text></g>')
-ICON = {
- "P": lambda: f'<text font-size="30" font-weight="600" text-anchor="middle" dominant-baseline="central" class="nm" fill="{INK}">P</text>',
- "car": lambda: f'<path d="M-15 5v-6l4-8h18l6 8h3v6h-4a4 4 0 0 1-8 0h-8a4 4 0 0 1-8 0z" fill="{INK}"/><path d="M-8-2l2.5-5h6v5zM3-2v-5h4.500l3.500 5z" fill="{PAPER}"/>',
- "tree": lambda: f'<circle cy="-5" r="10" fill="{INK}"/><path d="M-1.600 4h3.200v11h-3.200z" fill="{INK}"/>',
- "walk": lambda: f'<circle cy="-13" r="3.600" fill="{INK}"/><path d="M-3-8h6l2 9-2.500.800L1.500-3 1 3l4 10-3 1-3.500-9L-3 14l-3-.800L-2 3z" fill="{INK}"/>',
- "home": lambda: f'<path d="M-13 0L0-13 13 0h-4v11h-18v-11z" fill="{INK}"/><path d="M-3 11v-7h6v7z" fill="{PAPER}"/>',
-}
+ICON = {k: (lambda k=k: glyph(k, (0, 0), 36, fg=INK, bg=PAPER)) for k in ("P", "car", "tree", "walk", "home")}          # 徽章里的图形，取自 icons.py
 
 def badge(icon, anchor, top, ring=ACC, text=None):
     """图标徽章：从物体上的一个点引一条点线到上方的圆形徽章。"""

@@ -3,6 +3,7 @@
 颜色只用一个强调色，集中在基地、节点和联系箭头上；道路、铁路、地铁用深灰。"""
 import math
 from core import *
+from icons import glyph
 from project import *
 
 # ---------- 底图的拼贴范围 ----------
@@ -70,12 +71,7 @@ def name(t, p, sub=None, anchor="middle", size=20, sub_size=16):
     if sub: s += label(sub, (p[0], p[1] + size + 3), size=sub_size, cls="nm", ls=0.03, fill=ACC_D, anchor=anchor, weight=600)
     return s
 KIND = {"商业中心": "shop", "体育馆": "stadium", "公园": "tree", "火车站": "train"}
-PICT = {
- "shop": f'<path d="M-8 -8.500h16l2.200 6.200h-20.400z" fill="{PAPER}"/><path d="M-7.600 -.600h15.200v9.400h-15.200z" fill="{PAPER}"/><rect x="-2.300" y="3" width="4.600" height="5.800" fill="{ACC}"/>',
- "stadium": f'<ellipse rx="10" ry="6.800" fill="none" stroke="{PAPER}" stroke-width="2.200"/><ellipse rx="4.800" ry="2.800" fill="{PAPER}"/>',
- "tree": f'<circle cy="-3.200" r="6.800" fill="{PAPER}"/><rect x="-1.400" y="2" width="2.800" height="7.500" rx=".8" fill="{PAPER}"/>',
- "train": f'<rect x="-6.500" y="-9" width="13" height="13.500" rx="3.200" fill="{PAPER}"/><rect x="-4.300" y="-6.300" width="8.600" height="4.800" rx="1.200" fill="{ACC}"/><circle cx="-3.200" cy="1.400" r="1.200" fill="{ACC}"/><circle cx="3.200" cy="1.400" r="1.200" fill="{ACC}"/><path d="M-4 5.500l-2.600 4M4 5.500l2.600 4" stroke="{PAPER}" stroke-width="2" stroke-linecap="round"/>',
-}
+PICT = {k: glyph(k, (0, 0), 26, fg=PAPER, bg=ACC) for k in ("shop", "stadium", "tree", "train")}          # 目的地的图形，取自 icons.py
 
 def dest_node(p, kind, r=19):
     """目的地节点：淡晕 + 细环 + 白色间隙 + 实心圆，圆里是表示类型的图形。"""
@@ -86,11 +82,11 @@ def hub2(p, r=23):
     """交通枢纽节点：比目的地大一档，外面多一圈放射短线。"""
     return (f'<g transform="translate({p[0]},{p[1]})"><circle r="{r * 2.2:.0f}" fill="{ACC}" fill-opacity=".12"/><circle r="{r * 1.72:.1f}" fill="none" stroke="{ACC}" stroke-width="6" stroke-dasharray="1.700 8.650"/>'
             f'<circle r="{r * 1.36:.1f}" fill="{PAPER}" fill-opacity=".94" stroke="{ACC}" stroke-width="2.200"/><circle r="{r}" fill="{ACC}"/>'
-            f'<text font-size="{r * 1.12:.0f}" font-weight="700" fill="{PAPER}" text-anchor="middle" dominant-baseline="central" class="nm" y="1">M</text></g>')
+            + glyph("metro", (0, 0), r * 1.3, fg=PAPER, bg=ACC) + "</g>")
 
 def minor_node(p, kind, r=15):
     """次一级的点（公交站）：深灰实心圆 + 白隙 + 细环，圆里是图形。"""
-    g = {"bus": f'<rect x="-5.200" y="-6.200" width="10.400" height="11.400" rx="2.200" fill="{PAPER}"/><rect x="-3.700" y="-4.400" width="7.400" height="4.200" rx=".8" fill="{GREY}"/><circle cx="-2.800" cy="2.600" r="1.100" fill="{GREY}"/><circle cx="2.800" cy="2.600" r="1.100" fill="{GREY}"/>'}[kind]
+    g = {"bus": glyph("bus", (0, 0), 15.5, fg=PAPER, bg=GREY)}[kind]
     return (f'<g transform="translate({p[0]},{p[1]})"><circle r="{r * 1.42:.1f}" fill="{PAPER}" fill-opacity=".92" stroke="{GREY}" stroke-width="1.300"/><circle r="{r}" fill="{GREY}"/><g transform="scale({r / 10.5:.2f})">{g}</g></g>')
 
 def nmark(n, p, anchor=None, k=1.0):
@@ -103,8 +99,7 @@ def nmark(n, p, anchor=None, k=1.0):
             f'<text font-size="16" fill="{PAPER}" text-anchor="middle" dominant-baseline="central" font-weight="600" class="nm">{n}</text></g>')
 
 def badge_icon(p, kind, r=13, ring=ACC):
-    g = {"walk": f'<circle cy="-6.200" r="2" fill="{INK}"/><path d="M-1.800 -3.600h3.400l1.400 5-1.500.500-.900-3-.300 3.300 2.200 5.600-1.700.600-2-5-1.200 5-1.700-.400L-2.200 3z" fill="{INK}"/>',
-         "bus": f'<rect x="-5.200" y="-6.200" width="10.400" height="11.400" rx="2.200" fill="{PAPER}"/><rect x="-3.700" y="-4.400" width="7.400" height="4.200" rx=".8" fill="{INK}"/><circle cx="-2.800" cy="2.600" r="1.100" fill="{INK}"/><circle cx="2.800" cy="2.600" r="1.100" fill="{INK}"/>'}[kind]
+    g = glyph("walk", (0, 0), 18, fg=INK, bg=PAPER) if kind == "walk" else glyph("bus", (0, 0), 17, fg=PAPER, bg=INK)
     fill, st = (INK, PAPER) if kind == "bus" else (PAPER, ring)
     return f'<g transform="translate({p[0]},{p[1]})"><circle r="{r}" fill="{fill}" stroke="{st}" stroke-width="2.200"/><g transform="scale({r / 12:.2f})">{g}</g></g>'
 
