@@ -1,6 +1,6 @@
 # KI建筑设计工作流 · Skills 与源码
 
-**当前完整工作流：** [workflow/README.md](workflow/README.md)。包含整合后的 10 个 Skill 包、项目服务、云端只读工作台，以及安装、构建和校验说明。同步版本：方法 1.30、KI-design 0.9.0、UI 0.6 / 视觉 0.6.1（2026-10-27）；方法 1.30 之后有多次修订，版本号不变，当前修订 2026-11-29；各次修订见 [同步记录](workflow/PUBLIC-SYNC.md)。
+**当前完整工作流：** [workflow/README.md](workflow/README.md)。包含整合后的 11 个 Skill 包、项目服务、云端只读工作台，以及安装、构建和校验说明。同步版本：方法 1.30、KI-design 0.9.0、UI 0.6 / 视觉 0.6.1（2026-10-27）；方法 1.30 之后有多次修订，版本号不变，当前修订 2026-11-30；各次修订见 [同步记录](workflow/PUBLIC-SYNC.md)。
 
 下列根目录 Skill 保留为方法正本；完整安装请使用上述入口，避免同名 Skill 重复安装。`map2model/` 保持独立。
 
@@ -21,7 +21,8 @@ KI建筑设计工作流（方法 1.30）的 skill 正本，以及建筑与城市
 | [case-study](case-study/SKILL.md) | 04 章案例研究：借鉴问题、检索顺序、案例卡、04.7 借鉴结论 |
 | [concept-scheme](concept-scheme/SKILL.md) | 05 章概念方案推演：设计主线卡、多方向、体量推演、比选门槛 |
 | [architecture-analysis-diagrams](architecture-analysis-diagrams/SKILL.md) | 建筑单体分析图：B1–B9（候选 B10–B12）模板、日本传统色卡配色、交互规则和出图校核 |
-| [urban-design-analysis](urban-design-analysis/SKILL.md) | 城市设计分析图 v1.2：底图、配色风格、符号、模板、SVG 分层、交互展示（07.2）和校核清单 |
+| [presentation-layout](presentation-layout/SKILL.md) | 07 展示表达 v0.1：四套版式（单色、藏青、黑白、细框）的内容文件和生成脚本，分析图的统一画法、符号动法和动效，W7.1、W7.2 验收清单 |
+| [urban-design-analysis](urban-design-analysis/SKILL.md) | 城市设计分析图 v1.3：底图、配色风格、符号、模板、SVG 分层、交互展示（07.2）和校核清单 |
 
 ## 其他
 

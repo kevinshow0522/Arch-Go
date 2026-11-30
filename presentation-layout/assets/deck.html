@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+{{FONTLINK}}
+<style>
+{{FONTFACES}}
+{{CSS}}
+</style>
+</head>
+<body class="desk">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>{{LOGO}}</defs></svg>
+<header class="bar">
+  <div class="bar-t"><b>{{PROJECT}}</b><span>{{STYLE}}</span></div>
+  <div class="bar-b">
+    <button type="button" id="play">放映</button>
+    <button type="button" id="print">打印 / 存 PDF</button>
+    <span class="keys">放映时：→ 或空格下一步，← 上一步，T 回目录，Esc 退出</span>
+  </div>
+</header>
+<main class="deck" id="deck" data-deck="{{DATA}}">
+{{SLOTS}}
+</main>
+<nav class="dots" id="dots" aria-label="页码"></nav>
+<div class="hint" id="hint" aria-live="polite"></div>
+<script>
+{{JS}}
+</script>
+</body>
+</html>

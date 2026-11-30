@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" font-family="Noto Sans SC, sans-serif">
+<title>地铁站到场地步行 420 米</title>
+<g id="base">
+<rect x="0" y="0" width="960" height="540" fill="var(--paper)"/>
+<rect x="24" y="14" width="136" height="88" fill="var(--block)"/>
+<rect x="32" y="42" width="22" height="47" fill="var(--bldg)"/>
+<rect x="60" y="25" width="21" height="56" fill="var(--bldg)"/>
+<rect x="89" y="54" width="29" height="25" fill="var(--bldg)"/>
+<rect x="24" y="118" width="136" height="88" fill="var(--block)"/>
+<rect x="32" y="139" width="21" height="49" fill="var(--bldg)"/>
+<rect x="59" y="161" width="23" height="27" fill="var(--bldg)"/>
+<rect x="24" y="222" width="136" height="88" fill="var(--block)"/>
+<rect x="32" y="231" width="33" height="58" fill="var(--bldg)"/>
+<rect x="72" y="230" width="30" height="59" fill="var(--bldg)"/>
+<rect x="24" y="326" width="136" height="88" fill="var(--block)"/>
+<rect x="32" y="348" width="26" height="25" fill="var(--bldg)"/>
+<rect x="64" y="352" width="28" height="30" fill="var(--bldg)"/>
+<rect x="101" y="337" width="22" height="56" fill="var(--bldg)"/>
+<rect x="24" y="430" width="136" height="88" fill="var(--block)"/>
+<rect x="32" y="475" width="22" height="28" fill="var(--bldg)"/>
+<rect x="64" y="461" width="30" height="34" fill="var(--bldg)"/>
+<rect x="100" y="474" width="28" height="26" fill="var(--bldg)"/>
+<rect x="176" y="14" width="136" height="88" fill="var(--block)"/>
+<rect x="184" y="35" width="30" height="56" fill="var(--bldg)"/>
+<rect x="226" y="40" width="25" height="51" fill="var(--bldg)"/>
+<rect x="260" y="37" width="25" height="41" fill="var(--bldg)"/>
+<rect x="176" y="118" width="136" height="88" fill="var(--block)"/>
+<rect x="184" y="131" width="31" height="37" fill="var(--bldg)"/>
+<rect x="225" y="141" width="24" height="55" fill="var(--bldg)"/>
+<rect x="176" y="222" width="136" height="88" fill="var(--block)"/>
+<rect x="184" y="234" width="27" height="40" fill="var(--bldg)"/>
+<rect x="217" y="235" width="28" height="48" fill="var(--bldg)"/>
+<rect x="257" y="261" width="25" height="31" fill="var(--bldg)"/>
+<rect x="176" y="326" width="136" height="88" fill="var(--block)"/>
+<rect x="184" y="344" width="29" height="42" fill="var(--bldg)"/>
+<rect x="224" y="341" width="25" height="60" fill="var(--bldg)"/>
+<rect x="259" y="336" width="32" height="51" fill="var(--bldg)"/>
+<rect x="176" y="430" width="136" height="88" fill="var(--block)"/>
+<rect x="184" y="441" width="31" height="26" fill="var(--bldg)"/>
+<rect x="226" y="466" width="31" height="41" fill="var(--bldg)"/>
+<rect x="265" y="459" width="31" height="46" fill="var(--bldg)"/>
+<rect x="328" y="14" width="136" height="88" fill="var(--block)"/>
+<rect x="336" y="27" width="27" height="44" fill="var(--bldg)"/>
+<rect x="373" y="23" width="21" height="53" fill="var(--bldg)"/>
+<rect x="328" y="118" width="136" height="88" fill="var(--block)"/>
+<rect x="336" y="151" width="22" height="37" fill="var(--bldg)"/>
+<rect x="367" y="128" width="34" height="53" fill="var(--bldg)"/>
+<rect x="408" y="143" width="27" height="47" fill="var(--bldg)"/>
+<rect x="328" y="222" width="136" height="88" fill="var(--block)"/>
+<rect x="336" y="247" width="33" height="49" fill="var(--bldg)"/>
+<rect x="377" y="241" width="31" height="48" fill="var(--bldg)"/>
+<rect x="328" y="326" width="136" height="88" fill="var(--block)"/>
+<rect x="336" y="339" width="23" height="31" fill="var(--bldg)"/>
+<rect x="366" y="348" width="22" height="36" fill="var(--bldg)"/>
+<rect x="394" y="336" width="27" height="59" fill="var(--bldg)"/>
+<rect x="328" y="430" width="136" height="88" fill="var(--block)"/>
+<rect x="336" y="464" width="20" height="31" fill="var(--bldg)"/>
+<rect x="366" y="443" width="25" height="58" fill="var(--bldg)"/>
+<rect x="398" y="439" width="31" height="54" fill="var(--bldg)"/>
+<rect x="480" y="14" width="136" height="88" fill="var(--block)"/>
+<rect x="488" y="34" width="32" height="57" fill="var(--bldg)"/>
+<rect x="529" y="25" width="26" height="47" fill="var(--bldg)"/>
+<rect x="564" y="23" width="30" height="47" fill="var(--bldg)"/>
+<rect x="480" y="118" width="136" height="88" fill="var(--block)"/>
+<rect x="488" y="147" width="22" height="29" fill="var(--bldg)"/>
+<rect x="520" y="126" width="20" height="28" fill="var(--bldg)"/>
+<rect x="550" y="129" width="22" height="56" fill="var(--bldg)"/>
+<rect x="480" y="222" width="136" height="88" fill="var(--block)"/>
+<rect x="488" y="243" width="20" height="26" fill="var(--bldg)"/>
+<rect x="518" y="270" width="26" height="31" fill="var(--bldg)"/>
+<rect x="552" y="235" width="25" height="60" fill="var(--bldg)"/>
+<rect x="586" y="261" width="21" height="29" fill="var(--bldg)"/>
+<rect x="480" y="326" width="136" height="88" fill="var(--block)"/>
+<rect x="488" y="339" width="27" height="41" fill="var(--bldg)"/>
+<rect x="522" y="357" width="21" height="43" fill="var(--bldg)"/>
+<rect x="551" y="367" width="27" height="32" fill="var(--bldg)"/>
+<rect x="480" y="430" width="136" height="88" fill="var(--block)"/>
+<rect x="488" y="442" width="28" height="45" fill="var(--bldg)"/>
+<rect x="527" y="486" width="28" height="23" fill="var(--bldg)"/>
+<rect x="632" y="14" width="136" height="88" fill="var(--block)"/>
+<rect x="640" y="66" width="30" height="27" fill="var(--bldg)"/>
+<rect x="682" y="33" width="24" height="55" fill="var(--bldg)"/>
+<rect x="713" y="56" width="25" height="36" fill="var(--bldg)"/>
+<rect x="632" y="118" width="136" height="88" fill="var(--block)"/>
+<rect x="640" y="138" width="25" height="36" fill="var(--bldg)"/>
+<rect x="677" y="149" width="23" height="47" fill="var(--bldg)"/>
+<rect x="712" y="159" width="23" height="34" fill="var(--bldg)"/>
+<rect x="632" y="326" width="136" height="88" fill="var(--block)"/>
+<rect x="640" y="364" width="32" height="39" fill="var(--bldg)"/>
+<rect x="680" y="339" width="23" height="60" fill="var(--bldg)"/>
+<rect x="632" y="430" width="136" height="88" fill="var(--block)"/>
+<rect x="640" y="440" width="25" height="45" fill="var(--bldg)"/>
+<rect x="672" y="468" width="21" height="36" fill="var(--bldg)"/>
+<rect x="700" y="468" width="25" height="35" fill="var(--bldg)"/>
+<rect x="784" y="14" width="136" height="88" fill="var(--block)"/>
+<rect x="792" y="47" width="34" height="44" fill="var(--bldg)"/>
+<rect x="837" y="46" width="21" height="29" fill="var(--bldg)"/>
+<rect x="870" y="52" width="31" height="34" fill="var(--bldg)"/>
+<rect x="784" y="118" width="136" height="88" fill="var(--block)"/>
+<rect x="792" y="128" width="32" height="43" fill="var(--bldg)"/>
+<rect x="836" y="140" width="31" height="47" fill="var(--bldg)"/>
+<rect x="876" y="136" width="31" height="27" fill="var(--bldg)"/>
+<rect x="784" y="222" width="136" height="88" fill="var(--block)"/>
+<rect x="792" y="267" width="20" height="31" fill="var(--bldg)"/>
+<rect x="821" y="269" width="32" height="31" fill="var(--bldg)"/>
+<rect x="784" y="326" width="136" height="88" fill="var(--block)"/>
+<rect x="792" y="338" width="27" height="44" fill="var(--bldg)"/>
+<rect x="829" y="335" width="28" height="30" fill="var(--bldg)"/>
+<rect x="863" y="367" width="32" height="28" fill="var(--bldg)"/>
+<rect x="784" y="430" width="136" height="88" fill="var(--block)"/>
+<rect x="792" y="451" width="33" height="34" fill="var(--bldg)"/>
+<rect x="831" y="456" width="24" height="35" fill="var(--bldg)"/>
+<rect x="865" y="443" width="23" height="59" fill="var(--bldg)"/>
+</g>
+<g id="circle">
+<circle class="grow" cx="320.0" cy="318.0" r="250" fill="var(--accent)" fill-opacity=".07" stroke="var(--accent)" stroke-opacity=".55" stroke-width="1" stroke-dasharray="3 5"/>
+<text x="170.0" y="150.0" text-anchor="middle" font-size="17" font-weight="500" fill="var(--mid)" stroke="var(--paper)" stroke-width="4" paint-order="stroke">500 m 步行圈</text>
+</g>
+<g id="site">
+<rect x="632" y="222" width="136" height="88" fill="var(--accent)" fill-opacity=".9"/>
+<rect x="632" y="222" width="136" height="88" fill="none" stroke="var(--redline)" stroke-width="2" stroke-dasharray="12 4 2 4"/>
+<text x="700.0" y="262" text-anchor="middle" font-size="17" font-weight="700" fill="var(--on-accent)">场地</text>
+</g>
+<g id="walk">
+<path d="M320.0 318.0 H516.0" fill="none" stroke="var(--accent)" stroke-width="7" stroke-opacity=".35"/>
+<path class="flow" d="M320.0 318.0 H516.0" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="10 8"/>
+<path d="M530.0 318.0 l-16 -9 v18 z" fill="var(--accent)"/>
+<path d="M532.0 312 l9 15 h-18 z" fill="var(--ink)"/>
+<text x="546.0" y="344" text-anchor="start" font-size="17" font-weight="600" fill="var(--ink)" stroke="var(--paper)" stroke-width="4" paint-order="stroke">人行入口</text>
+<text x="425.0" y="306.0" text-anchor="middle" font-size="17" font-weight="600" fill="var(--ink)" stroke="var(--paper)" stroke-width="4" paint-order="stroke">步行 420 m ◐</text>
+</g>
+<g id="station">
+<circle class="halo" cx="320.0" cy="318.0" r="15" fill="var(--accent)" fill-opacity=".25"/>
+<circle cx="320.0" cy="318.0" r="6.5" fill="var(--ink)"/>
+<text x="320.0" y="354.0" text-anchor="middle" font-size="17" font-weight="600" fill="var(--ink)" stroke="var(--paper)" stroke-width="4" paint-order="stroke">地铁站</text>
+</g>
+<g id="compass" transform="translate(908,494)"><circle r="19" fill="var(--paper)" stroke="var(--ink)" stroke-width="1"/><path d="M0 -14 L7 10 L0 5 L-7 10 Z" fill="var(--ink)"/><text y="-23" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)" stroke="var(--paper)" stroke-width="3" paint-order="stroke">N</text></g>
+<g id="scale" transform="translate(24,508)"><rect x="-8" y="-24" width="136" height="38" fill="var(--paper)"/><rect x="0" y="0" width="50" height="5" fill="var(--ink)"/><rect x="50" y="0" width="50" height="5" fill="var(--paper)" stroke="var(--ink)" stroke-width="1"/><text x="0" y="-7" font-size="13" fill="var(--ink)">0</text><text x="50" y="-7" text-anchor="middle" font-size="13" fill="var(--ink)">100</text><text x="100" y="-7" text-anchor="middle" font-size="13" fill="var(--ink)">200 m</text></g>
+</svg>

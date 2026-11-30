@@ -1,0 +1,117 @@
+{
+  "style": "mono",
+  "accent": "#1e50a2",
+  "deep": "navy",
+  "project": "城南停车楼",
+  "kind": "概念方案汇报",
+  "stage": "概念方案",
+  "org": "KI 建筑设计",
+  "date": "2026.11",
+  "edition": "第一版",
+  "tagline": "一栋楼、一个棚、一座车库",
+  "tagline_lines": "一栋楼、一个棚、\n一座车库。",
+  "title_lines": "城南\n停车楼",
+  "note": "示例数据，仅用于看版式",
+  "figures": {
+    "map": "figures/map.svg",
+    "axon": "figures/axon.svg",
+    "elevation": "figures/elevation.svg",
+    "poster": "figures/poster.svg"
+  },
+  "pages": [
+    {
+      "type": "cover",
+      "figure": {"src": "elevation", "view": "560 0 900 900", "fit": "slice"},
+      "figure_frame": {"src": "poster", "fit": "slice"}
+    },
+    {"type": "toc", "figure": {"src": "axon", "view": "648 176 315 196"}},
+    {
+      "type": "chapter", "no": "01", "title": "立项与目标",
+      "lead": "服务地铁换乘的一座停车楼，\n也给南边的街区留一个广场。",
+      "lead_short": "服务地铁换乘的\n一座停车楼",
+      "figure": {"src": "elevation", "view": "930 60 640 470", "fit": "slice"},
+      "strip": {"src": "elevation", "view": "930 60 320 703"}
+    },
+    {
+      "type": "text", "title": "这座楼先解决换乘停车，\n再还给街区一个广场",
+      "kicker": "01.2 立项依据",
+      "strategy": "对应目标 G1：\n停车换乘，不另设接驳车。",
+      "text": [
+        "城南片区每天约有 3,000 人开车到地铁站换乘，周边路边停车已经饱和，早高峰排队上溯到主路。",
+        "业主要的是一座能停 900 辆车的换乘停车楼，同时希望它不是一个封闭的大盒子：南边的老街区缺一处能停留的公共空间。",
+        "所以这个项目有两个目标：一是把车停进来，二是把地面让出去。后面各章都围绕这两件事。"
+      ],
+      "stats": [{"value": "3,000", "label": "每日换乘 ◐"}, {"value": "900", "label": "目标车位"}]
+    },
+    {
+      "type": "chapter", "no": "02", "title": "规模与指标",
+      "lead": "900 个车位，3.2 万平方米，\n单车位 35.6 平方米。",
+      "lead_short": "900 个车位\n3.2 万平方米",
+      "figure": {"src": "axon", "view": "28 150 304 225"},
+      "strip": {"src": "axon", "view": "128 140 120 264"}
+    },
+    {
+      "type": "table", "title": "900 个车位，\n3.2 万平方米", "kicker": "02.7 规模目标", "fig_no": "图 02-03",
+      "strategy": "强排验证放得下，\n南侧还能退出一个广场。",
+      "table": {"head": ["分项", "面积 ㎡", "占比"], "rows": [["停车", "28,800", "90.0%"], ["配套服务", "2,200", "6.9%"], ["设备用房", "1,000", "3.1%"], ["合计", "32,000", "100.0%"]], "sum": true},
+      "text": "单车位面积 35.6 平方米，在同类停车楼的常见范围内。",
+      "stats": [{"value": "900", "label": "个车位"}],
+      "source": "指标表 v0.3",
+      "figure": {"src": "axon", "view": "0 120 960 370"}
+    },
+    {
+      "type": "chapter", "no": "03", "title": "场地研究",
+      "lead": "三面临路，离地铁站步行 6 分钟，\n南侧是唯一能做广场的一边。",
+      "lead_short": "南侧是唯一能做\n广场的一边",
+      "figure": {"src": "map", "view": "100 30 720 480", "fit": "slice"},
+      "strip": {"src": "map", "view": "500 60 200 440"}
+    },
+    {
+      "type": "figure", "title": "从地铁站走到场地\n只要 6 分钟", "kicker": "03.2 到达条件", "fig_no": "图 03-02",
+      "strategy": "对应策略 P1：\n人行入口朝地铁站一侧开。",
+      "text": "沿人行道量 420 米，按每分钟 70 米算，约 6 分钟，落在 500 米步行圈以内。地图量测，未实地走过，标 ◐。",
+      "stats": [{"value": "6′", "label": "步行时间 ◐"}, {"value": "420m", "label": "沿人行道"}, {"value": "500m", "label": "步行圈以内"}],
+      "source": "底图：示意几何",
+      "figure": {
+        "src": "map",
+        "steps": [["base", "site", "station", "compass", "scale"], ["walk"], ["circle"]],
+        "views": ["0 104 960 436", "150 150 700 304", "0 104 960 436"],
+        "pin": {"compass": "br", "scale": "bl"}
+      }
+    },
+    {
+      "type": "chapter", "no": "05", "title": "概念方案",
+      "lead": "一栋楼、一个棚、一座车库：\n南侧退出广场，用一个棚把楼和车库连起来。",
+      "lead_short": "一栋楼、一个棚、\n一座车库",
+      "figure": {"src": "elevation", "view": "0 300 1600 600", "fit": "slice"},
+      "strip": {"src": "axon", "view": "745 120 125 275"}
+    },
+    {
+      "type": "steps", "title": "南侧退出一个广场，\n再用一个棚把楼和车库连起来", "fig_no": "图 05-03",
+      "note": "同机位、同比例，\n每一步只给改动的部分上色。",
+      "steps": [
+        {"title": "按容量放满", "text": "900 个车位，先放成一个大体量。", "figure": {"src": "axon", "view": "28 150 304 225"}},
+        {"title": "南侧退出广场", "text": "向北退 16 米，南边让出一个广场。", "figure": {"src": "axon", "view": "336 150 304 225"}},
+        {"title": "加棚，东端拔高成楼", "text": "广场上加一个棚，把楼和车库连起来。", "figure": {"src": "axon", "view": "644 150 304 225"}}
+      ]
+    },
+    {
+      "type": "figure", "title": "南侧退出广场，\n再用一个棚\n连起楼和车库", "kicker": "05.2 体量推演", "fig_no": "图 05-04", "tone": "dark",
+      "strategy": "对应策略 P2：\n三体加一广场。",
+      "text": "三步用同一个机位导出。放映时一步一步出现，打印时一步一页。",
+      "points": [{"title": "放满", "text": "900 个车位"}, {"title": "南退", "text": "16 米，让出广场"}, {"title": "加棚", "text": "东端拔高成楼"}],
+      "stats": [{"value": "16m", "label": "南侧退让"}],
+      "source": "几何：示意",
+      "figure": {"src": "axon", "view": "0 120 960 370", "steps": [["paper", "step1"], ["step2"], ["step3"]]}
+    },
+    {
+      "type": "conclusion", "title": "结论",
+      "points": [
+        {"no": "P1", "title": "三流分离", "text": "车从北侧次路进，人从西侧朝地铁站进，消防走东侧。"},
+        {"no": "P2", "title": "三体加一广场", "text": "楼、棚、车库三个体量，南侧让出一个广场。"},
+        {"no": "P3", "title": "两种立面表情", "text": "车库用栏板和开敞层，楼用竖向格栅。"}
+      ],
+      "stats": [{"value": "900", "label": "个车位"}, {"value": "32,000", "label": "平方米"}, {"value": "6′", "label": "到地铁站 ◐"}]
+    }
+  ]
+}

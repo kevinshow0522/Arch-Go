@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const skills = [
   'ki-archmain', 'brief-and-metrics', 'site-study', 'case-study',
-  'concept-scheme', 'architecture-analysis-diagrams', 'urban-design-analysis',
+  'concept-scheme', 'architecture-analysis-diagrams', 'urban-design-analysis', 'presentation-layout',
 ];
 const options = {
   source: fs.existsSync(path.join(workspace, '..', 'SHA256SUMS.txt'))

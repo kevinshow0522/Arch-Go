@@ -1,7 +1,7 @@
 {
   "framework_version": "0.4",
   "integration_date": "2026-10-26",
-  "source_sha256": "d48e85a6cc6b4e7b4da6d5dd126318203c72eeca7f57589ff8162123ebe9c1e7",
+  "source_sha256": "691f9a55f08b040563d87136cb66375aeef3b5b3c5422d7814419710523088aa",
   "service_stages": {
     "0": "项目启动",
     "a": "项目策划",
@@ -1626,8 +1626,8 @@
     }
   ],
   "method_version": "1.30",
-  "method_revision": "2026-11-29",
-  "revision_note": "Local adapter: explicit core rows and chapter-end requirements are separate. 2026-11-25: three-depth matrix, merged work packages (retired ids keep merged_into) and entry backfill follow the user decisions of that day. 2026-11-28: method_revision added; stage 0 confirms 01.5 on its own with no segment controller; planning-depth benchmark figures carry credibility marks only and the benchmark conclusion is confirmed with 02.7; 05 starts by agreeing the design approach with the user in the W5.1 conversation; reverse-derived mainline cards are dropped. Same day: W3.2 lists stages a/b/c; 06.9 carries the chapter summary instead of 06.8. 2026-11-29: 07 runs in parallel with the chapters; W7.1 becomes per-chapter figure drawing started after each segment confirmation, W7.2 becomes final assembly with the consistency check, W7.3 is the interactive view; package ids are unchanged.",
+  "method_revision": "2026-11-30",
+  "revision_note": "Local adapter: explicit core rows and chapter-end requirements are separate. 2026-11-25: three-depth matrix, merged work packages (retired ids keep merged_into) and entry backfill follow the user decisions of that day. 2026-11-28: method_revision added; stage 0 confirms 01.5 on its own with no segment controller; planning-depth benchmark figures carry credibility marks only and the benchmark conclusion is confirmed with 02.7; 05 starts by agreeing the design approach with the user in the W5.1 conversation; reverse-derived mainline cards are dropped. Same day: W3.2 lists stages a/b/c; 06.9 carries the chapter summary instead of 06.8. 2026-11-29: 07 runs in parallel with the chapters; W7.1 becomes per-chapter figure drawing started after each segment confirmation, W7.2 becomes final assembly with the consistency check, W7.3 is the interactive view; package ids are unchanged. 2026-11-30: presentation-layout skill added (four layouts as content file plus build script, drawing rules); W7.1-W7.3 point to it.",
   "catalog_policy": "方法库目录是默认版本；项目目录由AI按项目拟定并与用户讨论，章名、编号、标题、条目均可调整；项目条目注明参考的方法索引（M+库内编号）；项目目录保存为“项目目录”记录并记曾用编号",
   "entry_backfill": {
     "a": [
@@ -1658,7 +1658,7 @@
     "未涉及",
     "不适用"
   ],
-  "source_document": "ki-archmain/SKILL.md (2026-11-29 revision)",
+  "source_document": "ki-archmain/SKILL.md (2026-11-30 revision)",
   "declared_core_by_stage": {
     "0": [
       "01.1",
@@ -2088,7 +2088,7 @@
         "c"
       ],
       "stage_note": "a/b/c",
-      "skill": "本 skill 第 11 节；画法用 architecture-analysis-diagrams、urban-design-analysis；版式用展示表达 skill（待建）",
+      "skill": "本 skill 第 11 节；画法用 architecture-analysis-diagrams、urban-design-analysis；版式和画法细则用 presentation-layout",
       "chapter": "07",
       "chapter_end": false
     },
@@ -2104,7 +2104,7 @@
         "c"
       ],
       "stage_note": "a/b/c",
-      "skill": "本 skill 第 11 节；展示表达 skill（待建）",
+      "skill": "本 skill 第 11 节；presentation-layout",
       "chapter": "07",
       "chapter_end": false
     },
@@ -2119,7 +2119,7 @@
         "c"
       ],
       "stage_note": "b/c",
-      "skill": "展示表达 skill（待建）＋ architecture-analysis-diagrams 交互方案",
+      "skill": "architecture-analysis-diagrams、urban-design-analysis 交互方案；配色和字用 presentation-layout",
       "chapter": "07",
       "chapter_end": false
     },

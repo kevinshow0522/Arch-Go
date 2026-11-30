@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 760" font-family="Noto Sans SC, sans-serif">
+<title>体量的两色平涂</title>
+<rect width="600" height="760" fill="var(--po-sky)"/>
+<circle cx="300" cy="150" r="42" fill="var(--accent)"/>
+<polygon points="-230.8,330.4 424.4,658.0 809.2,465.6 700.0,800.0 -300.0,800.0" fill="var(--bk)"/>
+<polygon points="258.0,295.6 476.4,404.8 320.4,482.8 102.0,373.6" fill="var(--bk)"/><polygon points="476.4,528.0 320.4,606.0 320.4,482.8 476.4,404.8" fill="var(--bk)"/><polygon points="102.0,496.8 320.4,606.0 320.4,482.8 102.0,373.6" fill="var(--accent)"/>
+<polygon points="476.4,304.0 580.4,356.0 424.4,434.0 320.4,382.0" fill="var(--bk)"/><polygon points="580.4,580.0 424.4,658.0 424.4,434.0 580.4,356.0" fill="var(--bk)"/><polygon points="320.4,606.0 424.4,658.0 424.4,434.0 320.4,382.0" fill="var(--accent)"/>
+<polygon points="102.0,422.9 424.4,584.1 341.2,625.7 18.8,464.5" fill="var(--bk)"/><polygon points="424.4,590.8 341.2,632.4 341.2,625.7 424.4,584.1" fill="var(--bk)"/><polygon points="18.8,471.2 341.2,632.4 341.2,625.7 18.8,464.5" fill="var(--accent)"/>
+<circle cx="150" cy="676" r="4.5" fill="var(--po-sky)"/><rect x="146" y="681" width="8" height="22" rx="3" fill="var(--po-sky)"/>
+</svg>
