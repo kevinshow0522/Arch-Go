@@ -5,13 +5,13 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 38996,
-      "sha256": "0599de4584271ab62b850247b4743239a8eaa498fae81d1b4694978df903fc87"
+      "bytes": 42069,
+      "sha256": "dbc7ff5d9831e9db35fcdb42684ac1bce0eac675183859edff388f0fac6a7be0"
     },
     {
       "path": "README.md",
-      "bytes": 3925,
-      "sha256": "f46ed814ec1fe23bdbc257233774073f92d9dce82f3f3fae752a06315ddb25ad"
+      "bytes": 3950,
+      "sha256": "4eb32f9325b83b4a7209ae033cf5fc917b4f555ceaf96d370fef31faae64c5d9"
     },
     {
       "path": "kigaga-workflow-v0.3/.gitattributes",
@@ -50,8 +50,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/assets/workbench.html",
-      "bytes": 682165,
-      "sha256": "58476a8b3978e810358fb9811151a7358576bb718e2297fc19252b903f806d39"
+      "bytes": 682319,
+      "sha256": "5597a4a7e5424fc4ad06c0a500b3ebba575ef27f6fa90cc3fdba7db788151373"
     },
     {
       "path": "kigaga-workflow-v0.3/check-windows.cmd",
@@ -160,8 +160,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/sync-skills.mjs",
-      "bytes": 16337,
-      "sha256": "a39d7b794f6a4867bd2371696db5e77199f6ed6d30132f93f33d2eb8a7d409c8"
+      "bytes": 16360,
+      "sha256": "26f2c4bfbefe12fdcf0581a41c5b25885860969b618dee839e1b4cc762983029"
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/tunnel-runtime.psm1",
@@ -335,8 +335,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/ki-design-skill-sync.test.mjs",
-      "bytes": 5634,
-      "sha256": "498c37b2396933da47a5103ce90e8d3340e595c789dfe1c539a6e017ea1edf90"
+      "bytes": 5656,
+      "sha256": "3f4a28f017261da20fd1a298680c9615a8cb1c462670e3f52cf25c9bf26e2ddf"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/local-probe.test.mjs",
@@ -390,8 +390,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/process-skill-sync.test.mjs",
-      "bytes": 2342,
-      "sha256": "1d6df5752d45ac5b0bf83681e84e71604aa012bd586196c37bf95d60a7ba29d5"
+      "bytes": 2364,
+      "sha256": "502652ca5f70aa31bede80a20c4e06352f3d54e2d0a3d5209d2e1519e59d8f0f"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/process-ui.test.mjs",
@@ -445,8 +445,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/sketchup-skill-sync.test.mjs",
-      "bytes": 8505,
-      "sha256": "9c9b8bcc3f99df9a8c169b74444d4508f7715b0a99fdc7429fb2722eae62f586"
+      "bytes": 8527,
+      "sha256": "08c9d446b987942f7771d87a5bdc480aee8a781f44330ca057f109df85d01f96"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/snapshot-html.test.mjs",
@@ -1105,8 +1105,8 @@
     },
     {
       "path": "sites/ki-workbench/public/workbench-method.js",
-      "bytes": 32165,
-      "sha256": "c54d2d677016cd32c2dae72f8e90d4f1e3c81a7bbb9d76cfe44ad8b74b33cecf"
+      "bytes": 32319,
+      "sha256": "0fce86356398afe3580c768f9d30695dc540dcf0cd25ad3150bf3d4fdba059bf"
     },
     {
       "path": "sites/ki-workbench/public/workbench-runtime.js",
@@ -1275,8 +1275,8 @@
     },
     {
       "path": "skills/architecture-analysis-diagrams/SKILL.md",
-      "bytes": 12021,
-      "sha256": "49157d9c65e3b813e3cae7fd0d80325e4b6a662929ba30f7a6c19316608ff9ed"
+      "bytes": 12691,
+      "sha256": "9402f58442942e15465ee4bdc271e69b9bafb7e1990ea11e90bbf57d8b40ab80"
     },
     {
       "path": "skills/architecture-analysis-diagrams/assets/分析图交互方案.html",
@@ -1326,12 +1326,12 @@
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
       "bytes": 35757,
-      "sha256": "31eb3fc4f931c2581290fc5c47301f5d1aef9861de271acb8d7f6949fe8b889a"
+      "sha256": "ccc45a7eeed4b31669cda1ee037d2acc081e70de116e710af75c05167bc827c2"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
-      "bytes": 62241,
-      "sha256": "d48e85a6cc6b4e7b4da6d5dd126318203c72eeca7f57589ff8162123ebe9c1e7"
+      "bytes": 62470,
+      "sha256": "691f9a55f08b040563d87136cb66375aeef3b5b3c5422d7814419710523088aa"
     },
     {
       "path": "skills/ki-archmain/legacy/README.md",
@@ -1430,8 +1430,8 @@
     },
     {
       "path": "skills/ki-archmain/references/framework-catalog.json",
-      "bytes": 59781,
-      "sha256": "30d28cf9d363365327cd9e9ff523db91a4cb9f0524531e4f3c062c9113a284b5"
+      "bytes": 59935,
+      "sha256": "752a249f7dbbf78e8c8d3ec764e0b52f0bd3e94258cb51b993aca422d410b57b"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-entry.md",
@@ -1461,7 +1461,7 @@
     {
       "path": "skills/ki-archmain/references/local-skill-adapters.json",
       "bytes": 3077,
-      "sha256": "09627557d9e10e77a3e662783e2ec824680c44c1f32b8eec7bd96c665e63a627"
+      "sha256": "fb6643dc461ecf223eb2a850ff4588fc604b6c59b65566fe68ddeb4dd1da4cb0"
     },
     {
       "path": "skills/ki-archmain/references/mid-entry.md",
@@ -1475,8 +1475,8 @@
     },
     {
       "path": "skills/ki-archmain/references/revision-history.md",
-      "bytes": 31803,
-      "sha256": "907ed620f72bd7b7b1614e77867fab93a1d4d9a0c86ee261336daee6824de508"
+      "bytes": 32905,
+      "sha256": "a05f2e9947359b170b6df6a69932983fa15d2f50848aa26d9b35067765ee6ebc"
     },
     {
       "path": "skills/ki-archmain/references/sketchup-modeling-entry.md",
@@ -1511,7 +1511,7 @@
     {
       "path": "skills/ki-archmain/references/work-package-execution.md",
       "bytes": 15524,
-      "sha256": "78a61c4206fb213d07fd2a78a63e4a2e2c2b094edcedbb6fc9ab36a7a95bc097"
+      "sha256": "764a9f9c8220e130d7a9894f2255cd4a1ebacfb45bad718d9b2aefe245b438c9"
     },
     {
       "path": "skills/ki-design/CHANGELOG.md",
@@ -2259,6 +2259,61 @@
       "sha256": "40ee52b7cc552332dc34d17c4c9516175ff6a24d9c67eec6eadaa69d25e7f06f"
     },
     {
+      "path": "skills/presentation-layout/SKILL.md",
+      "bytes": 11377,
+      "sha256": "5cfac3762907e45d29d6cc2da5596dfe986516925bbdb01af0aeec7f8022dbf9"
+    },
+    {
+      "path": "skills/presentation-layout/assets/deck.css",
+      "bytes": 26316,
+      "sha256": "36a9640d53a00b53651f7dd04b9aef271a7be7e5160fb38202e12d51c76bc34c"
+    },
+    {
+      "path": "skills/presentation-layout/assets/deck.html",
+      "bytes": 911,
+      "sha256": "e29311bde28fbeaa21b68f72f87d2de145adbd1bd29df17af0a752f00d0087b8"
+    },
+    {
+      "path": "skills/presentation-layout/assets/deck.js",
+      "bytes": 10001,
+      "sha256": "f87e470d790d04075f0bcdb98e6999f96b9da10140e878b4a7b92f5db3dc7015"
+    },
+    {
+      "path": "skills/presentation-layout/examples/figures/axon.svg",
+      "bytes": 6863,
+      "sha256": "46a0116dece2f294495377ad4ceb209195c5e0856c3e3d203c127413088c9d97"
+    },
+    {
+      "path": "skills/presentation-layout/examples/figures/elevation.svg",
+      "bytes": 4669,
+      "sha256": "d9ff0bd6f9bbfbcf2e57f36144363dcec6bab63a4e187a62c279bc63bd77cc80"
+    },
+    {
+      "path": "skills/presentation-layout/examples/figures/map.svg",
+      "bytes": 10086,
+      "sha256": "020dc8e24cf5b8f6dead0ecbb37c5911d15e21256e5f7063a52adbf15211cda0"
+    },
+    {
+      "path": "skills/presentation-layout/examples/figures/poster.svg",
+      "bytes": 1253,
+      "sha256": "548f52e5bbcb0fe7164722b4873df16960b6dc0d94d6037c3336caeee161a13d"
+    },
+    {
+      "path": "skills/presentation-layout/examples/示例-城南停车楼.json",
+      "bytes": 6682,
+      "sha256": "600d2d74874361b8944f167dc83de5888ed1147198c994e853167cd4e15949cf"
+    },
+    {
+      "path": "skills/presentation-layout/references/content-format.md",
+      "bytes": 4440,
+      "sha256": "844f4f621a30836c83a4b1a89ba59280f91f404644c62a2405d09e65a3029b14"
+    },
+    {
+      "path": "skills/presentation-layout/scripts/build_deck.py",
+      "bytes": 41523,
+      "sha256": "cc93fb30c93ed81f73103afd8f074df7ea23d67f3cf1de10f1ab5f299fd504c8"
+    },
+    {
       "path": "skills/professional-sketchup-modeling/BUILD.json",
       "bytes": 312,
       "sha256": "7607eedadbd87ceedd1403e970d36b3b2fae1a72aeafcafe177e69c569859bc2"
@@ -2805,8 +2860,8 @@
     },
     {
       "path": "skills/urban-design-analysis/SKILL.md",
-      "bytes": 21932,
-      "sha256": "c8b2cbd906e7517384921359b35e3591e4dec591649296ef4b9c5db959207bfa"
+      "bytes": 22844,
+      "sha256": "261423551db25dbe0a5f5adbfef9e885e2321a7e3bf198cb1b86d40c8db4e914"
     }
   ]
 }

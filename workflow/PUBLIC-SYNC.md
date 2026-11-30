@@ -209,3 +209,22 @@
 检查（Node 22，云端容器）：项目服务测试 153 项，151 项通过、2 项 Windows 专项跳过、0 项失败；云端工作台 12 项通过；三份哈希清单与 `verify-source.mjs` 校验通过；`sync-skills` 重跑后仓库里 0 项变化。
 
 没有回装到任何已安装的 Skill 目录，没有重新发布云端站点。
+
+## 2026-11-30 修订：新建 presentation-layout（展示表达）
+
+用户 2026-11-30 要求把四套版式做成能直接填内容的模板文件，连同画法细则建成展示表达 skill，并定了四件事：内容文件加生成脚本、连动效一起做、两个画图 skill 里冲突的句子一起改、名字叫 presentation-layout。方法版本号仍为 1.30，最近修订日期改为 2026-11-30。
+
+- 新增根目录 `presentation-layout/`：`SKILL.md`（三样成果的关系、统一层、画法层、符号和动法、动效、四套版式、用法、W7.1 和 W7.2 验收清单）；`references/content-format.md`（内容文件写法）；`assets/` 里的版式样式、页面骨架和放映脚本；`scripts/build_deck.py`（内容文件生成单个 HTML，按用到的字嵌开源字体子集，断网能开）；`examples/` 里的示例内容文件和四张分层示意图。
+- 一个生成文件同时是动态展示（放映：图层逐步出现、镜头在预设取景间移动、指北针钉角、数字增长、翻页过渡，尊重“减少动态效果”）和静态文本（打印：A3 横版，一个取景一页，页边信息排在下留边）。
+- 四套版式照 07 讨论的定稿样张；补了推演、表、文字、结论四种页，各套都有。
+- 字体包（约 250 MB，全部 SIL OFL）不进仓库，用 `build_deck.py --fetch-fonts` 从 npm 取；没有时改联网加载。
+- `ki-archmain`：第 3 节包表、第 4 节把关第 6 条（展示与交付段不另开连接器）、第 11 节改成指向 presentation-layout；“暂用风格”的规定取消。
+- `architecture-analysis-diagrams`：周边建筑只画细线框不填色、不带影子；取景是预设的几个；统一画法和版式以 presentation-layout 为准。
+- `urban-design-analysis` v1.3：建筑项目白模轴测不带影子；图上的字用思源黑体；流线和位置点可以一直动；交互页版式随项目选的那套。
+- `sync-skills.mjs` 的正本 skill 列表加入 presentation-layout，三份同步测试随之加上。
+
+随之更新：根目录 `SHA256SUMS.txt`（新增 11 个文件）；接口基线；整合入口（新增 `skills/presentation-layout/`）；`framework-catalog.json`（W7.1–W7.3 的 skill、`method_revision`、`source_sha256`）；`references/revision-history.md`；`references/work-package-execution.md` 的示例日期；`LOCAL-SHA256SUMS.txt`；两处工作台资产；`SOURCE-MANIFEST.json`；两份 README。
+
+检查（Node 22、Python 3.13，云端容器）：项目服务测试 153 项，151 项通过、2 项 Windows 专项跳过、0 项失败；云端工作台 12 项通过；三份哈希清单与 `verify-source.mjs` 校验通过；`sync-skills` 重跑 0 项变化。示例内容文件按四套版式各生成一次，逐页截图看过，无报错、无出界；放映逐步、目录跳转、存 PDF（12 页加 4 个取景页共 16 页）都试过。`build_deck.py` 按 Python 3.8 语法解析通过。
+
+没有回装到任何已安装的 Skill 目录，没有重新发布云端站点。

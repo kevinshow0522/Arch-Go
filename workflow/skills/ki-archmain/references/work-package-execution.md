@@ -83,7 +83,7 @@ task_ids、scope和source必须来自实际任务及用户授权，不得从附�
   "files": ["成果输出/...", "工作文件/..."],
   "mainline_ref": "主线卡 v0.3；指标表 v2",
   "method_version": "1.30",
-  "method_revision": "2026-11-29",
+  "method_revision": "2026-11-30",
   "created_at": "ISO 时间"
 }
 ```
