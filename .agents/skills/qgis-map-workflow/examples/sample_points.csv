@@ -1,0 +1,21 @@
+id,name,english_name,group,category,value,votes,status,lon,lat
+1,中心公园,Central Park,A,park,9.2,12,hot,120.1502,30.2601
+2,市图书馆,City Library,A,education,8.7,9,hot,120.1531,30.2588
+3,老旧菜市场,Old Market,A,retail,3.4,7,cold,120.1488,30.2575
+4,滨河步道,Riverside Walk,A,park,8.9,6,hot,120.1555,30.2620
+5,综合医院,General Hospital,A,health,2.6,8,cold,120.1472,30.2559
+6,万象城,Grand Mall,B,mall,9.5,15,hot,120.1620,30.2640
+7,社区广场,Community Square,B,square,7.8,5,hot,120.1602,30.2611
+8,工业旧区,Industrial Zone,B,other,2.1,4,cold,120.1665,30.2598
+9,实验小学,Experimental Primary School,B,education,8.3,10,hot,120.1588,30.2655
+10,夜市美食街,Night Food Street,B,food,9.0,11,hot,120.1641,30.2672
+11,长途汽车站,Bus Terminal,C,transport,3.9,6,cold,120.1410,30.2702
+12,体育馆,Sports Arena,C,sports,8.1,7,hot,120.1455,30.2718
+13,郊野湿地,Suburb Wetland,C,park,8.6,3,hot,120.1380,30.2740
+14,废弃工厂,Abandoned Factory,C,other,1.8,2,cold,120.1432,30.2688
+15,培训中心,Tutoring Center,C,education,6.4,5,,120.1467,30.2731
+16,街角便利店,Corner Store,A,retail,6.9,4,,120.1519,30.2566
+17,儿童乐园,Kids Playground,B,park,9.4,9,hot,120.1610,30.2630
+18,综合商场B区,Mall Annex,B,mall,7.2,6,,120.1633,30.2649
+19,社区卫生站,Health Post,C,health,5.5,3,,120.1448,30.2710
+20,文化活动中心,Culture Center,A,education,8.0,8,hot,120.1543,30.2597

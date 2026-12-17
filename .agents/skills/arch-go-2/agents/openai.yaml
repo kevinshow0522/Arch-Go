@@ -1,0 +1,4 @@
+interface:
+  display_name: "Arch-Go 2.0 试用版"
+  short_description: "连通地块台账、专题制图、方案容量比选、指标校核与归档交接"
+  default_prompt: "使用 $arch-go-2 核查地块台账和方案指标，按现有 KI 章节记录来源、待核项与交付路径。"
