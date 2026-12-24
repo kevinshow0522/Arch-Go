@@ -5,13 +5,13 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 43597,
-      "sha256": "b8f5a82941790cdaccba5de1b64b9656cffc02730f237effdf4e96ade90b6a52"
+      "bytes": 44282,
+      "sha256": "e91b0c9ae423ad5c4c13e99d3b65a4bc3b19b2718f1e8137cffa423cd2174380"
     },
     {
       "path": "README.md",
-      "bytes": 4006,
-      "sha256": "8fa9ee644f2155c9d673681bdc720c6596f1dd486639a37e06e5fdd847e5653f"
+      "bytes": 5402,
+      "sha256": "9a8b5caa44180f409a6f6bf66a386b0d283aa7fe19a6044ddd1fe0d1826803e9"
     },
     {
       "path": "kigaga-workflow-v0.3/.gitattributes",
@@ -51,7 +51,7 @@
     {
       "path": "kigaga-workflow-v0.3/assets/workbench.html",
       "bytes": 682454,
-      "sha256": "24122fc6e22ac0e372789000fa9c091bbbf8b580053890896c5b00d0d376fe16"
+      "sha256": "d4e2e2269bab0562993c4fd0dbbc6e0f22573b5a7ff533874e52a8d4e9cc8784"
     },
     {
       "path": "kigaga-workflow-v0.3/check-windows.cmd",
@@ -160,8 +160,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/sync-skills.mjs",
-      "bytes": 16360,
-      "sha256": "26f2c4bfbefe12fdcf0581a41c5b25885860969b618dee839e1b4cc762983029"
+      "bytes": 17955,
+      "sha256": "1a1d4fdff307f1de9788e94111544b603d8c7b4bba8fd54c5876daaf2262587d"
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/tunnel-runtime.psm1",
@@ -477,6 +477,11 @@
       "path": "kigaga-workflow-v0.3/tests/tunnel-runtime.test.ps1",
       "bytes": 11539,
       "sha256": "fbc1842b95f809b1cd46add8e04bc944b8ac05d1bf6ad27280ee5b17ec09a875"
+    },
+    {
+      "path": "kigaga-workflow-v0.3/tests/visual-skill-sync.test.mjs",
+      "bytes": 2451,
+      "sha256": "18d8e54dfe173e2e377388a89c0c561407edd2215e72d13e55088072e0cdca48"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/workbench-sync.test.mjs",
@@ -1106,7 +1111,7 @@
     {
       "path": "sites/ki-workbench/public/workbench-method.js",
       "bytes": 32454,
-      "sha256": "a725dc681e19d82403b02bbe7085840fca2fcc8c3647e2854450dc0d7b878551"
+      "sha256": "adf7de2f1c1ffd1a64543ff369002d92e24175b521af29ca207d3f500c50c5bb"
     },
     {
       "path": "sites/ki-workbench/public/workbench-runtime.js",
@@ -1275,8 +1280,8 @@
     },
     {
       "path": "skills/architecture-analysis-diagrams/SKILL.md",
-      "bytes": 12691,
-      "sha256": "9402f58442942e15465ee4bdc271e69b9bafb7e1990ea11e90bbf57d8b40ab80"
+      "bytes": 13104,
+      "sha256": "0e34496dc28eac5ad16bff0e2c1e7763ec2bdff255786546cc462769a8217578"
     },
     {
       "path": "skills/architecture-analysis-diagrams/assets/分析图交互方案.html",
@@ -1320,18 +1325,58 @@
     },
     {
       "path": "skills/concept-scheme/SKILL.md",
-      "bytes": 26150,
-      "sha256": "3cbd9737724178c1845229d06782d735d1a48e59af215135250c312c52d83a82"
+      "bytes": 26478,
+      "sha256": "6babd33f26c9a4904db1595fbe6fe32b8ae1c28ef9e7666978e0683be4193d57"
+    },
+    {
+      "path": "skills/ki-aesthetics/SKILL.md",
+      "bytes": 4200,
+      "sha256": "99689de214661c8b43f214dda8150c02d8e285d0f7912ce7d73b9132a164e296"
+    },
+    {
+      "path": "skills/ki-aesthetics/agents/openai.yaml",
+      "bytes": 337,
+      "sha256": "8c3adf17259efd90c2ef603e2c081f2f9d7a7efabbdf132fd4ca0c2101466b30"
+    },
+    {
+      "path": "skills/ki-aesthetics/references/architecture.md",
+      "bytes": 2267,
+      "sha256": "60919e001ad6a1216a0ac5508934ffce5c912764deb12c3147fa56c41e6221e3"
+    },
+    {
+      "path": "skills/ki-aesthetics/references/direction.md",
+      "bytes": 2051,
+      "sha256": "2c5dd03e0bbf217eb627e7001aa28473b760a829d69a014f90392146359420ad"
+    },
+    {
+      "path": "skills/ki-aesthetics/references/editorial.md",
+      "bytes": 4383,
+      "sha256": "5dbf81def799eaacc1aec980cb9c5ab1df52ea0cbc053411c1933408fa702be2"
+    },
+    {
+      "path": "skills/ki-aesthetics/references/ki.md",
+      "bytes": 2421,
+      "sha256": "953bececd4a6714bd51e20154724a5b36fccdf3d234649cd46e49a1b7cbf6c02"
+    },
+    {
+      "path": "skills/ki-aesthetics/references/ui.md",
+      "bytes": 4539,
+      "sha256": "8e0f3ac8b9807afcfd0f25c77c6e8e9ad18939b213dd620c62e48bb9a901a3fa"
+    },
+    {
+      "path": "skills/ki-aesthetics/scripts/review.py",
+      "bytes": 11496,
+      "sha256": "2404d3f595c8b4bc6a2ecacfb971854fdb6f4eace71486dfe35d7f287a1b3323"
     },
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
-      "bytes": 35757,
-      "sha256": "637641d53f210ad1b959795c7203a04a77541b2427f7c56e6224682f5e3c1524"
+      "bytes": 37899,
+      "sha256": "57d70af537e15d3b76a4d4d4e5e0b0757796019974e1151512c9c6d993d48239"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
-      "bytes": 62770,
-      "sha256": "707158b1ab8b283494ce02131a15c61f15cae305e80bd73b9a01e8453bd94d2c"
+      "bytes": 63474,
+      "sha256": "c9cd568dc7e1d5ca91a26618b5491e40fa4c438aa519df27ed328c39b7313446"
     },
     {
       "path": "skills/ki-archmain/legacy/README.md",
@@ -1420,8 +1465,8 @@
     },
     {
       "path": "skills/ki-archmain/references/briefing-and-review.md",
-      "bytes": 5184,
-      "sha256": "5a8d259de33f1fb1862f4a6304b3e6f2e87cd261961fa73523fb062f29957bde"
+      "bytes": 5466,
+      "sha256": "6cbd968f006dfc5a377a372dfd9756c9c67c8fdb106f70afa7fc2eb2a0dedb99"
     },
     {
       "path": "skills/ki-archmain/references/execution-interfaces/ki-archmain.txt",
@@ -1431,12 +1476,17 @@
     {
       "path": "skills/ki-archmain/references/framework-catalog.json",
       "bytes": 60070,
-      "sha256": "b6eb222e51d65856d6985e12683b11a1e89a03c4a094d22cc2b70f1e01e034c9"
+      "sha256": "c599c084e73682500042fec4ff96cad1e76dc865677d3c3866be426aa47b1776"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-entry.md",
       "bytes": 1607,
       "sha256": "5e2b1b3bfa3d5c3a311eb281e8a5dec01ce07e91d4a920b822aeec68bc8e73a4"
+    },
+    {
+      "path": "skills/ki-archmain/references/ki-design-interfaces/architecture-analysis-diagrams.txt",
+      "bytes": 353,
+      "sha256": "a47aaf125a5baef5537b51f31b8927b36d6f33b611aa7eedea2fac1d5a82ce23"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-interfaces/case-study.txt",
@@ -1445,13 +1495,18 @@
     },
     {
       "path": "skills/ki-archmain/references/ki-design-interfaces/concept-scheme.txt",
-      "bytes": 796,
-      "sha256": "641cd1ce2db49935ed529fb4c01fb3dd3a655f69f2c0a5b881b6b1aa1a5ebea3"
+      "bytes": 1124,
+      "sha256": "14f764a8a137d9dd11a509b08a328f19a5646af4558703c60f7fe7f5d9b45fbe"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-interfaces/ki-archmain.txt",
-      "bytes": 655,
-      "sha256": "e7f4830467e20545f518cabb891a4ab5a9c859ffd8fd6bb4f703ff21e2c5019d"
+      "bytes": 1359,
+      "sha256": "34b01c4d9f3469e9f1b6b1e0db0fa2699878e8d61027856761bd6f0232eb5b51"
+    },
+    {
+      "path": "skills/ki-archmain/references/ki-design-interfaces/presentation-layout.txt",
+      "bytes": 423,
+      "sha256": "1564076c89afb6e387b7409bd98f39c0016499ec25c84ccf6c9c01d6dae32b65"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-interfaces/site-study.txt",
@@ -1459,9 +1514,14 @@
       "sha256": "8a7006614ac84b6d7d9076f591ad9b8cd461702c3ee265fd9d4be8f2c74bda92"
     },
     {
+      "path": "skills/ki-archmain/references/ki-design-interfaces/urban-design-analysis.txt",
+      "bytes": 315,
+      "sha256": "de73e0d83a9f7f29abe0d0a8dd7616bee4d17eda41f37f03996b48dddb3ee3ae"
+    },
+    {
       "path": "skills/ki-archmain/references/local-skill-adapters.json",
-      "bytes": 3077,
-      "sha256": "2faca3648b1206671169e9ae4f593d56e459f6a1356982b01120a91f798f9d5d"
+      "bytes": 4104,
+      "sha256": "0f9e4e217207667dd0a9c6d12e1d8097908d907bbf91cba90c4f150cc1a52651"
     },
     {
       "path": "skills/ki-archmain/references/mid-entry.md",
@@ -2259,9 +2319,54 @@
       "sha256": "40ee52b7cc552332dc34d17c4c9516175ff6a24d9c67eec6eadaa69d25e7f06f"
     },
     {
+      "path": "skills/ki-web-graphics/SKILL.md",
+      "bytes": 3255,
+      "sha256": "6f485e648945806b8b25d6c4c702816e94467305e4a5c2ef9847569e2b1d0283"
+    },
+    {
+      "path": "skills/ki-web-graphics/agents/openai.yaml",
+      "bytes": 157,
+      "sha256": "1c9a1820ac4f1e85aab8f32f9ca7d2a43b8c9ab4948af36a2c1a0db22e1df988"
+    },
+    {
+      "path": "skills/ki-web-graphics/assets/layout.html",
+      "bytes": 5416,
+      "sha256": "5820a8f07b96f6baecc92957dd7c1e5328c32b87e1fd5af9fb449add5ae3d8aa"
+    },
+    {
+      "path": "skills/ki-web-graphics/assets/three-188.min.js",
+      "bytes": 654246,
+      "sha256": "f1f8f2a6f993a946dce910a123a56b63fd2c48e221f13fae014f6a27644993c7"
+    },
+    {
+      "path": "skills/ki-web-graphics/assets/three-LICENSE.txt",
+      "bytes": 1081,
+      "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc"
+    },
+    {
+      "path": "skills/ki-web-graphics/assets/viewer.js",
+      "bytes": 11639,
+      "sha256": "9e7b79574dedf29441e0357be5c1888c673aa39a51f8dbd56a690e9978e34f32"
+    },
+    {
+      "path": "skills/ki-web-graphics/references/graphics.md",
+      "bytes": 2222,
+      "sha256": "6f41a4151ac039ae956d8b8613a961cb1111afd36e55381cbf5c1d2564c15d0c"
+    },
+    {
+      "path": "skills/ki-web-graphics/references/motion.md",
+      "bytes": 1679,
+      "sha256": "7e6c99ca2d45e56835ffa6f7067d7a3130b078851912dbb6fe8077aa6cafbb9d"
+    },
+    {
+      "path": "skills/ki-web-graphics/scripts/build.py",
+      "bytes": 4057,
+      "sha256": "e68e46fdfcf2cc171ddd7955e6aef7ee45a90219d8a3a256de8696db76918145"
+    },
+    {
       "path": "skills/presentation-layout/SKILL.md",
-      "bytes": 12617,
-      "sha256": "e74a597851fda1cdead8da7bc63ab737c7e09dee86f3067132ebd801d8380d38"
+      "bytes": 13100,
+      "sha256": "fc6a48bbfa485d9a8de3c4f523bcd324150500bbeb1e00887989b4374367e2f1"
     },
     {
       "path": "skills/presentation-layout/assets/deck.css",
@@ -3100,8 +3205,8 @@
     },
     {
       "path": "skills/urban-design-analysis/SKILL.md",
-      "bytes": 22844,
-      "sha256": "261423551db25dbe0a5f5adbfef9e885e2321a7e3bf198cb1b86d40c8db4e914"
+      "bytes": 23219,
+      "sha256": "206059143656d7031e47c0a017f78f2d967feff7de4949c102aa2e9ef0d1797f"
     }
   ]
 }

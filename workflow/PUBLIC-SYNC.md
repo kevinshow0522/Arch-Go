@@ -236,3 +236,9 @@
 - 从 [#14](https://github.com/kevinshow0522/Arch-Go/pull/14) 的 [3ffc22c](https://github.com/kevinshow0522/Arch-Go/commit/3ffc22c304c59c8c01935499bad2a5eb03a493f4) 移入 16 个 Python 脚本、示例数据、样张页模板、USGS 影像、Openclipart 剪影和来源说明。[画法定稿记录](../discussions/07-展示-2026-11-29/README.md) 保留原讨论和自核说明。
 - [画图工具](skills/presentation-layout/kit/README.md) 加 `--svg` 导出分层 SVG，地图内嵌底图。五页示例用原 `build_deck.py` 合成，未改版式和播放器。与旧稿相比，样张 `index.html` 仅改了 `clearCustom()`：切回预设时一并清除强调色、辅色和衍生色的覆盖值，图形和两张底图不变。`kit/tests/test_palette.js` 在浏览器中核对切色；`python3 presentation-layout/kit/tests/test_export.py` 另查 SVG 引用和内容文件衔接，需 numpy。
 - 同步正本与补充文件清单、主入口三段接口的基线、整合包、方法目录和修订记录、交接示例、两处工作台内嵌方法目录、公开源码清单及两份 README。未改项目服务逻辑，不回装、不发布。
+
+## 2026-12-24 增补 · 视觉审稿和三维交互
+
+在 [#17](https://github.com/kevinshow0522/Arch-Go/pull/17) 的展示表达 v0.2 上整合两个已有技能。保留方法 1.30 与八个方法正本。整合包由 11 个变为 13 个。五处视觉入口沿用原工作包。自由查看 GLB、着色器与生成图形经 KI-Aesthetics 按需调用。项目服务与工作台继续使用同一份方法目录。
+
+同步校验覆盖视觉文件、入口唯一性、离线查看器与许可。新测试在独立目录复查同步可重复性及可选 UI 工具的保留。未纳入第三方界面工具安装目录、项目资料、用户设置或试点分支的项目级技能。

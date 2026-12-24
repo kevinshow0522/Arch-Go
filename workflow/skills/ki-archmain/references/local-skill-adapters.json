@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "purpose": "Independent KI-design, SketchUp and work package execution interfaces; local only",
+  "purpose": "KI-design, KI-Aesthetics, SketchUp and work package execution interfaces for the integrated skills",
   "adapters": [
     {
       "target": "ki-archmain/SKILL.md",
@@ -64,6 +64,27 @@
       "base_sha256": "bd7afa9632dafcfa0ecde0881bea22ba2456f0d977fdc4a26835ce610de5e6e5",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/execution-interfaces/ki-archmain.txt"
+    },
+    {
+      "interface": "ki-design",
+      "target": "presentation-layout/SKILL.md",
+      "base_sha256": "e74a597851fda1cdead8da7bc63ab737c7e09dee86f3067132ebd801d8380d38",
+      "anchor": "# 展示表达（07 章）v0.2",
+      "source": "ki-archmain/references/ki-design-interfaces/presentation-layout.txt"
+    },
+    {
+      "interface": "ki-design",
+      "target": "architecture-analysis-diagrams/SKILL.md",
+      "base_sha256": "8e5d4e6ad35ab0396dd19c4001167e9f3f599fc56a48efc10296ba5e87a1cc56",
+      "anchor": "# 建筑设计分析图（建筑单体）",
+      "source": "ki-archmain/references/ki-design-interfaces/architecture-analysis-diagrams.txt"
+    },
+    {
+      "interface": "ki-design",
+      "target": "urban-design-analysis/SKILL.md",
+      "base_sha256": "261423551db25dbe0a5f5adbfef9e885e2321a7e3bf198cb1b86d40c8db4e914",
+      "anchor": "# 城市设计分析图 v1.3",
+      "source": "ki-archmain/references/ki-design-interfaces/urban-design-analysis.txt"
     }
   ]
 }

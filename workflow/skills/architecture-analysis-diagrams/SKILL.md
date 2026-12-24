@@ -13,6 +13,12 @@ KI工作流中，SU底图由GPT通过 [professional-sketchup-modeling](../profes
 接收实际模型版本、方向/步骤、机位和导出尺寸，再做分析叠层。检查截图不自动等于符合图件规格的正式底图；底图缺失或需要改几何时返回对应制作任务，不凭效果图补造几何。读写在本包已有授权范围内连续进行，不逐文件重复询问。具体返回规则见[建模章节接口](../ki-archmain/references/sketchup-modeling-entry.md)。
 <!-- /SKETCHUP-MODELING-INTERFACE -->
 
+<!-- KI-DESIGN-INTERFACE -->
+## 本机接口 · 视觉复核
+
+用 [KI-Aesthetics](../ki-aesthetics/SKILL.md) 的[图文与版式](../ki-aesthetics/references/editorial.md)对照结论和可见图层，检查主次、同比例取景、标注与证据。B 系列模板、模型底图和原制图分工保留。交互展示按需核[实际操作](../ki-aesthetics/references/ui.md)。
+<!-- /KI-DESIGN-INTERFACE -->
+
 建筑尺度分析图的主角是空间：讲空间怎么叠、怎么连、怎么用。Claude 负责在用户给的底图上叠分析层（颜色、流线、标签、图标、引线、数字）并做交互页面；不自造与模型不符的体量，室内透视和效果图交给 GPT。
 
 本 skill 管模板（B1–B12）、配色表、底图导出和校核。分析图的统一画法（图底、线型、配色用法、标注、图上的字、符号和动效）和 07 的版式以 presentation-layout 为准；两处说法不一样时照 presentation-layout。
