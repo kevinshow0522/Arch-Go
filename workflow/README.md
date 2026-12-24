@@ -6,11 +6,11 @@
 
 | 目录 | 用途 |
 | --- | --- |
-| `skills/` | 11 个整合包：主流程、四个章节、两类分析图、07 展示表达、KI-design、SketchUp 建模、建筑设计专家库入口 |
+| `skills/` | 13 个整合包：主流程、四个章节、两类分析图、07 展示表达、KI-design、SketchUp 建模、建筑设计专家库入口、KI-Aesthetics 和 KI 建筑三维与生成图形 |
 | `kigaga-workflow-v0.3/` | 对话项目服务、流程规则、共享 UI 视觉源、安装与校验脚本 |
 | `sites/ki-workbench/` | 仅所有者可访问的云端只读工作台及侧栏入口源码 |
 
-仓库根目录的 8 个方法 Skill 及 `SHA256SUMS.txt` 是方法正本，2026-10-27 的基线提交为 `0861311395dcf1a9be131167ea2c5d4ea6b80f27`；2026-11-30 新加 presentation-layout，最近一次修订（2026-12-24）在其中接入[画图工具](skills/presentation-layout/kit/README.md)（Python 3 和 numpy）。整合包、接口基线和方法目录每次随之重新生成，见[同步记录](PUBLIC-SYNC.md)。根目录 `map2model/` 保持原样，独立安装。当前完整工作流使用本目录的整合包：5 个入口加入 8 段 KI-design / SketchUp 接口；方法正本与补充规则分别校验。不要同时安装两份同名 Skill。
+仓库根目录的 8 个方法 Skill 及 `SHA256SUMS.txt` 是方法正本，2026-10-27 的基线提交为 `0861311395dcf1a9be131167ea2c5d4ea6b80f27`；2026-11-30 新加 presentation-layout，最近一次修订（2026-12-24）在其中接入[画图工具](skills/presentation-layout/kit/README.md)（Python 3 和 numpy）。整合包、接口基线和方法目录每次随之重新生成，见[同步记录](PUBLIC-SYNC.md)。根目录 `map2model/` 保持原样，独立安装。当前完整工作流使用本目录的整合包：7 个入口加入 12 段设计、视觉、建模和工作包接口；方法正本与补充规则分别校验。不要同时安装两份同名 Skill。
 
 ## 安装 Skill
 
@@ -22,6 +22,21 @@ node workflow/kigaga-workflow-v0.3/scripts/sync-skills.mjs --apply
 ```
 
 第一条只检查；第二条备份将被替换的文件，然后逐文件安装并校验。默认目标为用户目录下 `.codex/skills`；Claude 可追加 `--dest <你的 .claude/skills 绝对路径>`。清单外的已有文件保留。源正本哈希变化时会拒绝套用旧接口，先复核 `local-skill-adapters.json`。专家库仅安装方法入口，需自行配置已授权资料位置；SketchUp 的 MCP 服务、扩展和宿主兼容性另按包内说明核实，不随 Skill 自动安装。
+
+## 展示和视觉检查
+
+- [展示表达 v0.2](skills/presentation-layout/SKILL.md) 负责制图、放映和打印。画图工具随包同步，仍用原四套版式。
+- [KI-Aesthetics](skills/ki-aesthetics/SKILL.md) 在主流程、概念方案、两类分析图和展示表达中按需参与。UI UX Pro Max、Frontend Design、Impeccable 是独立的可选扩展。同步脚本保留已有版本，不代装这些扩展。
+- [KI 建筑三维与生成图形](skills/ki-web-graphics/SKILL.md) 提供离线模型浏览和 SVG 图案工具。查看器内置 Three.js r188 精简包及其 [MIT 许可](skills/ki-web-graphics/assets/three-LICENSE.txt)。GLB 须自包含，按层操作依赖源模型分组。示例的拆分仅供演示。
+- 请从完整仓库运行同步脚本。稀疏检出时须包含根目录的八个方法包及 workflow/skills。首次同步先看变更清单，重复同步应为零改动。脚本只管理清单列出的文件。
+
+从仓库根目录可运行以下离线检查。示例输出使用新文件名，需 Python 3.9 以上和支持 WebGL 2 的浏览器。画图测试还需 numpy。
+
+```sh
+python3 workflow/skills/ki-aesthetics/scripts/review.py doctor
+python3 presentation-layout/kit/tests/test_export.py
+python3 workflow/skills/ki-web-graphics/scripts/build.py /path/to/new-preview.html
+```
 
 ## 项目服务
 

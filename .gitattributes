@@ -2,3 +2,6 @@
 * -text whitespace=trailing-space,space-before-tab,cr-at-eol,-blank-at-eof
 # Preserve generated research-vector formatting without treating path spacing as source errors.
 workflow/skills/ki-design/evals/**/*.svg -whitespace
+
+# Keep upstream GLSL strings and whitespace in the offline Three.js bundle.
+workflow/skills/ki-web-graphics/assets/three-188.min.js -whitespace linguist-vendored

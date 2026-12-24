@@ -1,0 +1,3 @@
+interface:
+  display_name: "KI 建筑三维与生成图形"
+  short_description: "离线浏览建筑 GLB，制作 GLSL 动效和可复现的生成图形"

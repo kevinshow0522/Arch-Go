@@ -5,6 +5,12 @@ description: "画城市设计、片区规划或场地研究的分析图，或把
 
 # 城市设计分析图 v1.3
 
+<!-- KI-DESIGN-INTERFACE -->
+## 本机接口 · 视觉复核
+
+用 [KI-Aesthetics](../ki-aesthetics/SKILL.md) 的[图文与版式](../ki-aesthetics/references/editorial.md)复看跨尺度焦点、图例和可读性，保留 T 系列、城市与建筑配色边界。交互版补核[缩放、图层和侧栏](../ki-aesthetics/references/ui.md)。
+<!-- /KI-DESIGN-INTERFACE -->
+
 版本：v1.3（2026-11-30）。v1.0定下静态分析图方法；v1.1加入第十一节“交互展示（07.2）”；v1.2明确与场地研究、建筑分析图两个skill的分工。
 来源：六份城市设计参考文本（临港张江科技港 HASSELL＋中规院、新桥东 HASSELL＋深规院、昆山杜克智谷 SASAKI、佛山时代创客小镇、西湾街里 深规院联合体、解溪一号方案），共818页，约480页分析图。依据见《分析图画法与表达｜城市设计参考 v1.0》文档、《城市设计分析图样板》和《交互分析展示原型》页面。
 

@@ -1,0 +1,3 @@
+## 本机接口 · 视觉复核
+
+用 [KI-Aesthetics](../ki-aesthetics/SKILL.md) 的[图文与版式](../ki-aesthetics/references/editorial.md)复看跨尺度焦点、图例和可读性，保留 T 系列、城市与建筑配色边界。交互版补核[缩放、图层和侧栏](../ki-aesthetics/references/ui.md)。

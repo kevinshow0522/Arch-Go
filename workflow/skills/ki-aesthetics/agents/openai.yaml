@@ -1,0 +1,4 @@
+interface:
+  display_name: "KI-Aesthetics · 视觉设计与审稿"
+  short_description: "为建筑方案、分析图、中文汇报与产品界面选择视觉方向并按实稿复核"
+  default_prompt: "请用 $ki-aesthetics 检查这份设计的主次、中文排版与图面关系，按使用场景改进并核对最终效果。"

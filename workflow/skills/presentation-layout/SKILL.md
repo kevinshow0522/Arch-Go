@@ -5,6 +5,12 @@ description: "07 展示的版式和分析图画法：四套版式（单色、藏
 
 # 展示表达（07 章）v0.2
 
+<!-- KI-DESIGN-INTERFACE -->
+## 本机接口 · 视觉复核
+
+选样、编排与审稿时调用 [KI-Aesthetics](../ki-aesthetics/SKILL.md) 的[图文与版式](../ki-aesthetics/references/editorial.md)。沿用已选的版式、字色和本技能第八节验收。换版后用 review.py deck 比对内容与正片，再看放映和打印效果。W7.3 按原交互方案补做[界面复核](../ki-aesthetics/references/ui.md)，不另立图面规范。
+<!-- /KI-DESIGN-INTERFACE -->
+
 本 skill 管 07 的两件事：**分析图怎么画**（统一层、画法层、符号和动效），**画好的图怎么排**（四套版式，填一份内容文件就能生成）。什么时候开、谁来做、读什么交什么，以主流程 ki-archmain 第 11 节为准；这里不重复。
 
 - 模板 B1–B12、T1–T13 和各自的校核清单仍在 architecture-analysis-diagrams、urban-design-analysis。那两个 skill 讲配色用法、字、动效、页面结构的地方，以本 skill 为准。

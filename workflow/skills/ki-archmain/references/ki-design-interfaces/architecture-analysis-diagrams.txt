@@ -1,0 +1,3 @@
+## 本机接口 · 视觉复核
+
+用 [KI-Aesthetics](../ki-aesthetics/SKILL.md) 的[图文与版式](../ki-aesthetics/references/editorial.md)对照结论和可见图层，检查主次、同比例取景、标注与证据。B 系列模板、模型底图和原制图分工保留。交互展示按需核[实际操作](../ki-aesthetics/references/ui.md)。

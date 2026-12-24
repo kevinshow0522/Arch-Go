@@ -1,7 +1,7 @@
 {
   "framework_version": "0.4",
   "integration_date": "2026-10-26",
-  "source_sha256": "707158b1ab8b283494ce02131a15c61f15cae305e80bd73b9a01e8453bd94d2c",
+  "source_sha256": "c9cd568dc7e1d5ca91a26618b5491e40fa4c438aa519df27ed328c39b7313446",
   "service_stages": {
     "0": "项目启动",
     "a": "项目策划",

@@ -11,6 +11,12 @@ description: KI建筑设计工作流的整体框架（方法 1.30）：八章与
 05章默认调用 [KI-design](../ki-design/SKILL.md) 提供设计判断与空间动作；03/04/06按具体问题调用，01/02/07/08不默认调用。入口与返回边界见 [章节接口](references/ki-design-entry.md)，内部规则见 [调用约定](../ki-design/references/workflow-contract.md)。
 
 KI-design沿用当前项目目录、编号、主线/指标/模型版本、分工、确认和保存规则。进入06时，已选机制受深化或变更影响才回查，不重新生成未受影响方案；结构等内容只记建筑空间预留与专业接口。该接口是本机补充，GitHub正本内容保留。
+
+## 本机接口 · KI-Aesthetics
+
+涉及视觉设计时调用 [KI-Aesthetics](../ki-aesthetics/SKILL.md)。05、06 的体量、入口、材料与空间表达按需配合 KI-design。07 用现有表达基准确定方向，W7.1 核图面与结论，W7.2 核全套排版与实稿，W7.3 核操作状态，W7.4 对照原机位与模型。建筑图面规则仍以 [presentation-layout](../presentation-layout/SKILL.md) 为准。纯核数、纯制图修改或归档不扩展设计。
+
+按[视觉接口表](../ki-aesthetics/references/ki.md)把对应参考节、锁定项和成品检查写进原简报与交接。沿用原分工、原确认点及版本，不单开审美工作包，不改发布状态。
 <!-- /KI-DESIGN-INTERFACE -->
 
 <!-- SKETCHUP-MODELING-INTERFACE -->

@@ -86,7 +86,7 @@ if(fs.existsSync(localManifest)){
     const match=/^([a-fA-F0-9]{64})\s+\*?(.+)$/.exec(line);
     if(!match)throw new Error('Malformed local supplement manifest');
     const [,expected,relative]=match;
-    const allowed=/^ki-archmain\/(references|legacy)\//.test(relative)||/^(ki-design|professional-sketchup-modeling|architecture-expert-library)\//.test(relative);
+    const allowed=/^ki-archmain\/(references|legacy)\//.test(relative)||/^(ki-design|professional-sketchup-modeling|architecture-expert-library|ki-aesthetics|ki-web-graphics)\//.test(relative);
     if(!allowed||seen.has(relative))throw new Error('Local supplements cannot replace canonical Skill files');
     if(relative.startsWith('ki-design/private_corpus/')&&relative!=='ki-design/private_corpus/README_不公开分发.md')throw new Error('Private corpus cannot be synchronized as a public Skill');
     const bytes=fs.readFileSync(safeFile(localRoot,relative));
@@ -141,6 +141,28 @@ if(modeling.length){
   localSkills.push('professional-sketchup-modeling');
 }
 
+// The visual review routes and offline viewer ship together. Keep older
+// source sets valid when neither package is present. Never install optional UI tools here.
+const visualFiles = {
+  'ki-aesthetics': ['SKILL.md', 'agents/openai.yaml', 'scripts/review.py',
+    'references/architecture.md', 'references/direction.md', 'references/editorial.md',
+    'references/ki.md', 'references/ui.md'],
+  'ki-web-graphics': ['SKILL.md', 'agents/openai.yaml', 'scripts/build.py',
+    'assets/layout.html', 'assets/viewer.js', 'assets/three-188.min.js',
+    'assets/three-LICENSE.txt', 'references/graphics.md', 'references/motion.md'],
+};
+const hasVisual = entries.some(({relative}) => Object.hasOwn(visualFiles, relative.split('/')[0]));
+if (hasVisual) {
+  for (const [name, files] of Object.entries(visualFiles)) {
+    const skill = entries.find(e => e.relative === name + '/SKILL.md');
+    if (files.some(file => !seen.has(name + '/' + file)) ||
+        !new RegExp('^name: *' + name + ' *\\r?$','m').test(skill.content.toString('utf8'))) {
+      throw new Error('Incomplete visual Skill package: ' + name);
+    }
+    localSkills.push(name);
+  }
+}
+
 const interfaceKinds={
   'work-package-execution':{marker:'WORK-PACKAGE-EXECUTION',prefix:'ki-archmain/references/execution-interfaces/',skill:null},
   'ki-design':{marker:'KI-DESIGN-INTERFACE',prefix:'ki-archmain/references/ki-design-interfaces/',skill:'ki-design'},
@@ -186,6 +208,15 @@ if(adapters){
     entry.content=Buffer.from(baseline.content.toString('utf8').replace(anchor,`${anchor}\n\n${blocks.join('\n\n')}`));
     entry.sha256=sha(entry.content);
     adaptedTargets.add(target);
+  }
+}
+
+if (hasVisual) {
+  for (const name of ['ki-archmain', 'concept-scheme', 'presentation-layout',
+                      'architecture-analysis-diagrams', 'urban-design-analysis']) {
+    const entry = entries.find(e => e.relative === name + '/SKILL.md');
+    if (entry.content.toString('utf8').split('../ki-aesthetics/SKILL.md').length !== 2)
+      throw new Error('Missing or duplicate visual review route: ' + name);
   }
 }
 
