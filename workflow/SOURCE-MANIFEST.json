@@ -5,13 +5,13 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 42069,
-      "sha256": "dbc7ff5d9831e9db35fcdb42684ac1bce0eac675183859edff388f0fac6a7be0"
+      "bytes": 43472,
+      "sha256": "ff63fbed94f93bfb6e290d82f07f5e455b208c35f634f04f74a4696f8f02c179"
     },
     {
       "path": "README.md",
-      "bytes": 3950,
-      "sha256": "4eb32f9325b83b4a7209ae033cf5fc917b4f555ceaf96d370fef31faae64c5d9"
+      "bytes": 4006,
+      "sha256": "8fa9ee644f2155c9d673681bdc720c6596f1dd486639a37e06e5fdd847e5653f"
     },
     {
       "path": "kigaga-workflow-v0.3/.gitattributes",
@@ -50,8 +50,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/assets/workbench.html",
-      "bytes": 682319,
-      "sha256": "5597a4a7e5424fc4ad06c0a500b3ebba575ef27f6fa90cc3fdba7db788151373"
+      "bytes": 682454,
+      "sha256": "24122fc6e22ac0e372789000fa9c091bbbf8b580053890896c5b00d0d376fe16"
     },
     {
       "path": "kigaga-workflow-v0.3/check-windows.cmd",
@@ -1105,8 +1105,8 @@
     },
     {
       "path": "sites/ki-workbench/public/workbench-method.js",
-      "bytes": 32319,
-      "sha256": "0fce86356398afe3580c768f9d30695dc540dcf0cd25ad3150bf3d4fdba059bf"
+      "bytes": 32454,
+      "sha256": "a725dc681e19d82403b02bbe7085840fca2fcc8c3647e2854450dc0d7b878551"
     },
     {
       "path": "sites/ki-workbench/public/workbench-runtime.js",
@@ -1326,12 +1326,12 @@
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
       "bytes": 35757,
-      "sha256": "ccc45a7eeed4b31669cda1ee037d2acc081e70de116e710af75c05167bc827c2"
+      "sha256": "637641d53f210ad1b959795c7203a04a77541b2427f7c56e6224682f5e3c1524"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
-      "bytes": 62470,
-      "sha256": "691f9a55f08b040563d87136cb66375aeef3b5b3c5422d7814419710523088aa"
+      "bytes": 62770,
+      "sha256": "707158b1ab8b283494ce02131a15c61f15cae305e80bd73b9a01e8453bd94d2c"
     },
     {
       "path": "skills/ki-archmain/legacy/README.md",
@@ -1430,8 +1430,8 @@
     },
     {
       "path": "skills/ki-archmain/references/framework-catalog.json",
-      "bytes": 59935,
-      "sha256": "752a249f7dbbf78e8c8d3ec764e0b52f0bd3e94258cb51b993aca422d410b57b"
+      "bytes": 60070,
+      "sha256": "b6eb222e51d65856d6985e12683b11a1e89a03c4a094d22cc2b70f1e01e034c9"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-entry.md",
@@ -1461,7 +1461,7 @@
     {
       "path": "skills/ki-archmain/references/local-skill-adapters.json",
       "bytes": 3077,
-      "sha256": "fb6643dc461ecf223eb2a850ff4588fc604b6c59b65566fe68ddeb4dd1da4cb0"
+      "sha256": "2faca3648b1206671169e9ae4f593d56e459f6a1356982b01120a91f798f9d5d"
     },
     {
       "path": "skills/ki-archmain/references/mid-entry.md",
@@ -1475,8 +1475,8 @@
     },
     {
       "path": "skills/ki-archmain/references/revision-history.md",
-      "bytes": 32905,
-      "sha256": "a05f2e9947359b170b6df6a69932983fa15d2f50848aa26d9b35067765ee6ebc"
+      "bytes": 33270,
+      "sha256": "a725481457a5a987e9395ee059f6c8528449a7d88ec84234cf68f51a6292f2e9"
     },
     {
       "path": "skills/ki-archmain/references/sketchup-modeling-entry.md",
@@ -1511,7 +1511,7 @@
     {
       "path": "skills/ki-archmain/references/work-package-execution.md",
       "bytes": 15524,
-      "sha256": "764a9f9c8220e130d7a9894f2255cd4a1ebacfb45bad718d9b2aefe245b438c9"
+      "sha256": "551b80a9ede3dccc85c581287a4678fd64898af9c9d11f117476fcc0490658e5"
     },
     {
       "path": "skills/ki-design/CHANGELOG.md",
@@ -2260,8 +2260,8 @@
     },
     {
       "path": "skills/presentation-layout/SKILL.md",
-      "bytes": 11377,
-      "sha256": "5cfac3762907e45d29d6cc2da5596dfe986516925bbdb01af0aeec7f8022dbf9"
+      "bytes": 12617,
+      "sha256": "e74a597851fda1cdead8da7bc63ab737c7e09dee86f3067132ebd801d8380d38"
     },
     {
       "path": "skills/presentation-layout/assets/deck.css",
@@ -2304,9 +2304,244 @@
       "sha256": "600d2d74874361b8944f167dc83de5888ed1147198c994e853167cd4e15949cf"
     },
     {
+      "path": "skills/presentation-layout/kit/README.md",
+      "bytes": 13755,
+      "sha256": "03fbeaf866d8543ea00f0f5fb0bb70943ba247c9e427adcdd3929f1b73fe07f4"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/base/city.jpg",
+      "bytes": 639884,
+      "sha256": "f0629cc616f0f1cece7ff51816be94508382e61d90a87aaaafe99d43d030cbd1"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/base/dist.jpg",
+      "bytes": 347894,
+      "sha256": "1fed401ce9dce80b892a1c9c4e111aa1987de8e9b7a6686dd16f35601726704c"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/SOURCES.md",
+      "bytes": 1987,
+      "sha256": "ae6ee13a499504f440750dfccf4be2debe3ef1e8b268247394b080f6d7764a10"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/entourage.json",
+      "bytes": 364515,
+      "sha256": "9c67dae89944a964fd5c1067a53e101093a9dfd1d875f7f84f71667b66dbe888"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/13824.svg",
+      "bytes": 5193,
+      "sha256": "8850aded10a463248f3f83d56f02ca1c3265fc547aa4c3777795829c0bafdbc0"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/1652.svg",
+      "bytes": 95236,
+      "sha256": "d4395234bcef59099a322252d0c6fd5e0872203b24cb711af6ef4a5ed7b69ac8"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/190006.svg",
+      "bytes": 3587,
+      "sha256": "72b3c08c6440a9a3ebfeaa718767f412156117f3cbb664bfc318c8151cb34b8b"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/202072.svg",
+      "bytes": 6328,
+      "sha256": "ec7bd754ea5f92c493feaf876b25d91e76c58e6c7f2911d427030b7a2176a176"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/226095.svg",
+      "bytes": 22690,
+      "sha256": "ff9f1f429067446b32c887f032c3f9955d24d5cbc5247f1a581a3cbd676545ea"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/232991.svg",
+      "bytes": 6533,
+      "sha256": "dba9712408297e11b571eaf041b62644bdf26b683a126b2bedbaf621d548eb32"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/247372.svg",
+      "bytes": 3748,
+      "sha256": "af6d9c81c2221aa18474def71e0b8a7b131146d950f9d6a280fdd572aa0b4fc4"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/249626.svg",
+      "bytes": 61866,
+      "sha256": "593431b282085db915efcd67f73c673f71e67c1b570ba2d2b4aafef903584dad"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/252173.svg",
+      "bytes": 20504,
+      "sha256": "82b94b6350ffdb6a39af9d90c16d15e7672bc74fb5bce668eccb546396036e2e"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/262183.svg",
+      "bytes": 13528,
+      "sha256": "5ba0c74884c8840d545f4eebffa3d786bd66dcf8bba8fc8202e3498bcd01c75a"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/268051.svg",
+      "bytes": 7789,
+      "sha256": "4578c8bc007f790addab41cc0e4e8416000e0453f988d769c595d4a3ca2627f8"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/298220.svg",
+      "bytes": 28683,
+      "sha256": "3864faa7866cfe530def2c61ffeb2fb816662a31b70ceefea1fea83ece6b4694"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/307717.svg",
+      "bytes": 19611,
+      "sha256": "edb61229e7bfb00a2a81b1cb2038cb21d8bde2fcebaa9a0dbb0fb0ff812481f8"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/342177.svg",
+      "bytes": 3123,
+      "sha256": "acf4572f683bd1fd5a268e32e6ecaf2bf9df31f78a5b18647b0a18b930a299c4"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/345925.svg",
+      "bytes": 8306,
+      "sha256": "06444fb7883f13d3bfaf45d912a5775c1d60f8ad9f1ff65ac6442443899a192a"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/4823.svg",
+      "bytes": 17564,
+      "sha256": "c44938f1901ab6b20d96ceab2b78c2d85c148066b9ccfdb69fa8176c260c28dc"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/6934.svg",
+      "bytes": 8424,
+      "sha256": "740d5f33150d8e5f3d98348f4d927befc53be176b7291d018f036512ee0fe4f9"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/77239.svg",
+      "bytes": 5703,
+      "sha256": "5ee8b2bedc557dd340b2eca6a13f4e6aa0ff36d486affb2f0a972f6b9f5dfe14"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/77251.svg",
+      "bytes": 6115,
+      "sha256": "ad166505bfeb96e353eaaf5559e5b97d5cc79994c2f888ba074965e758b69eec"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/78061.svg",
+      "bytes": 9299,
+      "sha256": "e11effa8be3e0a413b1cff310533a2c8d1e63ed1a14dc8063beff7c81deab68b"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/9799.svg",
+      "bytes": 15483,
+      "sha256": "5393080b59267450c7fb83e7f3e7e056b66ab84f5bb232b1f9921e6f4d9fd9e1"
+    },
+    {
+      "path": "skills/presentation-layout/kit/assets/entourage/raw/9801.svg",
+      "bytes": 21738,
+      "sha256": "0c47d879cc665964d3c891129cc41341ac6bd6923a86b44690a58169a82239c0"
+    },
+    {
+      "path": "skills/presentation-layout/kit/data/example_parking.py",
+      "bytes": 5217,
+      "sha256": "dd528e864e93c5c47519835771530f169a839911dbc95d32d90ecbd32ac67c4a"
+    },
+    {
+      "path": "skills/presentation-layout/kit/examples/内容.json",
+      "bytes": 2561,
+      "sha256": "b8b2f59a07740059d7378419bdd8f9fe165456c0b97f60214afb05a91b1f0506"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/axon.py",
+      "bytes": 15102,
+      "sha256": "a4c986e0223c5aa6e77688542df90a7807c2cb01528707a6cad05814125a0c2f"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/build.py",
+      "bytes": 12084,
+      "sha256": "339685e5be19c0d6b4e4631759a3938f7182da4dd8d726790085c94e1b04aa4d"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/charts.py",
+      "bytes": 11790,
+      "sha256": "a2242d0f13f7092ffad3221f5a2f6a0c15a633be84a3f4d4822b1f9ae67f5266"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/core.py",
+      "bytes": 17963,
+      "sha256": "06751d610d5ab2ca937c76df5e70f2d49f585a4bbf1b116e528ff8edfb84945b"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/cutaway.py",
+      "bytes": 26242,
+      "sha256": "85a159dde4e87b3a57678b5ed004869995734c4d0a80ac869b8ec1a635d4cbde"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/entourage.py",
+      "bytes": 3395,
+      "sha256": "c5226f717045c4046246fafdf97e4711549a1736881913902718838799789371"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/floorplan.py",
+      "bytes": 11207,
+      "sha256": "5fb3bf08cd2e8a425e58132daa209bd82dfa849ebaf9d00bae8b9a518ca27be3"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/icons.py",
+      "bytes": 4660,
+      "sha256": "b50a9d9727417ae575fe7752701cfea7576339a2c8cf0d147f8edf2202e6dd11"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/layout.py",
+      "bytes": 1940,
+      "sha256": "b7b12fd5b2775abb74d5d014563ec73d41dc70b30efe56f4a06d616565347971"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/make_base.py",
+      "bytes": 1533,
+      "sha256": "724912769a8b74c238f1d681e1c41f9e3f8f6c642a400a22fa369d1dd6549ff7"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/make_entourage.py",
+      "bytes": 5675,
+      "sha256": "a96b34904e347cc1eb7e9f38ad36ec499f97a3a747ba0f438cd0539c93cc088b"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/maps.py",
+      "bytes": 22255,
+      "sha256": "23e4dd438e714475f5e01abfb59cd4a7a1305a2263d2dc95d3a75599875e5ce5"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/page.html",
+      "bytes": 17310,
+      "sha256": "331abbe1692b217009f8a384310e878377bd284ee79db7d19d6c9f5849f18ab9"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/project.py",
+      "bytes": 422,
+      "sha256": "38db90ff32cf3a806ad24de59eef881c90bf81ea4ff1cf457a13dfeb0e9141d3"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/section.py",
+      "bytes": 29127,
+      "sha256": "c36e043efedf1aa8fbbcb9d71836a54b98b3212f9ca1a7c56daef30da0cdac7c"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/siteplan.py",
+      "bytes": 15308,
+      "sha256": "62ce6cb515beb5e5ccdf74df7d356484efed3c88eac21726db8636709d22ab8f"
+    },
+    {
+      "path": "skills/presentation-layout/kit/scripts/style.py",
+      "bytes": 6559,
+      "sha256": "a6aea54b3529a23c91902227456d10802731b4267932b64dadc3a2246cbfa1b6"
+    },
+    {
+      "path": "skills/presentation-layout/kit/tests/test_export.py",
+      "bytes": 2787,
+      "sha256": "87a0026bd45835e36ac4284c529d9b0b751853ef3234c944daf87f18493dd1e9"
+    },
+    {
       "path": "skills/presentation-layout/references/content-format.md",
-      "bytes": 4440,
-      "sha256": "844f4f621a30836c83a4b1a89ba59280f91f404644c62a2405d09e65a3029b14"
+      "bytes": 5237,
+      "sha256": "c02a9e9e7ab4bf556a58450591dc81b2bda43a31e91cf25e7299a24c64bae44a"
     },
     {
       "path": "skills/presentation-layout/scripts/build_deck.py",
