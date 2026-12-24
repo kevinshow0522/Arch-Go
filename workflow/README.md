@@ -70,3 +70,7 @@ npm run build
 运行 `node workflow/scripts/verify-source.mjs` 验证本次公开快照；修改源码后先测试，再用 `--write` 更新清单。具体检查与公开版适配见 [同步记录](PUBLIC-SYNC.md)。方法文件中的“已部署”“已安装”是原维护环境的记录，不能证明新电脑已完成安装或项目验收。
 
 第三方组件的 `LICENSE`、`NOTICE` 与来源记录原样保留。建模包的 9 张历史案例参考图未纳入公开包，使用时需另行取得授权参考。项目源码公开不改变各自许可条件，也不授权分发用户的参考资料原文。
+
+## Arch-Go 2.0 专项能力
+
+[逐项比对](skills/ki-archmain/references/arch-go-2/comparison.md)覆盖试点的 47 项。14 项沿用现行能力，13 项提供计算与文件处理，20 项提供方法节选和可生成的中文工作表。均从现有工作包按需调用，受管技能仍为 13 个。完整仓库同步后，按[调用说明](skills/ki-archmain/references/arch-go-2/README.md)准备本机 Python 依赖。QGIS、Revit 与 Rhino 的桌面连接需单独核实。
