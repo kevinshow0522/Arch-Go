@@ -5,8 +5,8 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 43472,
-      "sha256": "ff63fbed94f93bfb6e290d82f07f5e455b208c35f634f04f74a4696f8f02c179"
+      "bytes": 43597,
+      "sha256": "b8f5a82941790cdaccba5de1b64b9656cffc02730f237effdf4e96ade90b6a52"
     },
     {
       "path": "README.md",
@@ -2305,8 +2305,8 @@
     },
     {
       "path": "skills/presentation-layout/kit/README.md",
-      "bytes": 13755,
-      "sha256": "03fbeaf866d8543ea00f0f5fb0bb70943ba247c9e427adcdd3929f1b73fe07f4"
+      "bytes": 14117,
+      "sha256": "e79f7ab955b827839b64d0fcd7b93456a1546d01c82740409a5d93da4c1180b3"
     },
     {
       "path": "skills/presentation-layout/kit/assets/base/city.jpg",
@@ -2510,8 +2510,8 @@
     },
     {
       "path": "skills/presentation-layout/kit/scripts/page.html",
-      "bytes": 17310,
-      "sha256": "331abbe1692b217009f8a384310e878377bd284ee79db7d19d6c9f5849f18ab9"
+      "bytes": 17299,
+      "sha256": "e2b88c0f2925bf139fbfc1001c0778efad3deb2c4e84d0b68bf731b112690b22"
     },
     {
       "path": "skills/presentation-layout/kit/scripts/project.py",
@@ -2537,6 +2537,11 @@
       "path": "skills/presentation-layout/kit/tests/test_export.py",
       "bytes": 2787,
       "sha256": "87a0026bd45835e36ac4284c529d9b0b751853ef3234c944daf87f18493dd1e9"
+    },
+    {
+      "path": "skills/presentation-layout/kit/tests/test_palette.js",
+      "bytes": 1733,
+      "sha256": "1828660eee3c269a2a0750afefdb250f978c7e05d4db8b36b98177bc0b97db42"
     },
     {
       "path": "skills/presentation-layout/references/content-format.md",
