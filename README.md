@@ -41,3 +41,7 @@ KI建筑设计工作流（方法 1.30）的 skill 正本，以及建筑与城市
 ## 使用
 
 把需要的 skill 文件夹放进 `~/.claude/skills/`，或在 claude.ai 的 Skills 设置里上传对应文件夹。
+
+## Arch-Go 2.0 专项能力
+
+[47 项比对](workflow/skills/ki-archmain/references/arch-go-2/comparison.md)和[专项工具](workflow/skills/ki-archmain/references/arch-go-2/README.md)已接入现行工作流。无需再安装试点分支的整套技能。
