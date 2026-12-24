@@ -1,0 +1,52 @@
+{
+  "project": "示例停车楼",
+  "kind": "画法样张",
+  "style": "mono",
+  "accent": "#d4614b",
+  "note": "虚构场地和方案，仅作画法示意，未作规范校核。",
+  "figures": {
+    "traffic": "figures/tra.svg",
+    "setback": "figures/s3.svg",
+    "floors": "figures/flow.svg",
+    "section": "figures/cut.svg",
+    "metrics": "figures/chart.svg"
+  },
+  "pages": [
+    {
+      "type": "figure", "fig_no": "03 · 交通示意", "title": "车从北侧进出，\n人往东北换乘",
+      "text": ["沿和平路右进右出，实线进场，虚线出场。", "步行走点线，过和平路和城东大道去地铁站。"],
+      "source": "示意路网，底图为美国 USGS 影像",
+      "figure": {
+        "src": "traffic",
+        "steps": [["base", "site", "drive"], ["walk", "labels"]],
+        "views": ["0 0 1800 1200", "108 72 1584 1056"],
+        "pin": {"scale": "br", "compass": "br"}
+      }
+    },
+    {
+      "type": "figure", "fig_no": "05 · 体量试排示意", "title": "北侧再退六米，\n留出绿化缓冲",
+      "text": ["对面是住宅。把停车楼往南收，给两排树和一条步道腾出位置。", "这是按尺寸试排的方盒子，不是模型生成序列。"],
+      "source": "示例尺寸，未作规范校核",
+      "figure": {"src": "setback", "steps": [["base", "mass"], ["labels"]]}
+    },
+    {
+      "type": "figure", "fig_no": "05 · 分区流线示意", "title": "首层人车分开，\n楼内单向绕行",
+      "text": ["车从北边进，人从西边进。入口坡道直上二层，楼内两条直坡道并排。", "标准层北侧车道在切口处断开，仍需调整。"],
+      "source": "虚构布置，仅示意楼层关系",
+      "figure": "floors"
+    },
+    {
+      "type": "figure", "fig_no": "05 · 剖透视示意", "title": "入口直达二层，\n再逐层上行",
+      "text": ["沿 A 轴剖开，保留首层和入口坡道。", "逐层数到屋顶，比按面积粗估的 600 个少 76 个。"],
+      "stats": [{"value": "524", "label": "个车位，含屋顶"}],
+      "source": "参数化示意，不替代模型或 CAD 剖面",
+      "figure": "section"
+    },
+    {
+      "type": "figure", "fig_no": "05 · 指标示意", "title": "比赛日下午，\n车位接近停满",
+      "text": ["色块代表比赛日，黑针代表平日。占用率和 85% 参考线是示意数据，不是调查结果。", "下方对照用地构成和步行可达范围。"],
+      "source": "示例数据，步行距离按直线估算",
+      "figure": "metrics"
+    }
+  ]
+}

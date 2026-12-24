@@ -40,6 +40,19 @@
 
 同一页想在不同版式里用不同的图，加 `figure_<版式代号>`，如封面在细框里换成海报画面：`"figure_frame": {"src": "poster", "fit": "slice"}`。
 
+**用画图工具出图**：`kit/scripts/build.py` 加 `--svg` 输出 `figures/*.svg`；登记的是 SVG，不是画法预览页。见 [分层名称和生成命令](../kit/README.md) 和 [五页示例](../kit/examples/内容.json)。例如 `figures` 中登记 `"traffic": "figures/tra.svg"` 后，内容页的 `figure` 写成：
+
+```json
+{
+  "src": "traffic",
+  "steps": [["base", "site", "drive"], ["walk", "labels"]],
+  "views": ["0 0 1800 1200", "108 72 1584 1056"],
+  "pin": {"scale": "br", "compass": "br"}
+}
+```
+
+第一步看车行，第二步放大并叠加步行和文字；退回时隐藏第二步。`steps` 是累加，不是替换。体量试排 `s1` 到 `s4` 是四张不同的图，要并排比较就用下面的 `type: "steps"`，不要把四个文件名当作一张图的图层。
+
 ## 每页的写法
 
 每页都有 `type`。共用的可选字段：`fig_no` 图号，`kicker` 小标题（如“03.2 到达条件”），`strategy` 对应哪条策略（01–04 章的图在 05.9 后回填），`source` 来源，`tone` 深浅（`dark` / `light`，单色和藏青用）。
