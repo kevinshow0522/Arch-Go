@@ -57,28 +57,61 @@ def num(spec, key, lo=None, hi=None, required=True):
         return None
     try:
         v = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         die(f"'{key}' must be a number")
+    if not math.isfinite(v):
+        die(f"'{key}' must be finite")
     if (lo is not None and v < lo) or (hi is not None and v > hi):
         die(f"'{key}'={v} outside plausible range {lo}..{hi}")
     return v
 
 
+def single_footprint(region, step: str) -> Polygon:
+    if region.is_empty or region.area <= 0:
+        die(f"{step}: no buildable area remains")
+    if region.geom_type != "Polygon":
+        die(f"{step}: footprint splits into multiple parts; only one connected footprint is supported")
+    if not region.is_valid or not math.isfinite(region.area):
+        die(f"{step}: invalid footprint")
+    return region
+
+
 def buildable(site: Polygon, setbacks: dict) -> tuple[Polygon, list[float]]:
     # Keep the user's vertex order (edge i = vertex i -> i+1) so per-edge
     # setbacks land where they were specified; pick the inward side per winding.
-    pts = list(site.exterior.coords)[:-1]
-    if pts[0] == pts[-1]:
-        pts = pts[:-1]
+    pts = list(site.exterior.coords)
+    edges = list(zip(pts, pts[1:]))
+    if any(p == q for p, q in edges):
+        die("site has a zero-length edge; remove duplicate consecutive vertices")
+    if not isinstance(setbacks, dict):
+        die("'setbacks' must be an object with 'default' and/or 'edges'")
+    overrides = setbacks.get("edges")
+    if overrides is None:
+        overrides = {}
+    if not isinstance(overrides, dict):
+        die("'setbacks.edges' must map edge indices to distances in metres")
+    try:
+        default = float(setbacks.get("default", 0))
+        per = {int(k): float(v) for k, v in overrides.items()}
+    except (TypeError, ValueError, OverflowError):
+        die("setbacks require integer edge indices and numeric distances in metres")
+    if len(per) != len(overrides) or any(i < 0 or i >= len(edges) for i in per):
+        die(f"each edge index must be unique and in 0..{len(edges) - 1}")
+    if any(not math.isfinite(d) or d < 0 for d in [default, *per.values()]):
+        die("setbacks must be finite, non-negative distances in metres")
+
+    used = [per.get(i, default) for i in range(len(edges))]
+    if len(set(used)) == 1:
+        region = site if used[0] == 0 else site.buffer(-used[0], join_style="mitre")
+        return single_footprint(region, "setbacks"), used
+    # Intersecting edge half-planes would discard the arms of a concave site.
+    if not site.equals(site.convex_hull):
+        die("concave sites require a uniform setback; different edge distances are not supported")
+
     side = 1.0 if site.exterior.is_ccw else -1.0
-    default = float(setbacks.get("default", 0))
-    per = {int(k): float(v) for k, v in (setbacks.get("edges") or {}).items()}
     big = 10 * max(site.bounds[2] - site.bounds[0], site.bounds[3] - site.bounds[1])
-    region, used = site, []
-    for i, p in enumerate(pts):
-        q = pts[(i + 1) % len(pts)]
-        d = per.get(i, default)
-        used.append(d)
+    region = site
+    for (p, q), d in zip(edges, used):
         dx, dy = q[0] - p[0], q[1] - p[1]
         L = math.hypot(dx, dy)
         ux, uy = dx / L, dy / L
@@ -87,11 +120,7 @@ def buildable(site: Polygon, setbacks: dict) -> tuple[Polygon, list[float]]:
         b = (q[0] + nx * d + ux * big, q[1] + ny * d + uy * big)
         half = Polygon([a, b, (b[0] + nx * big, b[1] + ny * big), (a[0] + nx * big, a[1] + ny * big)])
         region = region.intersection(half)
-    if region.is_empty or region.area <= 0:
-        die("setbacks leave no buildable area")
-    if region.geom_type != "Polygon":
-        region = max(region.geoms, key=lambda g: g.area)
-    return region, used
+    return single_footprint(region, "setbacks"), used
 
 
 def main() -> None:
@@ -105,13 +134,18 @@ def main() -> None:
         die(f"cannot read spec: {e}")
 
     try:
-        site = Polygon([(float(x), float(y)) for x, y in spec["site"]])
-    except (KeyError, TypeError, ValueError):
+        vertices = [(float(x), float(y)) for x, y in spec["site"]]
+        if not all(math.isfinite(x) and math.isfinite(y) for x, y in vertices):
+            die("site coordinates must be finite")
+        site = Polygon(vertices)
+    except (KeyError, TypeError, ValueError, OverflowError):
         die("'site' must be a list of [x, y] vertices in metres")
-    if not site.is_valid or site.area <= 0:
-        die("site polygon is self-intersecting or has zero area")
+    if not site.is_valid or not math.isfinite(site.area) or site.area <= 0:
+        die("site polygon must be valid with a finite, positive area")
     H = num(spec, "max_height", 2, 1000)
-    ftf = spec.get("floor_to_floor") or die("'floor_to_floor' {ground, typical} is required")
+    ftf = spec.get("floor_to_floor")
+    if not isinstance(ftf, dict):
+        die("'floor_to_floor' {ground, typical} is required")
     g, t = num(ftf, "ground", 2, 10), num(ftf, "typical", 2, 10)
     eff = num(spec, "efficiency", 0.3, 1.0)
     cov = num(spec, "coverage_max", 0.01, 1.0, required=False)
@@ -120,7 +154,8 @@ def main() -> None:
     unit = num(spec, "unit_net_area", 5, 10000, required=False)
 
     A = site.area
-    fp, used = buildable(site, spec.get("setbacks") or {})
+    setbacks = spec.get("setbacks")
+    fp, used = buildable(site, {} if setbacks is None else setbacks)
     log = [f"Site area = {A:,.1f} m2 (shoelace area of {len(site.exterior.coords) - 1} supplied vertices)",
            f"Setbacks applied per edge (m): {used}",
            f"Buildable footprint after setbacks = {fp.area:,.1f} m2 ({fp.area / A:.1%} of site)"]
@@ -133,9 +168,9 @@ def main() -> None:
             mid = (lo + hi) / 2
             a = fp.buffer(-mid, join_style="mitre").area
             lo, hi = (mid, hi) if a > target else (lo, mid)
-        shrunk = fp.buffer(-hi, join_style="mitre")
-        if shrunk.geom_type != "Polygon":
-            shrunk = max(shrunk.geoms, key=lambda x: x.area)
+        shrunk = single_footprint(fp.buffer(-hi, join_style="mitre"), "coverage cap")
+        if not math.isclose(shrunk.area, target, rel_tol=1e-8):
+            die("coverage cap: cannot reach the target area with a uniform inward offset")
         log.append(f"Coverage cap {cov:.0%} x {A:,.1f} = {target:,.1f} m2 < buildable {fp.area:,.1f} m2 "
                    f"-> footprint pulled in uniformly by {hi:.2f} m to {shrunk.area:,.1f} m2")
         fp = shrunk

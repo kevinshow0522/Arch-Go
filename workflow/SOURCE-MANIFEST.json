@@ -575,8 +575,8 @@
     },
     {
       "path": "scripts/check-arch-tools.py",
-      "bytes": 7119,
-      "sha256": "731aff6ae01ddeccc0630b566b9710beed263f63ca2e9b8a8afcb87af7597f42"
+      "bytes": 11297,
+      "sha256": "1be8c90643f3dd7d0bcd54de21d0c6a8e0e8403c0ad87352bf165b5813002918"
     },
     {
       "path": "scripts/verify-source.mjs",
@@ -1376,7 +1376,7 @@
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
       "bytes": 44641,
-      "sha256": "519d1d1b8c14b272f5086dd6c3f38dbf4560dfdc1d7dcdb117a6d9e9c06a9ea6"
+      "sha256": "3d262a56d31682e5136ca8e8c5e15150767702e901b2cdbbb48dc535a5e4f412"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
@@ -1470,8 +1470,8 @@
     },
     {
       "path": "skills/ki-archmain/references/arch-go-2/README.md",
-      "bytes": 5917,
-      "sha256": "784d0a9cd694fe874e332ac0300b9d84bbce92a07c975a2f3b24f37124ae71dd"
+      "bytes": 6284,
+      "sha256": "536239df21df0b7e92dd07f32de7e5295f3314bc53d6d085de6e89f71dae0caa"
     },
     {
       "path": "skills/ki-archmain/references/arch-go-2/catalog.json",
@@ -1670,8 +1670,8 @@
     },
     {
       "path": "skills/ki-archmain/references/arch-go-2/scripts/area_check.py",
-      "bytes": 10693,
-      "sha256": "42e4d849d0e29a055b43fc23483b044ad333030a85d970ebe08075a971ef5e1b"
+      "bytes": 10772,
+      "sha256": "d620fb30a84096ea363e8dcea5bef9b606d1ae5e977102cade1907cdd77e9502"
     },
     {
       "path": "skills/ki-archmain/references/arch-go-2/scripts/carbon_estimate.py",
@@ -1690,8 +1690,8 @@
     },
     {
       "path": "skills/ki-archmain/references/arch-go-2/scripts/massing.py",
-      "bytes": 11392,
-      "sha256": "d397a3991ae40b8a70d6277743b1a7e9b347c9bd1ce84fa0c45355b4eaf711f6"
+      "bytes": 13327,
+      "sha256": "082274d44afca0ed3c8bf452abe65174bbb18f9b30f104f6828a5ebfff821b79"
     },
     {
       "path": "skills/ki-archmain/references/arch-go-2/scripts/parcels.py",
