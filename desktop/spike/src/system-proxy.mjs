@@ -4,18 +4,20 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 
 const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
-const USABLE = ['http:', 'https:', 'socks5:']; // Node 认的几种
 
 // registry 是 reg query 的输出。variables 里空字符串表示清掉；ignored 表示有看不懂的设置
-export function proxySettings(env, registry) {
+export function proxySettings(env, registry, nodeVersion = process.versions.node) {
+  const [major, minor] = nodeVersion.split('.').map(Number);
+  // 24.16 之前的 Node 遇到 socks5 代理，一启动就崩溃
+  const usable = ['http:', 'https:', ...(major > 24 || (major === 24 && minor >= 16) ? ['socks5:'] : [])];
   const system = readSystemProxy(registry);
   const variables = {};
   let ignored = false;
   for (const [name, scheme] of [['HTTPS_PROXY', 'https'], ['HTTP_PROXY', 'http']]) {
     const own = env[name] || env[name.toLowerCase()];
     const candidates = [own, system[scheme]].filter(Boolean);
-    const url = candidates.map(proxyUrl).find(Boolean);
-    if (candidates.length && proxyUrl(candidates[0]) === null) ignored = true;
+    const url = candidates.map(value => proxyUrl(value, usable)).find(Boolean);
+    if (candidates.length && proxyUrl(candidates[0], usable) === null) ignored = true;
     if (url) variables[name] = url;
     else if (own) variables[name] = '';
   }
@@ -50,9 +52,9 @@ function parse(value) {
 }
 
 // Node 只收“协议://地址:端口”，多出来的路径也会让它崩溃
-function proxyUrl(value) {
+function proxyUrl(value, usable) {
   const url = parse(value);
-  if (!url || !url.hostname || !USABLE.includes(url.protocol)) return null;
+  if (!url || !url.hostname || !usable.includes(url.protocol)) return null;
   Object.assign(url, { pathname: '', search: '', hash: '' });
   return url.href.replace(/\/$/, '');
 }
@@ -66,5 +68,5 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   }
   const { variables, ignored } = proxySettings(process.env, registry);
   for (const [name, value] of Object.entries(variables)) console.log(`${name}=${value}`);
-  if (ignored) console.error('有一处代理设置看不懂，已忽略；如果后面连不上网，请检查代理设置。');
+  if (ignored) console.error('有一处代理设置用不了，已忽略；如果后面连不上网，请检查代理设置。');
 }

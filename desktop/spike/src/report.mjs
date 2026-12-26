@@ -14,12 +14,15 @@ export function redact(text, secrets = []) {
   const known = secrets.filter(secret => typeof secret === 'string' && (secret.length > 2 || /[^\x00-\x7f]/.test(secret)));
   for (const secret of known.sort((a, b) => b.length - a.length)) clean = clean.replaceAll(secret, '〔已隐去〕');
   return clean
+    // file 网址就是文件路径；文件路径里可能有空格，所以一直删到引号或行尾
+    .replace(/\bfile:\/\/[^"'“”\n]*/gi, '〔路径〕')
     // 网址去掉主机和参数，留下接口路径
     .replace(/\w+:\/\/[^\s/?#"'“”，。）]*/g, '〔网址〕')
     .replace(/(〔网址〕[^\s?#"'“”，。）]*)[?#][^\s"'“”，。）]*/g, '$1')
     .replace(/[^\s"'<>，。：（）]+@[\w-]+(\.[\w-]+)+/g, '〔邮箱〕')
-    // 文件路径里可能有空格，所以一直删到引号或行尾；/v1/responses 这类接口路径不算
-    .replace(/(?:\b[A-Za-z]:[\\/]|\\\\(?=[\w.?]))[^"'“”\n]*/g, '〔路径〕')
+    // 盘符、网络共享（\\主机 和 //主机/共享），以及主目录已换成〔已隐去〕的路径
+    .replace(/(?:\b[A-Za-z]:[\\/]|\\\\(?=[^\s\\/])|(?<![\w.:])\/\/(?=[^\s/]+\/)|〔已隐去〕[\\/])[^"'“”\n]*/g, '〔路径〕')
+    // 只认系统目录开头的，/v1/responses 这类接口路径不算
     .replace(/(?<![\w.])(?:\/[a-z])?\/(?:home|Users|root|tmp|var|private|mnt|media|opt|etc|usr)\b[^"'“”\n]*/g, '〔路径〕');
 }
 

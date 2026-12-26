@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -185,6 +185,16 @@ test('已设的代理：补上 http://，看不懂的清掉并说一声，再看
   assert.equal(proxySettings({ HTTPS_PROXY: 'http://<local>' }, registry('0x1', 'b.example:2')).variables.HTTPS_PROXY, 'http://b.example:2');
 });
 
+test('socks5 代理只在 Node 24.16 以上留着', () => {
+  const own = version => proxySettings({ HTTPS_PROXY: 'socks5://a.example:1' }, '', version);
+  for (const version of ['24.16.0', '24.24.0', '26.1.0']) {
+    assert.deepEqual(own(version), { variables: { HTTPS_PROXY: 'socks5://a.example:1' }, ignored: false }, version);
+  }
+  for (const version of ['24.0.0', '24.9.1', '24.14.0', '24.15.0']) {
+    assert.deepEqual(own(version), { variables: { HTTPS_PROXY: '' }, ignored: true }, version);
+  }
+});
+
 test('整理过的代理设置不会让 Node 一启动就崩溃', () => {
   const node = (args, env) => spawnSync(process.execPath, args, { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env }, encoding: 'utf8' });
   const load = ['-e', 'fetch'];
@@ -196,6 +206,32 @@ test('整理过的代理设置不会让 Node 一启动就崩溃', () => {
     assert.equal(node(load, { ...variables, NODE_USE_ENV_PROXY: '1' }).status, 0);
   }
 });
+
+// 把程序搬到临时目录里真的启动，报告就不会写进源码目录
+const EARLY = {
+  '临时文件夹不能用': [[], root => ({ TMPDIR: join(root, '没有'), TEMP: join(root, '没有'), TMP: join(root, '没有') })],
+  '读不到用户名': [['--import', `data:text/javascript,${encodeURIComponent(`
+    import os from 'node:os';
+    import { syncBuiltinESMExports } from 'node:module';
+    os.userInfo = () => { throw new Error('boom'); };
+    syncBuiltinESMExports();`)}`], () => ({})],
+};
+for (const [name, [args, extra]] of Object.entries(EARLY)) {
+  test(`刚启动就出错（${name}）：一句中文，也有报告`, t => {
+    const root = tempDir(t);
+    cpSync(join(SPIKE, 'src'), join(root, 'src'), { recursive: true });
+    symlinkSync(join(SPIKE, 'node_modules'), join(root, 'node_modules'), 'junction');
+    writeFileSync(join(root, '检查报告.md'), '上一次的');
+    const env = { ...process.env, HOME: root, USERPROFILE: root, LOCALAPPDATA: root, ...extra(root) };
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...args, join(root, 'src', 'start.mjs')], { env, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(stderr, '');
+    assert.equal(status, 1);
+    assert.match(stdout, /^检查中断：[^\n]*\n$/);
+    const report = readFileSync(join(root, '检查报告.md'), 'utf8');
+    assert.match(report, /没有完成，需要重跑/);
+    assert.doesNotMatch(report, /上一次的|boom/);
+  });
+}
 
 test('报告里没有代理的地址、端口和账号', async t => {
   assert.deepEqual(proxySecrets({}), []);

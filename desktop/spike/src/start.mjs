@@ -20,12 +20,37 @@ const REREGISTER = '如果以前在 ChatGPT 设置里断开过 KI Arch，存着�
 
 export async function main(overrides = {}) {
   const deps = { login, listModels, refresh, revoke, startEngine, startToolServer, openBrowser, out: console.log, env: process.env, ...overrides };
-  const { out, env, paths = systemPaths(), user = { name: userInfo().username, home: homedir() } } = deps;
+  const { out, env } = deps;
+  let session = null;
+  let report;
+  const facts = {};
+  const notes = [];
+  const known = proxySecrets(env);
+  const reportFile = deps.paths?.report ?? REPORT;
+  const secrets = () => [...Object.values(session ?? {}), ...known];
+  const render = () => renderReport(report, { facts: { ...environment(env), ...facts }, notes, secrets: secrets() });
+  // 漏网的错误：说一句中文，写好报告再退出。最先装上，后面每一步都可能出错
+  const crash = error => {
+    const reason = explain(error, secrets());
+    out(`检查中断：${reason}`);
+    report = unfinishedReport(reason);
+    if (session) notes.push(`检查中断时还没有断开这次登录。${DISCONNECT}`);
+    try {
+      writeFileSync(reportFile, render());
+    } catch {
+      // 窗口里已经说明了
+    }
+    process.exit(1);
+  };
+  process.on('uncaughtException', crash);
+
   try {
-    rmSync(paths.report, { force: true }); // 不让上一次的报告被当成这一次的
+    rmSync(reportFile, { force: true }); // 不让上一次的报告被当成这一次的
   } catch {
     // 删不掉时后面也写不进去，到时直接显示在窗口里
   }
+  const { paths = systemPaths(), user = { name: userInfo().username, home: homedir() } } = deps;
+  known.push(user.home, user.name);
   const root = mkdtempSync(join(paths.temp, 'ki-arch-check-'));
   const removeRoot = () => {
     try {
@@ -37,27 +62,6 @@ export async function main(overrides = {}) {
   };
   process.on('exit', removeRoot); // 窗口中途被关掉时也删
 
-  let session = null;
-  let report;
-  const facts = {};
-  const notes = [];
-  const known = [user.home, user.name, ...proxySecrets(env)];
-  const secrets = () => [...Object.values(session ?? {}), ...known];
-  const render = () => renderReport(report, { facts: { ...environment(env), ...facts }, notes, secrets: secrets() });
-  // 漏网的错误：说一句中文，写好报告再退出
-  const crash = error => {
-    const reason = explain(error, secrets());
-    out(`检查中断：${reason}`);
-    report = unfinishedReport(reason);
-    if (session) notes.push(`检查中断时还没有断开这次登录。${DISCONNECT}`);
-    try {
-      writeFileSync(paths.report, render());
-    } catch {
-      // 窗口里已经说明了
-    }
-    process.exit(1);
-  };
-  process.on('uncaughtException', crash);
   try {
     out(progress('login'));
     session = await signIn(deps, paths.host, notes);
@@ -99,7 +103,7 @@ export async function main(overrides = {}) {
   out('');
   out(`检查结束。结论：${report.conclusion}`);
   try {
-    writeFileSync(paths.report, text);
+    writeFileSync(reportFile, text);
     out('报告在这个文件夹里，文件名是“检查报告.md”。请把它发回来。');
   } catch {
     out('报告存不进这个文件夹，内容显示在下面，请全部复制后发回来：\n');
@@ -172,7 +176,6 @@ function environment({ HTTPS_PROXY, https_proxy: lower, KI_SYSTEM_PROXY }) {
 
 function systemPaths() {
   return {
-    report: REPORT,
     host: join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'KI-Arch-Check', 'host.json'),
     temp: tmpdir(),
     ...findDesktop(),

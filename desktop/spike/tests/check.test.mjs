@@ -187,6 +187,27 @@ for (const [name, refused] of Object.entries(REFUSED)) {
   });
 }
 
+const body400 = code => failed('other', JSON.stringify({ error: { type: 'invalid_request_error', code, message: 'm' } }));
+for (const code of ['insufficient_quota', 'rate_limit_exceeded']) {
+  test(`400 里是额度或频率代码，按额度处理（${code}）`, async t => {
+    const { item, log, report } = await check(t, (input, { number }) => (number === 2 ? body400(code) : undefined));
+    assert.equal(item('tools').result, '没有完成');
+    assert.match(item('tools').detail, /额度用完，或请求太频繁/);
+    assert.equal(log.inputs.length, 2);
+    assert.equal(report.conclusion, '没有完成，需要重跑');
+  });
+}
+for (const code of ['invalid_api_key', 'token_expired']) {
+  test(`400 里是登录代码，只算没有完成（${code}）`, async t => {
+    const { item, log, report } = await check(t, (input, { number }) => (number === 2 ? body400(code) : undefined));
+    assert.equal(item('tools').result, '没有完成');
+    assert.doesNotMatch(item('tools').detail, /额度|重跑也一样/);
+    assert.equal(item('resume').result, '通过');
+    assert.ok(log.inputs.length > 2);
+    assert.equal(report.conclusion, '没有完成，需要重跑');
+  });
+}
+
 test('别的 other 错误不算拒收', async t => {
   const other = failed('other', 'stream disconnected before completion: msg');
   const { item } = await check(t, (input, { number }) => (number === 2 ? other : undefined));
@@ -364,6 +385,24 @@ test('抹掉文件路径，留下接口路径和其他行', () => {
   assert.match(clean, /POST \/v1\/responses failed/);
   assert.match(clean, /last line/);
   assert.doesNotMatch(clean, /张|zhang|san|Users|openai|key=1/);
+});
+
+test('主目录已先抹掉、网络共享和 file 网址，也都整段抹掉', () => {
+  const home = 'C:\\Users\\Zhang San';
+  for (const path of [
+    `${home}\\Desktop\\客户王总别墅\\a.txt`,
+    '\\\\服务器\\共享\\李伟\\a.txt',
+    '//server/share/liwei/a.txt',
+    'file://server/share/liwei/a.txt',
+    '/home/me/客户王总别墅/a.txt',
+  ]) {
+    const clean = redact(`open ${path}`, [home, '/home/me']);
+    assert.match(clean, /^open \S{1,12}$/, `${path} → ${clean}`);
+    assert.doesNotMatch(clean, /Desktop|客户|服务器|共享|李伟|server|share|liwei|a\.txt/);
+  }
+  // 代理地址抹掉后，后面的接口路径还在
+  assert.equal(redact('url: http://proxy.example/v1/responses broke', ['proxy.example']), 'url: 〔网址〕/v1/responses broke');
+  assert.equal(redact('url: https://api.openai.com/v1/responses, POST /v1/responses'), 'url: 〔网址〕/v1/responses, POST /v1/responses');
 });
 
 test('引擎多行原话逐行抹掉路径，后面的行还在', async t => {

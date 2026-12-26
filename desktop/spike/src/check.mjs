@@ -11,6 +11,9 @@ const INSTRUCTIONS = '你是建筑设计助手。照用户说的做，需要时�
 const USAGE_LIMIT_CODES = [
   'usageLimitExceeded', 'subscription_sharing_usage_limit_exceeded', 'subscription_sharing_usage_unavailable',
 ];
+// 装在 400 里的额度、频率和登录问题，都和请求格式无关
+const LIMIT_CODES_IN_400 = ['insufficient_quota', 'rate_limit_exceeded'];
+const LOGIN_CODES_IN_400 = ['invalid_api_key', 'token_expired'];
 const TITLES = {
   login: '登录并读到可用模型',
   tools: `让模型调用项目工具（${TOOL_ATTEMPTS} 次）`,
@@ -141,9 +144,10 @@ class Run {
     if (status === 'timeout') return new Error('模型超过 2 分钟没有答完');
     const raw = `${errorCode} ${errorMessage}`;
     const usedUp = USAGE_LIMIT_CODES.some(code => raw.includes(code));
+    const codeIn400 = bodyOf400(errorCode, errorMessage)?.error?.code;
     // 引擎遇到 429 会丢掉具体代码，分不清是额度用完还是请求太频繁，都不再往下跑
-    this.limited = usedUp || /status:? 429/.test(raw);
-    const refused = !this.limited && isRefusal(errorCode, errorMessage ?? '');
+    this.limited = usedUp || /status:? 429/.test(raw) || LIMIT_CODES_IN_400.includes(codeIn400);
+    const refused = !this.limited && !LOGIN_CODES_IN_400.includes(codeIn400) && isRefusal(errorCode, errorMessage);
     const reason = usedUp ? '额度用完' : this.limited ? '额度用完，或请求太频繁'
       : refused ? 'OpenAI 不接受引擎发出的请求，重跑也一样' : '这一轮出错';
     return Object.assign(new Error(`${reason}（代码 ${redact(String(errorCode))}）`), { detail: errorMessage, refused });
@@ -165,15 +169,18 @@ class Run {
 }
 
 // HTTP 400：引擎 0.180.0 报成 other，说明文字就是 OpenAI 回的 JSON
-function isRefusal(code, message) {
-  if (code === 'badRequest' || /unexpected status 400\b/.test(message)) return true;
-  if (code !== 'other') return false;
+function bodyOf400(code, message) {
+  if (code !== 'other' && code !== 'badRequest') return null;
   try {
-    const body = JSON.parse(message);
-    return Boolean(body?.error ?? body?.detail);
+    return JSON.parse(message);
   } catch {
-    return false;
+    return null;
   }
+}
+
+function isRefusal(code, message) {
+  const body = bodyOf400(code, message);
+  return code === 'badRequest' || /unexpected status 400\b/.test(message) || Boolean(body?.error ?? body?.detail);
 }
 
 async function checkTools(run) {
