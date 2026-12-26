@@ -25,7 +25,7 @@ e63b1495c6fc5bbd6d5d68fc80d2e24e9675fcc8ba734748638f4b43352d8320  ki-archmain/le
 ea42e880dc91c9751210d641e7eef0b877b294b6558e9e2a8dfc25e780564dc8  ki-archmain/legacy/references/project-types.md
 25289b5a036cfbf2bcb207ec7a93ae1e01391ec68ff69b90a68050287bd8cb73  ki-archmain/legacy/references/subprojects.md
 47416c2fcdf1b301dd4468a8dd5ab2e73fc5a6c94580d4c0160f4054b6da1e74  ki-archmain/legacy/references/workflow-coordination.md
-784d0a9cd694fe874e332ac0300b9d84bbce92a07c975a2f3b24f37124ae71dd  ki-archmain/references/arch-go-2/README.md
+536239df21df0b7e92dd07f32de7e5295f3314bc53d6d085de6e89f71dae0caa  ki-archmain/references/arch-go-2/README.md
 89541daabce1c388a6a146d0f660e7af2c7bc37f6cf83a3043fcecd17b7b7394  ki-archmain/references/arch-go-2/catalog.json
 25e31f26b409cad94642a99ee754760a1a4e9fa182054382e967fe97f54812e3  ki-archmain/references/arch-go-2/comparison.md
 875c4e723124f0ff88e3b07adc28f512ccf658007a62c61e21816dbd4ed4d4d4  ki-archmain/references/arch-go-2/examples/massing.json
@@ -65,11 +65,11 @@ ab1f304177b487547959c54042ffb2cc055017f91cfac15c0a64380d7bdf8ecb  ki-archmain/re
 a1e2419202a483b7ba7719d73c2bf42d279c6cce242251663d860562f5ec9fb7  ki-archmain/references/arch-go-2/requirements.txt
 d3dbc1903dc3f5596cbcd26db845046ddd6fc82c26019bebe0fd780a9f5c6190  ki-archmain/references/arch-go-2/run.py
 0ba16387ce2383504d5acaeef02233ff050e3fa6a3447a7bf051bdb523509b80  ki-archmain/references/arch-go-2/scripts/adjacency_diagram.py
-42e4d849d0e29a055b43fc23483b044ad333030a85d970ebe08075a971ef5e1b  ki-archmain/references/arch-go-2/scripts/area_check.py
+d620fb30a84096ea363e8dcea5bef9b606d1ae5e977102cade1907cdd77e9502  ki-archmain/references/arch-go-2/scripts/area_check.py
 a59a8820a65660afb0c1b5768932a1bcfac538688aad4bb7f133b698a894c7b9  ki-archmain/references/arch-go-2/scripts/carbon_estimate.py
 c79947437424decaf8b1f0c6d79dc7bd82c6e3b4c02d201245e9ffb67ba6e758  ki-archmain/references/arch-go-2/scripts/extract_annotations.py
 c7b6ac707b70008f540648a5061c07cc4de0d6e7951dd279d0cb6bececf9f3a3  ki-archmain/references/arch-go-2/scripts/ifc_query.py
-d397a3991ae40b8a70d6277743b1a7e9b347c9bd1ce84fa0c45355b4eaf711f6  ki-archmain/references/arch-go-2/scripts/massing.py
+082274d44afca0ed3c8bf452abe65174bbb18f9b30f104f6828a5ebfff821b79  ki-archmain/references/arch-go-2/scripts/massing.py
 0e3a909a95d70f6cdc937e107ea2b982024419458a6e84c1abae3affb9258717  ki-archmain/references/arch-go-2/scripts/parcels.py
 8928d9381d100f954f19772a9319ff4ef7db4cfef402c635acce72057c822bcc  ki-archmain/references/arch-go-2/scripts/plan_to_dxf.py
 5e5294cad9127340c5d7bc473694ed95007301c1bb997377840a7cdf3a5d81f3  ki-archmain/references/arch-go-2/scripts/practice_pulse.py

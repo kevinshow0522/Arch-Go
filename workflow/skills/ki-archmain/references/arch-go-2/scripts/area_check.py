@@ -36,7 +36,8 @@ from pathlib import Path
 TO_M = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0}
 UNIT_CODE = {"in": 1, "ft": 2, "mm": 4, "cm": 5, "m": 6}
 SQFT = 10.7639104
-AREA_TEXT = re.compile(r"^\s*[0-9.,]+\s*((mm|cm|m|ft|in)(2|²)|㎡|平方[厘毫]?米|sq ?ft|sf)?\s*$", re.I)
+# A number alone can be a room ID (e.g. 001), so require an explicit area unit.
+AREA_TEXT = re.compile(r"^\s*[0-9.,]+\s*((mm|cm|m|ft|in)(2|²)|㎡|平方[厘毫]?米|sq ?ft|sf)\s*$", re.I)
 
 
 def die(msg: str) -> None:
