@@ -70,6 +70,41 @@ jobs:
           npm run build
           npm test
 
+  # 桌面应用第 0 步的技术验证：要在 Windows 上跑得通，所以两个系统都测。
+  desktop-spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            desktop/spike/package-lock.json
+            workflow/kigaga-workflow-v0.3/package-lock.json
+      - name: 安装项目服务依赖
+        working-directory: workflow/kigaga-workflow-v0.3
+        run: npm ci
+      - name: 安装技术验证依赖
+        working-directory: desktop/spike
+        run: npm ci
+      - name: 技术验证测试
+        working-directory: desktop/spike
+        run: npm test
+      - name: Electron 加载项目服务（Linux）
+        if: runner.os == 'Linux'
+        working-directory: desktop/spike
+        run: xvfb-run -a npm run electron-check
+      - name: Electron 加载项目服务（Windows）
+        if: runner.os == 'Windows'
+        working-directory: desktop/spike
+        run: npm run electron-check
+
   python:
     strategy:
       fail-fast: false
