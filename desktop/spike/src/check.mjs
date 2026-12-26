@@ -200,7 +200,10 @@ async function checkTools(run) {
     }
   }
   if (!wrong.length) return passed(`${TOOL_ATTEMPTS} 次都收到了正确的编码。`);
-  return rejected(`${TOOL_ATTEMPTS} 次里 ${TOOL_ATTEMPTS - wrong.length} 次正确；${wrong.join('；')}。`);
+  // 引擎少了跑脚本的那个程序时，也是一次都调不到，其他检查却照样通过
+  const hint = run.toolCalls.length ? ''
+    : `${TOOL_ATTEMPTS} 次都没有调用工具，也可能是引擎的文件被安全软件拦住了；请把报告发回来，先不要下结论。`;
+  return rejected(`${TOOL_ATTEMPTS} 次里 ${TOOL_ATTEMPTS - wrong.length} 次正确；${wrong.join('；')}。${hint}`);
 }
 
 async function checkResume(run) {

@@ -14,10 +14,13 @@ import { proxySecrets, proxySettings } from '../src/system-proxy.mjs';
 const SPIKE = join(import.meta.dirname, '..');
 const CMD = '开始检查.cmd';
 // 引擎程序在平台包里的位置
-const ENGINE_FILE = join('vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe');
+const ENGINE_FILES = ['codex.exe', 'codex-code-mode-host.exe'].map(file => join('vendor', 'x86_64-pc-windows-msvc', 'bin', file));
 const ENGINES = [
   'node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe',
   'node_modules\\@openai\\codex-win32-arm64\\vendor\\aarch64-pc-windows-msvc\\bin\\codex.exe',
+  // 模型在脚本里调工具要靠它；缺了它，工具一次也调不到
+  'node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex-code-mode-host.exe',
+  'node_modules\\@openai\\codex-win32-arm64\\vendor\\aarch64-pc-windows-msvc\\bin\\codex-code-mode-host.exe',
 ];
 const SESSION = { accessToken: 'access-111', refreshToken: 'refresh-222', clientId: 'client-333', hostId: 'host-444', email: 'zhang@example.com' };
 
@@ -368,6 +371,11 @@ test('开始检查.cmd 的编码、换行和关键设置', () => {
   before('set "NODE_USE_ENV_PROXY=1"', 'npm ci');
   // 引擎是可选依赖，没下载到时 npm 也算成功，所以要看文件在不在
   for (const engine of ENGINES) assert.ok(text.includes(engine), engine);
+  // 启动时和下载后各查一遍
+  for (const name of ['ENGINE', 'HOST']) {
+    const check = `if not exist "%${name}_X64%" if not exist "%${name}_ARM%" set "READY="`;
+    assert.equal(lines.filter(line => line.trim() === check).length, 2, name);
+  }
   before('下载没有成功', 'copy /y package-lock.json');
   // 每个提前退出的地方都先停住
   lines.forEach((line, index) => { if (/exit \/b/.test(line)) assert.equal(lines[index - 1].trim(), 'pause'); });
@@ -386,9 +394,9 @@ test('在 Windows 上真的跑一遍开始检查.cmd', { skip: process.platform 
     if (withEngine) {
       const fake = { name, version: '0.0.0' };
       Object.assign(packages, { 'fake-engine': fake, [`node_modules/${name}`]: { resolved: 'fake-engine', link: true } });
-      mkdirSync(join(dir, 'fake-engine', dirname(ENGINE_FILE)), { recursive: true });
+      mkdirSync(join(dir, 'fake-engine', dirname(ENGINE_FILES[0])), { recursive: true });
       writeFileSync(join(dir, 'fake-engine', 'package.json'), JSON.stringify(fake));
-      writeFileSync(join(dir, 'fake-engine', ENGINE_FILE), '');
+      for (const file of ENGINE_FILES) writeFileSync(join(dir, 'fake-engine', file), '');
     }
     writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
     writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ name: 'stub', version: '0.0.0', lockfileVersion: 3, packages }));
@@ -418,7 +426,7 @@ test('在 Windows 上真的跑一遍开始检查.cmd', { skip: process.platform 
     }
   });
 
-  await t.test('装好后启动，代理设置正确；再次运行不重装；引擎被删掉就重装', t2 => {
+  await t.test('装好后启动，代理设置正确；再次运行不重装；引擎的任何一个文件被删掉就重装', t2 => {
     const { dir, has, run } = prepare(t2, true);
     const output = run();
     assert.ok(has('seen.json'), output);
@@ -431,10 +439,17 @@ test('在 Windows 上真的跑一遍开始检查.cmd', { skip: process.platform 
     assert.ok(has('seen.json'), again);
     assert.doesNotMatch(again, /没有写出报告/);
 
-    rmSync(join(dir, 'fake-engine', ENGINE_FILE));
-    const removed = run();
-    assert.match(removed, /下载没有成功/);
-    assert.equal(has('seen.json'), false, removed);
+    for (const file of ENGINE_FILES) {
+      rmSync(join(dir, 'fake-engine', file));
+      const removed = run();
+      // 假引擎包重装后还是缺这个文件，所以接着会说下载没有成功
+      assert.match(removed, /第一次运行/, file);
+      assert.match(removed, /下载没有成功/, file);
+      assert.equal(has('seen.json'), false, removed);
+      writeFileSync(join(dir, 'fake-engine', file), '');
+      const restored = run();
+      assert.ok(has('seen.json'), restored);
+    }
   });
 
   await t.test('程序出错又没有报告时，用中文说明怎么办', t2 => {

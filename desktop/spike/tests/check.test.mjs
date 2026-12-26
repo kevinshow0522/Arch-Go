@@ -109,6 +109,30 @@ test('10 次里有 1 次没调到工具，就是不通过，并写明第几次',
   assert.equal(log.inputs.length, 20); // 不影响后面的检查
 });
 
+test('10 次都没有调用工具时，提醒也可能是引擎文件被拦住；结论规则不变', async t => {
+  const hint = /10 次都没有调用工具，也可能是引擎的文件被安全软件拦住了；请把报告发回来，先不要下结论/;
+  const never = await check(t, (input, { number }) => (number <= 10 ? { text: '好' } : undefined));
+  assert.match(never.item('tools').detail, hint);
+  assert.equal(never.item('tools').result, '不通过');
+  assert.equal(never.report.conclusion, '改用做法 B');
+
+  // 调到过一次、编码全错，或者中途没跑完，都不是这种情况
+  const others = {
+    '调到过一次': number => (number <= 9 ? { text: '好' } : undefined),
+    '编码全错': (number, tools) => {
+      if (number > 10) return undefined;
+      tools.calls.push({ code: '000000' });
+      return { text: '好' };
+    },
+    '中途没跑完': number => ({ 10: TROUBLES['超时'] })[number] ?? (number < 10 ? { text: '好' } : undefined),
+  };
+  for (const [name, answer] of Object.entries(others)) {
+    const { item } = await check(t, (input, { number, tools }) => answer(number, tools));
+    assert.equal(item('tools').result, '不通过', name);
+    assert.doesNotMatch(item('tools').detail, /安全软件/, name);
+  }
+});
+
 test('工具收到的编码不对，也是不通过', async t => {
   const { item } = await check(t, (input, { number, tools }) => {
     if (number !== 2) return undefined;
