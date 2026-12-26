@@ -10,13 +10,17 @@ import { explain, progress, runChecks, unfinishedReport } from './check.mjs';
 import { startEngine } from './engine.mjs';
 import { listModels, login, LoginError, refresh, revoke } from './login.mjs';
 import { renderReport } from './report.mjs';
+import { proxySecrets } from './system-proxy.mjs';
 import { startToolServer } from './tool-server.mjs';
 
 const REPORT = join(import.meta.dirname, '..', '检查报告.md');
+const DISCONNECT = '请到 ChatGPT 的设置里，把名叫 KI Arch 的应用断开。';
+const REREGISTER = '如果以前在 ChatGPT 设置里断开过 KI Arch，存着的编号可能失效了：在文件夹地址栏输入 %LOCALAPPDATA%，'
+  + '删掉里面的 KI-Arch-Check 文件夹，再双击一次。';
 
 export async function main(overrides = {}) {
-  const deps = { login, listModels, refresh, revoke, startEngine, startToolServer, openBrowser, out: console.log, ...overrides };
-  const { out, paths = systemPaths(), user = { name: userInfo().username, home: homedir() } } = deps;
+  const deps = { login, listModels, refresh, revoke, startEngine, startToolServer, openBrowser, out: console.log, env: process.env, ...overrides };
+  const { out, env, paths = systemPaths(), user = { name: userInfo().username, home: homedir() } } = deps;
   try {
     rmSync(paths.report, { force: true }); // 不让上一次的报告被当成这一次的
   } catch {
@@ -37,9 +41,26 @@ export async function main(overrides = {}) {
   let report;
   const facts = {};
   const notes = [];
+  const known = [user.home, user.name, ...proxySecrets(env)];
+  const secrets = () => [...Object.values(session ?? {}), ...known];
+  const render = () => renderReport(report, { facts: { ...environment(env), ...facts }, notes, secrets: secrets() });
+  // 漏网的错误：说一句中文，写好报告再退出
+  const crash = error => {
+    const reason = explain(error, secrets());
+    out(`检查中断：${reason}`);
+    report = unfinishedReport(reason);
+    if (session) notes.push(`检查中断时还没有断开这次登录。${DISCONNECT}`);
+    try {
+      writeFileSync(paths.report, render());
+    } catch {
+      // 窗口里已经说明了
+    }
+    process.exit(1);
+  };
+  process.on('uncaughtException', crash);
   try {
     out(progress('login'));
-    session = await signIn(deps, paths.host);
+    session = await signIn(deps, paths.host, notes);
     const models = await deps.listModels(session);
     if (models.length) {
       const work = join(root, 'work');
@@ -53,7 +74,10 @@ export async function main(overrides = {}) {
           startEngine: deps.startEngine,
           startToolServer: deps.startToolServer,
           now: Date.now,
-          paths: { home: join(root, 'home'), work, desktop: paths.desktop, skills: paths.skills },
+          secrets: known,
+          paths: {
+            home: join(root, 'home'), work, desktop: paths.desktop, desktopMissing: paths.desktopMissing, skills: paths.skills,
+          },
           // 续期后旧令牌作废，最后要断开的是新的
           refresh: async current => (session = await deps.refresh(current)),
         },
@@ -63,19 +87,15 @@ export async function main(overrides = {}) {
       report = unfinishedReport('登录了，但这个账号里没有可用的模型。');
     }
   } catch (error) {
-    report = unfinishedReport(explain(error, Object.values(session ?? {})));
+    report = unfinishedReport(explain(error, secrets()));
   }
   if (session && !await deps.revoke(session)) {
-    notes.push('没能自动断开这次登录。请到 ChatGPT 的设置里，把名叫 KI Arch 的应用断开。');
+    notes.push(`没能自动断开这次登录。${DISCONNECT}`);
   }
   process.off('exit', removeRoot);
   if (!removeRoot()) notes.push('临时文件夹没有删干净，里面没有登录信息，可以不管。');
 
-  const text = renderReport(report, {
-    facts: { ...environment(), ...facts },
-    notes,
-    secrets: [...Object.values(session ?? {}), user.home, user.name],
-  });
+  const text = render();
   out('');
   out(`检查结束。结论：${report.conclusion}`);
   try {
@@ -85,11 +105,13 @@ export async function main(overrides = {}) {
     out('报告存不进这个文件夹，内容显示在下面，请全部复制后发回来：\n');
     out(text);
   }
+  process.off('uncaughtException', crash);
 }
 
 // 编号先存再登录，出错时带回来的也存，重试就不会在 OpenAI 那边多登记一个应用
-async function signIn(deps, file) {
+async function signIn(deps, file, notes) {
   const saved = readHost(file);
+  const registered = Boolean(saved.clientId);
   const remember = ({ clientId, hostId }) => {
     if (clientId) saved.clientId = clientId;
     if (hostId) saved.hostId = hostId;
@@ -121,6 +143,7 @@ async function signIn(deps, file) {
   try {
     return await attempt(false);
   } catch (error) {
+    if (registered && ['timeout', 'invalid'].includes(error.code)) notes.push(REREGISTER);
     if (error.code !== 'no_plan') throw error;
     deps.out('刚才没有同意使用套餐。浏览器会再打开一次，请点同意。');
     return attempt(true);
@@ -136,14 +159,14 @@ function readHost(file) {
   }
 }
 
-function environment() {
-  const { HTTPS_PROXY, https_proxy: lower } = process.env;
+function environment({ HTTPS_PROXY, https_proxy: lower, KI_SYSTEM_PROXY }) {
+  const noProxy = KI_SYSTEM_PROXY === 'socks' ? '系统代理是 SOCKS，工具用不了' : '没有用';
   return {
     时间: new Date().toLocaleString('zh-CN'),
     系统: `${process.platform} ${release()} ${process.arch}`,
     Node: process.versions.node,
     引擎: createRequire(import.meta.url)('@openai/codex/package.json').version,
-    代理: HTTPS_PROXY || lower ? '用了' : '没有用',
+    代理: HTTPS_PROXY || lower ? '用了' : noProxy,
   };
 }
 
@@ -152,7 +175,7 @@ function systemPaths() {
     report: REPORT,
     host: join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'KI-Arch-Check', 'host.json'),
     temp: tmpdir(),
-    desktop: findDesktop(),
+    ...findDesktop(),
     skills: join(homedir(), '.agents', 'skills'),
   };
 }
@@ -168,7 +191,8 @@ function findDesktop() {
   } catch {
     // 用默认位置
   }
-  return [asked, join(homedir(), 'Desktop')].find(existsSync) ?? homedir();
+  const desktop = [asked, join(homedir(), 'Desktop')].find(existsSync);
+  return { desktop: desktop ?? homedir(), desktopMissing: !desktop };
 }
 
 // 不经过命令行解释器，网址里的 & 不会被拆开
@@ -180,16 +204,6 @@ async function openBrowser(url) {
 
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
-  process.on('uncaughtException', error => {
-    const reason = explain(error, []);
-    console.log(`检查中断：${reason}`);
-    try {
-      writeFileSync(REPORT, renderReport(unfinishedReport(reason), { facts: environment(), secrets: [homedir(), userInfo().username] }));
-    } catch {
-      // 窗口里已经说明了
-    }
-    process.exit(1);
-  });
   await main();
   process.exit();
 }

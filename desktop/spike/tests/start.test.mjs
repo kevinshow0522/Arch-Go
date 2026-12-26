@@ -4,9 +4,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { LoginError } from '../src/login.mjs';
 import { main } from '../src/start.mjs';
-import { proxyVariables } from '../src/system-proxy.mjs';
+import { proxySecrets, proxySettings } from '../src/system-proxy.mjs';
 
 const SPIKE = join(import.meta.dirname, '..');
 const CMD = '开始检查.cmd';
@@ -130,10 +131,7 @@ test('意外错误只有一句中文，没有堆栈、路径和个人信息', as
 });
 
 test('告诉用户浏览器已打开，不显示网址；报告只说有没有用代理', async t => {
-  const saved = process.env.HTTPS_PROXY;
-  t.after(() => { if (saved === undefined) delete process.env.HTTPS_PROXY; else process.env.HTTPS_PROXY = saved; });
-  process.env.HTTPS_PROXY = 'http://proxy.example:7890';
-  const { log, report } = await start(t);
+  const { log, report } = await start(t, { env: { HTTPS_PROXY: 'http://proxy.example:7890' } });
   assert.equal(log.opened.length, 1);
   assert.ok(log.lines.some(line => /浏览器/.test(line)));
   assert.doesNotMatch(log.lines.join() + report, /auth\.example|proxy\.example/);
@@ -155,17 +153,100 @@ const registry = (enable, server) => [
   '    ProxyOverride    REG_SZ    localhost;<local>', '',
 ].join('\r\n');
 
-test('读 Windows 系统代理：两种写法都认，关着就不用', () => {
+test('读 Windows 系统代理：两种写法都认，关着或空着就不用', () => {
+  const system = (...args) => proxySettings({}, registry(...args)).variables;
   const both = { HTTPS_PROXY: 'http://127.0.0.1:7890', HTTP_PROXY: 'http://127.0.0.1:7890' };
-  assert.deepEqual(proxyVariables(registry('0x1', '127.0.0.1:7890')), both);
-  assert.deepEqual(proxyVariables(registry('0x1', 'http://127.0.0.1:7890')), both);
-  assert.deepEqual(proxyVariables(registry('0x1', 'http=10.0.0.1:80;https=10.0.0.2:443;socks=10.0.0.3:1080')), {
-    HTTPS_PROXY: 'http://10.0.0.2:443', HTTP_PROXY: 'http://10.0.0.1:80',
+  assert.deepEqual(system('0x1', '127.0.0.1:7890'), both);
+  assert.deepEqual(system('0x1', 'http://127.0.0.1:7890'), both);
+  assert.deepEqual(system('0x1', 'http=10.0.0.1:81;https=10.0.0.2:443;socks=10.0.0.3:1080'), {
+    HTTPS_PROXY: 'http://10.0.0.2:443', HTTP_PROXY: 'http://10.0.0.1:81',
   });
-  assert.deepEqual(proxyVariables(registry('0x1', 'socks=10.0.0.3:1080')), {});
-  assert.deepEqual(proxyVariables(registry('0x0', '127.0.0.1:7890')), {});
-  assert.deepEqual(proxyVariables(registry('0x1')), {});
-  assert.deepEqual(proxyVariables(''), {});
+  assert.deepEqual(system('0x0', '127.0.0.1:7890'), {});
+  assert.deepEqual(system('0x1'), {});
+  assert.deepEqual(system('0x1', ' '), {}); // 开着但没填
+  assert.deepEqual(proxySettings({}, '').variables, {});
+});
+
+test('只有 SOCKS 的系统代理用不了，做个记号；自己设过代理就不管它', () => {
+  const socks = registry('0x1', 'socks=10.0.0.3:1080');
+  assert.deepEqual(proxySettings({}, socks).variables, { KI_SYSTEM_PROXY: 'socks' });
+  assert.deepEqual(proxySettings({ HTTPS_PROXY: 'http://a.example:1' }, socks).variables, { HTTPS_PROXY: 'http://a.example:1' });
+});
+
+test('已设的代理：补上 http://，看不懂的清掉并说一声，再看系统代理', () => {
+  const own = value => proxySettings({ HTTPS_PROXY: value }, '');
+  assert.deepEqual(own('127.0.0.1:7890'), { variables: { HTTPS_PROXY: 'http://127.0.0.1:7890' }, ignored: false });
+  assert.deepEqual(own('localhost:7890').variables, { HTTPS_PROXY: 'http://localhost:7890' });
+  assert.deepEqual(own('http://me:pw@proxy.example:80/x').variables, { HTTPS_PROXY: 'http://me:pw@proxy.example' });
+  assert.deepEqual(proxySettings({ https_proxy: 'a.example:1' }, '').variables, { HTTPS_PROXY: 'http://a.example:1' });
+  for (const bad of ['http://<local>', '"http://a.example:1"', 'ftp://a.example:1', 'http://']) {
+    assert.deepEqual(own(bad), { variables: { HTTPS_PROXY: '' }, ignored: true }, bad);
+  }
+  assert.equal(proxySettings({ HTTPS_PROXY: 'http://<local>' }, registry('0x1', 'b.example:2')).variables.HTTPS_PROXY, 'http://b.example:2');
+});
+
+test('整理过的代理设置不会让 Node 一启动就崩溃', () => {
+  const node = (args, env) => spawnSync(process.execPath, args, { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env }, encoding: 'utf8' });
+  const load = ['-e', 'fetch'];
+  for (const [value, warns] of [['127.0.0.1:7890', false], ['http://<local>', true]]) {
+    assert.notEqual(node(load, { HTTPS_PROXY: value, NODE_USE_ENV_PROXY: '1' }).status, 0, '不整理就会崩溃');
+    const helper = node([join(SPIKE, 'src', 'system-proxy.mjs')], { HTTPS_PROXY: value });
+    assert.equal(/^[^\n]*代理[^\n]*已忽略[^\n]*\n$/.test(helper.stderr), warns, helper.stderr);
+    const variables = Object.fromEntries(helper.stdout.trim().split(/\r?\n/).map(line => line.split(/=(.*)/s).slice(0, 2)));
+    assert.equal(node(load, { ...variables, NODE_USE_ENV_PROXY: '1' }).status, 0);
+  }
+});
+
+test('报告里没有代理的地址、端口和账号', async t => {
+  assert.deepEqual(proxySecrets({}), []);
+  for (const value of ['http://me:pw9@proxy.example:7890', 'proxy.example:7890']) {
+    const { report } = await start(t, {
+      env: { HTTPS_PROXY: value },
+      login: () => { throw Object.assign(new Error('引擎已退出'), { detail: 'connect proxy.example:7890 via proxy.example port, auth me:pw9' }); },
+    });
+    assert.match(report, /connect 〔/);
+    assert.doesNotMatch(report, /proxy\.example|7890/);
+    if (value.includes('@')) assert.doesNotMatch(report, /pw9/);
+  }
+});
+
+test('系统代理是 SOCKS 时写进报告', async t => {
+  assert.match((await start(t, { env: { KI_SYSTEM_PROXY: 'socks' } })).report, /代理：系统代理是 SOCKS，工具用不了/);
+  assert.match((await start(t, { env: {} })).report, /代理：没有用/);
+});
+
+test('用存着的编号登录不成时，提示怎样重新登记', async t => {
+  const hint = /%LOCALAPPDATA%.*KI-Arch-Check/;
+  for (const [code, expected] of [['timeout', true], ['invalid', true], ['denied', false], ['network', false]]) {
+    const { root, report } = await start(t); // 第一次登录成功，存下编号
+    assert.doesNotMatch(report, hint);
+    const again = await start(t, { root, login: fail(code) });
+    assert.equal(hint.test(again.report), expected, code);
+  }
+  assert.doesNotMatch((await start(t, { login: fail('timeout') })).report, hint); // 还没有编号
+});
+
+test('登录后突然崩溃：一句中文、写好报告、提示断开登录', t => {
+  const root = tempDir(t);
+  const script = `
+    const { main } = await import(${JSON.stringify(pathToFileURL(join(SPIKE, 'src', 'start.mjs')).href)});
+    const root = ${JSON.stringify(root)};
+    await main({
+      paths: { host: root + '/host.json', report: root + '/检查报告.md', temp: root, desktop: root, skills: root + '/.agents/skills' },
+      user: { name: 'zhangsan', home: '/home/zhangsan' },
+      login: async () => (${JSON.stringify(SESSION)}),
+      listModels: async () => [{ slug: 'gpt-6.1-sol' }],
+      startToolServer: () => new Promise(() => setTimeout(() => { throw new Error('boom ${SESSION.accessToken}'); }, 10)),
+    });`;
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
+  assert.equal(status, 1);
+  assert.equal(stderr, '');
+  assert.match(stdout, /检查中断/);
+  const report = readFileSync(join(root, '检查报告.md'), 'utf8');
+  assert.match(report, /没有完成，需要重跑/);
+  assert.match(report, /ChatGPT.*设置.*断开/);
+  assert.doesNotMatch(stdout + report, /boom|access-111/);
+  assert.deepEqual(readdirSync(root).filter(name => name.startsWith('ki-arch-check-')), []);
 });
 
 test('开始检查.cmd 的编码、换行和关键设置', () => {
@@ -179,6 +260,11 @@ test('开始检查.cmd 的编码、换行和关键设置', () => {
   assert.equal(lines[0], '@chcp 65001 >nul');
   assert.equal(lines.at(-1), 'pause');
   assert.ok(lines.includes('cd /d "%~dp0"'));
+  const before = (first, second) => assert.ok(text.indexOf(first) > 0 && text.indexOf(first) < text.indexOf(second), `${first} 在 ${second} 前面`);
+  before('del /q 检查报告.md', 'if not exist'); // 上一次的报告最先删
+  before('set "NODE_USE_ENV_PROXY="', 'node -e'); // 用户自己开过的先关掉，免得 Node 起不来
+  before('src\\system-proxy.mjs', 'set "NODE_USE_ENV_PROXY=1"');
+  before('set "NODE_USE_ENV_PROXY=1"', 'npm ci');
   // 每个提前退出的地方都先停住
   lines.forEach((line, index) => { if (/exit \/b/.test(line)) assert.equal(lines[index - 1].trim(), 'pause'); });
 });
@@ -195,9 +281,11 @@ test('在 Windows 上真的跑一遍开始检查.cmd', { skip: process.platform 
     const { NODE_USE_ENV_PROXY, NO_PROXY, HTTPS_PROXY } = process.env;
     writeFileSync('seen.json', JSON.stringify({ NODE_USE_ENV_PROXY, NO_PROXY, HTTPS_PROXY }));
   `);
-  const env = { ...process.env, NO_PROXY: 'intranet.example', HTTPS_PROXY: 'http://proxy.example:7890' };
+  writeFileSync(join(dir, '检查报告.md'), '上一次的');
+  const env = { ...process.env, NO_PROXY: 'intranet.example', HTTPS_PROXY: 'proxy.example:7890' };
   const { stdout, stderr } = spawnSync(`"${join(dir, CMD)}"`, { shell: true, env, input: '\r\n\r\n', encoding: 'utf8', timeout: 60_000 });
   assert.ok(existsSync(join(dir, 'seen.json')), stdout + stderr);
+  assert.equal(existsSync(join(dir, '检查报告.md')), false);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')), {
     NODE_USE_ENV_PROXY: '1', NO_PROXY: 'intranet.example,127.0.0.1,localhost', HTTPS_PROXY: 'http://proxy.example:7890',
   });

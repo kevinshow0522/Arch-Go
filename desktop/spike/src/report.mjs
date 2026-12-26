@@ -14,11 +14,13 @@ export function redact(text, secrets = []) {
   const known = secrets.filter(secret => typeof secret === 'string' && (secret.length > 2 || /[^\x00-\x7f]/.test(secret)));
   for (const secret of known.sort((a, b) => b.length - a.length)) clean = clean.replaceAll(secret, '〔已隐去〕');
   return clean
-    .replace(/\w+:\/\/[^\s"'，。）]+/g, '〔网址〕')
+    // 网址去掉主机和参数，留下接口路径
+    .replace(/\w+:\/\/[^\s/?#"'“”，。）]*/g, '〔网址〕')
+    .replace(/(〔网址〕[^\s?#"'“”，。）]*)[?#][^\s"'“”，。）]*/g, '$1')
     .replace(/[^\s"'<>，。：（）]+@[\w-]+(\.[\w-]+)+/g, '〔邮箱〕')
-    // 路径里可能有空格，所以一直删到引号或行尾
-    .replace(/(?:\b[A-Za-z]:|\\)[\\/][^"'“”\n]*/g, '〔路径〕')
-    .replace(/(?<![\w.〕])\/[^\s/"'“”]+\/[^"'“”\n]*/g, '〔路径〕');
+    // 文件路径里可能有空格，所以一直删到引号或行尾；/v1/responses 这类接口路径不算
+    .replace(/(?:\b[A-Za-z]:[\\/]|\\\\(?=[\w.?]))[^"'“”\n]*/g, '〔路径〕')
+    .replace(/(?<![\w.])(?:\/[a-z])?\/(?:home|Users|root|tmp|var|private|mnt|media|opt|etc|usr)\b[^"'“”\n]*/g, '〔路径〕');
 }
 
 // facts 是运行环境（名称 → 值），notes 是要用户留意的事

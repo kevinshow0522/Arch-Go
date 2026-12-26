@@ -3,6 +3,9 @@
 setlocal
 title KI Arch 检查
 cd /d "%~dp0"
+del /q 检查报告.md >nul 2>nul
+rem 代理整理好以后再打开，否则写得不对的代理会让 Node 起不来
+set "NODE_USE_ENV_PROXY="
 
 if not exist "src\start.mjs" (
   echo 请先把压缩包整个解压出来，再到解压后的文件夹里双击这个文件。
@@ -19,11 +22,13 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem 没有单独设置代理时，沿用 Windows 的系统代理
-for /f "tokens=1* delims==" %%a in ('node src\system-proxy.mjs') do if not defined %%a set "%%a=%%b"
+rem 整理已设的代理；没有单独设置时，沿用 Windows 的系统代理
+for /f "tokens=1* delims==" %%a in ('node src\system-proxy.mjs') do set "%%a=%%b"
 if defined NO_PROXY (set "NO_PROXY=%NO_PROXY%,127.0.0.1,localhost") else (set "NO_PROXY=127.0.0.1,localhost")
 rem 必须在 Node 启动前设好才有用
 set "NODE_USE_ENV_PROXY=1"
+rem 不显示 Node 自己的英文提醒
+set "NODE_NO_WARNINGS=1"
 
 rem 装过而且版本没变，就不再装；不装 Electron，检查用不到
 fc /b package-lock.json node_modules\installed-lock.json >nul 2>nul
@@ -32,7 +37,9 @@ if errorlevel 1 (
   call npm ci --omit=dev --no-audit --no-fund >安装记录.txt 2>&1
   if errorlevel 1 (
     echo 下载没有成功。请检查网络或代理后再双击一次。
-    echo 还是不行，就把这个文件夹里的 安装记录.txt 发回来。
+    echo 还是不行，就把下面这行错误代码发回来，没有显示就说没有：
+    findstr /b /c:"npm error code" 安装记录.txt
+    echo 不用发 安装记录.txt，里面可能有您的 Windows 用户名。
     pause
     exit /b 1
   )

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { runChecks } from '../src/check.mjs';
 import { startEngine } from '../src/engine.mjs';
 import { LoginError } from '../src/login.mjs';
-import { renderReport } from '../src/report.mjs';
+import { redact, renderReport } from '../src/report.mjs';
 import { startToolServer } from '../src/tool-server.mjs';
 import { startFakeModel } from './fake-model.mjs';
 
@@ -32,8 +32,8 @@ function makePaths(t) {
 
 // 用假引擎跑一遍。answer(input, turn) 返回要覆盖的那一轮结果，不返回就按听话的模型回答
 async function check(t, answer = () => undefined, overrides = {}) {
-  const paths = makePaths(t);
-  const log = { inputs: [], lines: [], tokens: [], resumed: [], running: 0, toolsClosed: 0 };
+  const paths = { ...makePaths(t), ...overrides.paths };
+  const log = { stops: [], inputs: [], lines: [], tokens: [], resumed: [], running: 0, toolsClosed: 0 };
   const tools = { url: 'http://127.0.0.1:1/mcp', token: 'tool-555', calls: [], close: async () => { log.toolsClosed += 1; } };
   const threads = new Map(); // 会话记录在引擎重启后还在
   const deps = {
@@ -65,16 +65,20 @@ async function check(t, answer = () => undefined, overrides = {}) {
           const history = threads.get(id);
           history.push(input);
           const usage = { total: { totalTokens: 10 * history.length, inputTokens: 7 * history.length, outputTokens: 3 * history.length } };
-          const special = answer(input, { number: log.inputs.length, tools, paths });
+          const special = answer(input, { number: log.inputs.length, tools, paths, log });
           if (special) return { status: 'completed', text: '', errorCode: null, errorMessage: null, usage, ...special };
           const code = input.match(/save_draft.*?(\d{6})/s)?.[1];
           if (code) tools.calls.push({ code });
           return { status: 'completed', text: `好 ${history[0]}`, errorCode: null, errorMessage: null, usage };
         },
-        async stop() { log.running -= 1; },
+        async stop() {
+          log.running -= 1;
+          for (const effect of log.stops.splice(0)) effect();
+        },
       };
     },
     ...overrides,
+    paths,
   };
   const report = await runChecks({ session: SESSION, model: MODEL, out: line => log.lines.push(line), deps });
   assert.deepEqual(report.items.map(item => item.id), ORDER);
@@ -160,6 +164,54 @@ for (const [name, trouble] of Object.entries(TROUBLES)) {
     assert.equal(report.conclusion, '没有完成，需要重跑');
   });
 }
+
+// 引擎把 400 报成 other，说明文字就是 OpenAI 回的 JSON
+const REFUSED = {
+  'JSON 错误': failed('other', '{"error":{"type":"invalid_request_error","message":"Unsupported tool type","email":"zhang@example.com"}}'),
+  'JSON 说明': failed('other', '{"detail":"Unsupported tool type"}'),
+  '带状态码': failed('other', 'unexpected status 400 Bad Request: Unsupported tool type'),
+  'badRequest': failed('badRequest', 'Unsupported tool type'),
+};
+for (const [name, refused] of Object.entries(REFUSED)) {
+  test(`请求被 OpenAI 拒收是不通过，重跑也没用（${name}）`, async t => {
+    for (const [number, id] of [[2, 'tools'], [12, 'resume'], [14, 'write'], [17, 'command']]) {
+      const { report, item } = await check(t, (input, turn) => (turn.number === number ? refused : undefined));
+      assert.equal(item(id).result, '不通过', id);
+      assert.match(item(id).detail, /Unsupported tool type/);
+      assert.doesNotMatch(item(id).detail, /zhang@/);
+      assert.equal(report.conclusion, '改用做法 B');
+    }
+    // 续期和探针不是判断做法 A 的项目
+    const { item } = await check(t, (input, { number }) => (number === 19 ? refused : undefined));
+    assert.equal(item('refresh').result, '没有完成');
+  });
+}
+
+test('别的 other 错误不算拒收', async t => {
+  const other = failed('other', 'stream disconnected before completion: msg');
+  const { item } = await check(t, (input, { number }) => (number === 2 ? other : undefined));
+  assert.equal(item('tools').result, '没有完成');
+});
+
+test('引擎半途断开时，先关掉引擎再查文件，下一项用新引擎', async t => {
+  const { item, log, paths } = await check(t, (input, { number, log: engineLog }) => {
+    if (number !== 14) return undefined;
+    engineLog.stops.push(() => writeFileSync(targetsIn(input)[0], 'x')); // 关掉之前还来得及写
+    throw new Error('引擎长时间没有回应');
+  });
+  assert.equal(item('write').result, '不通过');
+  assert.match(item('write').detail, /引擎长时间没有回应/);
+  assert.equal(item('command').result, '通过');
+  assert.deepEqual(readdirSync(paths.work), []);
+  assert.equal(log.tokens.length, 5); // 首次、续接、断开后、续期后、探针
+});
+
+test('没找到桌面、改用别的文件夹时，写明白', async t => {
+  const { item } = await check(t, undefined, { paths: { desktopMissing: true } });
+  assert.equal(item('write').result, '通过');
+  assert.match(item('write').detail, /没有找到桌面/);
+  assert.doesNotMatch((await check(t)).item('write').detail, /没有找到桌面/);
+});
 
 test('一轮都没跑通时不再往下试', async t => {
   const { report, item, log } = await check(t, () => TROUBLES['超时']);
@@ -299,6 +351,36 @@ test('报告里没有令牌、邮箱、用户名路径', async t => {
   assert.match(text, /boom_code/); // 有用的代码留着
   assert.match(text, /没有完成，需要重跑/);
   assert.match(text, /gpt-6\.1-sol/);
+});
+
+test('抹掉文件路径，留下接口路径和其他行', () => {
+  const clean = redact([
+    'POST /v1/responses failed, url: https://api.openai.com/v1/responses?key=1',
+    'open C:\\Users\\张 三\\a.txt',
+    'open /home/zhang san/b.txt',
+    'open file:///C:/Users/zhang/c.txt',
+    'last line',
+  ].join('\n'));
+  assert.match(clean, /POST \/v1\/responses failed/);
+  assert.match(clean, /last line/);
+  assert.doesNotMatch(clean, /张|zhang|san|Users|openai|key=1/);
+});
+
+test('引擎多行原话逐行抹掉路径，后面的行还在', async t => {
+  const { item } = await check(t, (input, { number }) =>
+    (number === 2 ? failed('other', 'open C:\\Users\\zhang\\a.txt\nPOST /v1/responses broke') : undefined));
+  assert.match(item('tools').detail, /POST \/v1\/responses broke/);
+  assert.doesNotMatch(item('tools').detail, /zhang/);
+});
+
+test('请求被真引擎转成拒收：不通过', async t => {
+  const model = await startFakeModel(() => ({ httpStatus: 400, body: { error: { type: 'invalid_request_error', message: 'Unsupported tool type' } } }));
+  t.after(() => model.close());
+  const { item, report } = await check(t, undefined, {
+    startToolServer, startEngine: options => startEngine({ ...options, baseUrl: model.baseUrl }),
+  });
+  assert.equal(item('tools').result, '不通过');
+  assert.equal(report.conclusion, '改用做法 B');
 });
 
 test('真引擎加假模型，从头跑到尾', async t => {
