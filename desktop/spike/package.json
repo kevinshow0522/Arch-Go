@@ -1,0 +1,15 @@
+{
+  "name": "ki-desktop-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@openai/codex": "0.180.0"
+  }
+}
