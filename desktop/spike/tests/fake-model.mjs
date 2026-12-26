@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 
 // 假的 Responses 接口：每个请求按顺序回一个输出项。
 // 特殊步骤：{httpStatus, body} 返回错误；{hang: true} 一直不回。
+// steps 也可以是函数：按请求内容给出这一步，用于有子代理同时来请求时。
 export async function startFakeModel(steps) {
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -11,7 +12,7 @@ export async function startFakeModel(steps) {
     for await (const chunk of req) chunks.push(chunk);
     requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
     const id = `resp_${requests.length}`;
-    const step = steps[requests.length - 1]
+    const step = (typeof steps === 'function' ? steps(requests.at(-1)) : steps[requests.length - 1])
       ?? { httpStatus: 400, body: { error: { message: '假模型没有更多步骤' } } };
     if (step.hang) return;
     if (step.httpStatus) {
