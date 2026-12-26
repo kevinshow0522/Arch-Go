@@ -106,9 +106,10 @@ export class ProjectService extends WorkflowStore {
    this.scope(p.id,t.subproject_id);
    const auth=this.authorizationFor(t,a.authorization_record_id),body=recordBody(auth);
    if(previous.subproject_id!==t.subproject_id&&body.subproject_id!==t.subproject_id)throw new Error('授权未明确目标子项目。');
+   const inputs=body.input_refs.map(ref=>this.resolveEvidence(p.id,ref));
    if(a.record_ids)t.record_refs=a.record_ids.map(id=>{
     const r=this.scoped(p.id,id);
-    if(!active(r)||!body.input_refs.some(ref=>ref.id===id&&ref.version===r.version))throw new Error('补绑输入须列在授权 input_refs 中且版本有效。');
+    if(!active(r)||!inputs.some(ref=>ref.id===id&&ref.version===r.version))throw new Error('补绑输入须列在授权 input_refs 中且版本有效。');
     return {id,version:r.version};
    });
    t.tags=(t.tags??[]).filter(s=>!/^包[:：]/.test(s));
@@ -140,7 +141,8 @@ export class ProjectService extends WorkflowStore {
    if(u.status!=='completed'||u.result_scope?.draft_only)blockers.push('上游任务未正式结案 '+u.id);
    else if(cross&&!confirmed&&!progress.workflow_tasks.find(x=>x.id===u.id)?.confirmed)blockers.push('跨段上游未确认 '+u.id);
   }
-  for(const ref of [...t.record_refs,...b.input_refs]){
+  const inputs=b.input_refs.map(ref=>this.resolveEvidence(t.project_id,ref));
+  for(const ref of [...t.record_refs,...inputs]){
    const r=this.scoped(t.project_id,ref.id);
    if(!reference(r)&&(!active(r)||r.version!==ref.version))blockers.push('输入记录已变化，请刷新依据或更新授权 '+r.id);
   }
@@ -176,6 +178,7 @@ export class ProjectService extends WorkflowStore {
   if(!a.executor)throw new Error('必须明确执行者。');
   if(['prepared','message_accepted'].includes(a.status))throw new Error('续接不能重置为准备状态。');
   if(a.status!=='in_progress'&&a.status!=='completed'){
+   if(!t.execution&&a.status==='cancelled'&&!['completed','cancelled'].includes(t.status))return;
    if(!t.execution)throw new Error('任务尚未开工。');
    return; // A revoked authorization must not prevent a safe handoff.
   }

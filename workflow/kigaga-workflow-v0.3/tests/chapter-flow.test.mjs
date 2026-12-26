@@ -160,3 +160,29 @@ test('只有上游版本变动且正文相同的复核重存保留原确认',t=>
  save(a,{result:{...result,narrative:'修改正文'},review_note:'调整'});
  assert.equal(progress().workflow_tasks[0].confirmed,false);
 });
+
+test('待开工和已暂停任务可取消，执行中取消仍需本轮交接',t=>{
+ const {task,start,cp,rec}=fixture(t);
+ const unused=task('W5.1');
+ assert.equal(cp(unused,'cancelled').status,'cancelled');
+ const active=task(),id=start(active).execution.id;
+ assert.throws(()=>cp(active,'cancelled'),/交接/);
+ const h=rec('handoff',{task_ids:[active.id],work_package:active.work_package,from:'gpt',to:'any',done:'暂停',execution_id:id});
+ cp(active,'paused',{handoff_record_id:h.id});
+ assert.equal(cp(active,'cancelled').status,'cancelled');
+});
+test('授权输入沿有效确认链续接，不改写原授权，撤回确认仍阻止存稿',t=>{
+ const {s,project_id,task,auth,start,save,finish,confirm,cp,ctx,rec}=fixture(t);
+ const a=task('W1.1',{tags:['条目:01.1']});start(a);save(a);finish(a);
+ const first=confirm(a,'01.1'),open=task('W1.2',{record_ids:[first.id]});
+ const approval=auth(open,{input_refs:[{id:first.id,version:first.version}]});
+ cp(open,'in_progress',{authorization_record_id:approval.id});
+ confirm(a,'01.1');
+ const latest=confirm(a,'01.1');
+ assert.equal(ctx(open).task_readiness.can_save_draft,true);
+ cp(open,'in_progress');save(open);
+ assert.equal(s.getTask(open.id).record_refs[0].id,latest.id);
+ assert.equal(s.getRecord({project_id,record_id:approval.id}).content,approval.content);
+ rec('decision',JSON.parse(latest.content),{record_id:latest.id,expected_version:latest.version,source:'撤回',status:'retired'});
+ assert.throws(()=>cp(open,'in_progress',{refresh_evidence:true,acknowledge_changes:true}),/输入记录已变化/);
+});

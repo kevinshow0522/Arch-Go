@@ -101,7 +101,7 @@ export class WorkflowStore extends ProjectStore {
     if(ref&&(ref.task_id===confirmation.task_id||confirmation.item&&ref.item===confirmation.item)&&previous.subproject_id===(a.subproject_id??null))replaced.push(previous);
    }
   }
-  const r={id:old?.id??randomUUID(),project_id:a.project_id,kind:a.kind,subproject_id:a.subproject_id??null,title:a.title,content:a.content,status:a.status,source:a.source,version:(old?.version??0)+1,created_at:old?.created_at??now(),updated_at:now(),...(a.replaced_by?{replaced_by:a.replaced_by}:{}),...(a.artifact?{artifact:a.artifact}:{})};
+  const r={id:old?.id??randomUUID(),project_id:a.project_id,kind:a.kind,subproject_id:a.subproject_id??null,title:a.title,content:a.content,status:a.status,source:a.source,version:(old?.version??0)+1,created_at:old?.created_at??now(),updated_at:now(),...(a.replaced_by?{replaced_by:a.replaced_by,replaced_by_version:a.replaced_by_version}:{}),...(a.artifact?{artifact:a.artifact}:{})};
   if(old)this.db.prepare('UPDATE workflow_records SET payload=? WHERE id=?').run(json(r),r.id);
   else this.db.prepare('INSERT INTO workflow_records VALUES(?,?,?,?)').run(r.id,r.project_id,r.kind,json(r));
   this.db.prepare('INSERT INTO workflow_record_versions VALUES(?,?,?)').run(r.id,r.version,json(r));
@@ -114,7 +114,7 @@ export class WorkflowStore extends ProjectStore {
     t.record_refs=t.record_refs.map(ref=>ref.id===previous.id?{id:r.id,version:r.version}:ref);
     t.state_version++;this.putTask(t);
    }
-   this.writeRecord({...previous,record_id:previous.id,expected_version:previous.version,status:'retired',replaced_by:r.id});
+   this.writeRecord({...previous,record_id:previous.id,expected_version:previous.version,status:'retired',replaced_by:r.id,replaced_by_version:r.version});
   }
   const body=recordBody(r),affects=body.affects;
   const referenceOnly=['mainline','handoff','note'].includes(r.kind)||body.purpose==='work_authorization';
@@ -216,6 +216,20 @@ export class WorkflowStore extends ProjectStore {
   if(out.revision===before.revision)return this.getTask(raw.task_id);
   const t={...normalize(out),updated_at:now(),record_refs:before.record_refs,...(before.executor?{executor:before.executor}:{}),status:['prepared','message_accepted','completed'].includes(before.status)?'in_progress':before.status,state_version:before.state_version+1};this.putTask(t);this.bump(t.project_id);this.invalidate(t.project_id,v=>v.dependencies.some(d=>d.task_id===t.id),`上游任务 ${t.id} 成果更新为版本 ${t.revision}`);return this.getTask(t.id);
  });}
+ // Keep the original authorization immutable. Only a server-recorded replacement
+ // may advance a pinned confirmation without an explicit evidence refresh.
+ resolveEvidence(projectId,ref,{refresh=false}={}){
+  let r=this.scoped(projectId,ref.id),version=ref.version;
+  const visited=new Set();
+  while(r.kind==='decision'&&r.status==='retired'&&r.replaced_by){
+   if(!refresh&&r.version!==version+1)break;
+   if(visited.has(r.id))throw new Error('确认记录接替关系成环。');
+   visited.add(r.id);
+   version=r.replaced_by_version??1;
+   r=this.scoped(projectId,r.replaced_by);
+  }
+  return {id:r.id,version:refresh?r.version:version};
+ }
  checkpointTask(raw){assertMethodVersion(raw.method_version);const a=schema.checkpointTask.parse(raw);return this.once(a,()=>{
   const t=this.getTask(a.task_id);const p=this.project(t.project_id);
   if(t.state_version!==a.expected_state_version||p.context_version!==a.expected_context_version)throw new Error(`任务或项目上下文版本已变化，请重新读取后合并。state_version=${t.state_version}, context_version=${p.context_version}`);
@@ -223,15 +237,7 @@ export class WorkflowStore extends ProjectStore {
   if(a.refresh_evidence){
    const original=JSON.stringify([t.record_refs,t.materials.map(m=>m.version),t.dependencies]);
    t.materials=t.materials.map(m=>{const {id,title,content,source,version}=this.scoped(p.id,m.id,'materials');return {id,title,content,source,version};});
-   t.record_refs=t.record_refs.map(ref=>{
-    let r=this.scoped(p.id,ref.id);
-    const visited=new Set();
-    while(r.status==='retired'&&r.replaced_by){
-     if(visited.has(r.id))throw new Error('确认记录接替关系成环。');
-     visited.add(r.id);r=this.scoped(p.id,r.replaced_by);
-    }
-    return {id:r.id,version:r.version};
-   });
+   t.record_refs=t.record_refs.map(ref=>this.resolveEvidence(p.id,ref,{refresh:true}));
    t.dependencies=t.dependencies.map(d=>({task_id:d.task_id,revision:this.getTask(d.task_id).revision}));
    if(t.result&&original!==JSON.stringify([t.record_refs,t.materials.map(m=>m.version),t.dependencies]))t.review_required=true;
   }

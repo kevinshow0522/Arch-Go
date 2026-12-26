@@ -230,8 +230,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/src/project-service.mjs",
-      "bytes": 17708,
-      "sha256": "199af970572180e0fc363fe7b8dffd7cf272f8f69921015cb4d1c653c1708be0"
+      "bytes": 17943,
+      "sha256": "a87d0cbc7279c4d0b168a5bc229b80b1a4d42024368502fd3fbe36a4fa72626e"
     },
     {
       "path": "kigaga-workflow-v0.3/src/project-storage.mjs",
@@ -290,8 +290,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/src/workflow-store.mjs",
-      "bytes": 32829,
-      "sha256": "b39d128de85c63848900d0aca4151447278b62a16af2b372719ee8be94de9176"
+      "bytes": 33292,
+      "sha256": "58a6ee44670f8969c1b260761d5ee4073f50b2ada144f128145b74adfdf0bd84"
     },
     {
       "path": "kigaga-workflow-v0.3/start-tunnel-windows.cmd",
@@ -300,8 +300,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/chapter-flow.test.mjs",
-      "bytes": 10412,
-      "sha256": "4060f6fb9a52a53a919af1c069cb1bd8b388f13a318ea9d46a25007a8f26b962"
+      "bytes": 11993,
+      "sha256": "ecaf83f85233f762df800b355d536283da49574fa8a8533b810b148ca660af74"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/confirmation-scope.test.mjs",
