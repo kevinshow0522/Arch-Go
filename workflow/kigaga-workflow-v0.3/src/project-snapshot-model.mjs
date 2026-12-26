@@ -1,11 +1,10 @@
-(function(){'use strict';
 const array=value=>Array.isArray(value)?value:[];
 const strings=value=>array(value).map(x=>typeof x==='string'?x:x?.text||x?.title||'').filter(Boolean);
 const requirement=value=>/^补齐|^核心/.test(value)?'c':/^沿用/.test(value)?'k':/^(先不做|不适用)/.test(value)?'s':'o';
 const hasResult=task=>!!(task.result&&(task.result.narrative||strings(task.result.facts).length||strings(task.result.actions).length));
 const depth=content=>String(content||'').split(/\r?\n/,1)[0].match(/服务深度\s*[:：]\s*([0abc])(?=\s|[；;，,]|$)/)?.[1]||null;
 
-function createProjectWorkbench(snapshot,method){
+export function createProjectSnapshotModel(snapshot,method){
  const project=snapshot.project||{},pid=project.id;
  const records=array(snapshot.records).concat(snapshot.project_catalog?[snapshot.project_catalog]:[])
   .filter(r=>r&&(!pid||!r.project_id||r.project_id===pid));
@@ -110,5 +109,3 @@ function createProjectWorkbench(snapshot,method){
   coreTotal:core.length+backfill.length,coreResults:core.filter(i=>itemCredit[i.id]).length,
   catalogVersion:record?.version||null};
 }
-
-window.KiGAGAProjectRuntime={createProjectWorkbench};})();

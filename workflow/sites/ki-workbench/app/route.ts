@@ -1,4 +1,4 @@
-import html from "../workbench/page.html?raw";
+// Retire the old page without redirecting browsers to project data.
 export function GET() {
-  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  return new Response(null, { status: 410, headers: { "Cache-Control": "no-store" } });
 }

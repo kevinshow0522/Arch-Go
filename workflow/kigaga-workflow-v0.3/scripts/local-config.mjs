@@ -40,7 +40,7 @@ export function configureLocal({root,nodePath,dbPath}) {
     '',
     '本地参数已准备，不代表 ChatGPT 或安全隧道已经连接。',
     '先在原生对话检查 kg_find_projects、kg_get_context、kg_checkpoint_task。',
-    '工作台仅使用已配置的云端侧栏入口；本地服务不提供页面入口。',
+    '本地和云端仅提供项目数据接口，旧工作台已移除。',
     'kg_open_workbench 仅返回兼容数据快照。',
     '',
     '下一步：阅读 docs/local-deployment.md 的「接入当前 GPT 对话」。',

@@ -1,4 +1,4 @@
-export function workbench118Fixture(){
+export function projectSnapshot(){
  const pid='118-project';
  const result=(title,questions=[])=>({title,narrative:'依据当前资料形成的判断。',facts:['底稿已核读'],assumptions:[],questions,actions:['按本轮范围续接']});
  const task=(id,tags,extra={})=>({id,project_id:pid,instruction:id,output:id,status:'completed',revision:1,state_version:1,stage_ids:[],tags,materials:[],history:[],checkpoint:{done:[],checks:['本轮核读检查'],next:'继续',blockers:[]},...extra});
