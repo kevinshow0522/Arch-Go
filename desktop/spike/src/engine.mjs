@@ -11,7 +11,7 @@ const DISABLED_FEATURES = [
   'multi_agent', 'image_generation', 'view_image', 'memories',
 ];
 const INHERITED_ENV = [
-  'PATH', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE',
+  'PATH', 'SystemRoot', 'TEMP', 'TMP',
   'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy',
 ];
 const THREAD_LIMITS = { approvalPolicy: 'never', sandbox: 'read-only' };
@@ -32,7 +32,10 @@ export async function startEngine({
   const childEnv = {};
   for (const key of INHERITED_ENV) if (env[key] !== undefined) childEnv[key] = env[key];
   Object.assign(childEnv, {
+    // 引擎看不到用户自己的目录，里面的个人技能等不会进提示词
     CODEX_HOME: home,
+    HOME: home,
+    USERPROFILE: home,
     ACCESS_TOKEN: accessToken,
     KI_TOKEN: tools.token,
     NO_PROXY: '127.0.0.1,localhost',
@@ -68,6 +71,9 @@ function configArgs(baseUrl, toolsUrl) {
     approval_policy: text('never'),
     sandbox_mode: text('read-only'),
     web_search: text('disabled'),
+    'skills.bundled.enabled': 'false',
+    // Windows 上引擎不按 USERPROFILE 找用户目录，所以技能清单整段关掉
+    'skills.include_instructions': 'false',
     ...Object.fromEntries(DISABLED_FEATURES.map(name => [`features.${name}`, 'false'])),
   };
   return Object.entries(settings).flatMap(([key, value]) => ['-c', `${key}=${value}`]);
