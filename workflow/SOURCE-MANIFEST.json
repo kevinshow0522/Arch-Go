@@ -445,8 +445,8 @@
     },
     {
       "path": "sites/ki-workbench/README.md",
-      "bytes": 3198,
-      "sha256": "82b1a26fd6c9ab17fe4c84f728facf64a677f828076eaec8e76bfc8dfa72d7f8"
+      "bytes": 1315,
+      "sha256": "f1f9fd6ac07e38a973b25f042a8af8f0b607d4a890d88e084493d67cc2d66fb9"
     },
     {
       "path": "sites/ki-workbench/app/api/artifacts/[id]/route.ts",
@@ -890,8 +890,8 @@
     },
     {
       "path": "sites/ki-workbench/lib/mcp.mjs",
-      "bytes": 6208,
-      "sha256": "9c85e57ff0541c0df801ea9fa7a0527c919840c472dddb35b350ee38e0cd89bf"
+      "bytes": 6397,
+      "sha256": "17ae82f6ac96954b560acc8c53199fb2a9247f0fceed306e2f563829fda518de"
     },
     {
       "path": "sites/ki-workbench/lib/publication-service.mjs",
@@ -1020,8 +1020,8 @@
     },
     {
       "path": "sites/ki-workbench/tests/data-only.test.mjs",
-      "bytes": 1678,
-      "sha256": "1658b80ab2391db93c3910ae409078953a1a3061b1e76f53f616fdb4ec8f1a7e"
+      "bytes": 1830,
+      "sha256": "d580ff4fcd567aa41566a83aa18a58bc9bbccd3252f657a5e0c301369f53b837"
     },
     {
       "path": "sites/ki-workbench/tests/publication.test.mjs",

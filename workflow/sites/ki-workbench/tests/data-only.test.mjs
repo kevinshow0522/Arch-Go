@@ -31,7 +31,11 @@ test('保留数据工具，移除侧栏、资源及旧版界面调用', async ()
       assert.deepEqual(result.tools.map(t=>t.name).sort(), [
         'ki_cloud_get_project','ki_cloud_list_projects','ki_cloud_publish_artifact','ki_cloud_publish_progress'
       ]);
-      for (const t of result.tools) assert.equal(t._meta?.ui,undefined);
+      for (const t of result.tools) {
+        assert.deepEqual(t._meta.ui,{visibility:['model']});
+        assert.equal(t._meta['openai/widgetAccessible'],false);
+        assert.equal(t._meta['openai/ui'],undefined);
+      }
     } else assert.deepEqual(result.capabilities,{tools:{}});
   }
   for (const name of ['resources/list','resources/read']) {

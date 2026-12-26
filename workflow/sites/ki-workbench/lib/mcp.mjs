@@ -6,6 +6,10 @@ export const toolList=[
  {name:'ki_cloud_publish_progress',description:'在用户授权后，发布当前项目的只读进度与成果快照。保留source_id/project_id、真实source_version与来源更新时间；expected_publication_revision取刚读到的云端revision，首次为0。快照project.id必须等于project_id。任务状态、确认与作者必须来自真实记录，不得为展示补造。此操作不回写项目库、不执行本地软件，也不代表设计验收。',annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true},inputSchema:{type:'object',properties:{request_id:string,source_id:string,project_id:string,source_version:int,source_updated_at:{type:'string',format:'date-time'},expected_publication_revision:int,snapshot:{type:'object',description:'project、tasks、records、chapter_summaries、handoffs，沿用项目服务的只读快照结构。不得包含凭据或绝对文件路径。'}},required:['request_id','source_id','project_id','source_version','source_updated_at','expected_publication_revision','snapshot'],additionalProperties:false}},
  {name:'ki_cloud_publish_artifact',description:'将用户选定的展示成果保存到云端，最多6MB。仅上传本次授权的成果文件。先发布项目进度，传原始文件Base64与准确类型，保留任务和成果版本；同一请求编号可安全重试。图片/PDF可查看，其他类型下载。不改本地文件、不作设计确认。',annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true},inputSchema:{type:'object',properties:{request_id:string,source_id:string,project_id:string,task_id:string,result_revision:int,title:string,file_name:string,mime_type:string,content_base64:string},required:['request_id','source_id','project_id','title','file_name','mime_type','content_base64'],additionalProperties:false}}
 ];
+// A cached sidebar must not retain access to project data or publication tools.
+for (const tool of toolList) {
+ tool._meta = {'openai/widgetAccessible':false,ui:{visibility:['model']}};
+}
 export async function mcp(request,db,bucket){
  const origin=request.headers.get('Origin');if(origin&&origin!==new URL(request.url).origin)return new Response('Origin not allowed',{status:403});
  if(!/application\/json/i.test(request.headers.get('Content-Type')||''))return new Response('JSON required',{status:415});
