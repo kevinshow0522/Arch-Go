@@ -49,6 +49,8 @@ npm test
 
 本地构建只编译共享 UI 资产，既不创建离线预览，也不注册第二个工作台。日常操作在对话中完成。配置现有项目库与 MCP 客户端见 [本地部署](kigaga-workflow-v0.3/docs/local-deployment.md)。测试使用独立临时库；不要把真实项目目录用作测试目录。
 
+项目服务已接入执行规则 1。双端读写、旧项目补绑、重启续接和单项目工作台发布见[连接说明](kigaga-workflow-v0.3/docs/local-deployment.md)。更新后要重新连接宿主，核对 `execution_policy_version=1`。本地保存与云端同步各有回执。
+
 ## 云端 UI
 
 从 `workflow/sites/ki-workbench` 运行：

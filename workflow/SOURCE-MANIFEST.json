@@ -5,13 +5,13 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 44771,
-      "sha256": "8cf6d0f9ef617f7c37a7b8c90690aa2aff75291df740ea25765c534fe23c2c28"
+      "bytes": 45478,
+      "sha256": "77233d14538e9b7a2154d23b2081cb1e3e407e78d40b30f7a188c342f3dff0fc"
     },
     {
       "path": "README.md",
-      "bytes": 5888,
-      "sha256": "73834e2e07ed3595b2efe46c88fa8a0f0b3ec9b1fdc46bb1398da595ec7f746b"
+      "bytes": 6180,
+      "sha256": "f0987fa7e0aa7dbe4eae662fd3b569233932de01393ae9e55a4122abf58d82dc"
     },
     {
       "path": "kigaga-workflow-v0.3/.gitattributes",
@@ -50,8 +50,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/assets/workbench.html",
-      "bytes": 682454,
-      "sha256": "78d50197cae984c6fa355093b380980c981eee6465ad3d233bcc1170f94aea1a"
+      "bytes": 682498,
+      "sha256": "19f35601a1f106a5322ceaeb6125d14df5ea8cf9d4301d44e34843028a63234a"
     },
     {
       "path": "kigaga-workflow-v0.3/check-windows.cmd",
@@ -70,8 +70,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/docs/local-deployment.md",
-      "bytes": 1807,
-      "sha256": "e9d236c29fd30d4ed134c7f319521f5d4d482d281141c0cf73c72d1b39ce42cd"
+      "bytes": 5810,
+      "sha256": "a52f06c2e998d1fae4558a062d174dd99eeb1ee5941d3e758bb762f6011b3a59"
     },
     {
       "path": "kigaga-workflow-v0.3/package-lock.json",
@@ -125,8 +125,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/local-probe.mjs",
-      "bytes": 3650,
-      "sha256": "3fc98f78a4d2752fb6adbb35dbf310d03c96a695dc8e4fc71766906d4ba3ec8f"
+      "bytes": 4294,
+      "sha256": "2ef45424663379d165ad0fc7090b7a50fb8422325605d0a8b19373eb435e3a75"
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/method-catalog.mjs",
@@ -137,6 +137,11 @@
       "path": "kigaga-workflow-v0.3/scripts/migrate-project-data.mjs",
       "bytes": 3411,
       "sha256": "6ef21a2f810539ba95094b94a37c845d12367a67f5bedbae7871d3fecb121f1d"
+    },
+    {
+      "path": "kigaga-workflow-v0.3/scripts/probe-task.mjs",
+      "bytes": 1202,
+      "sha256": "a0b64ac170377d8ff9453cacaf5219891b21e0170bf024b917606e0b70d87fec"
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/run-tunnel-background.ps1",
@@ -195,8 +200,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/src/context.mjs",
-      "bytes": 1847,
-      "sha256": "384f40be3b47c53222ba072132272de1cff2d77411e6b5105cd562432f35e77d"
+      "bytes": 2446,
+      "sha256": "4d33619f05bee4453c61cd656568957ace49a6a36db0a286f731bd33af1e311a"
     },
     {
       "path": "kigaga-workflow-v0.3/src/contracts.mjs",
@@ -206,7 +211,7 @@
     {
       "path": "kigaga-workflow-v0.3/src/method-version.mjs",
       "bytes": 390,
-      "sha256": "8476a3a6bd74f6d15a4d48a3fa0e43bdfaa8e2fdfb2b94e3b69ce0a99071c7ee"
+      "sha256": "c4dd5e2037a50c54c972087275fe77c00591d4582ce5f3b2785739aeb88fbb03"
     },
     {
       "path": "kigaga-workflow-v0.3/src/project-files.mjs",
@@ -215,13 +220,18 @@
     },
     {
       "path": "kigaga-workflow-v0.3/src/project-progress.mjs",
-      "bytes": 8533,
-      "sha256": "b05244b3f346a5ff6b954ce5a6bd4d04d862e0c53746ed402e6dcb6c201848c8"
+      "bytes": 8573,
+      "sha256": "6092f3321b9bd482897ca3759a20b806b12e5f5a86073f14fc2a320f9c65151d"
     },
     {
       "path": "kigaga-workflow-v0.3/src/project-read-api.mjs",
       "bytes": 3254,
       "sha256": "7e12180502903b99d3a9188c0d0de6cfe15efee1b278d023bc2049ee868dad51"
+    },
+    {
+      "path": "kigaga-workflow-v0.3/src/project-service.mjs",
+      "bytes": 17708,
+      "sha256": "199af970572180e0fc363fe7b8dffd7cf272f8f69921015cb4d1c653c1708be0"
     },
     {
       "path": "kigaga-workflow-v0.3/src/project-storage.mjs",
@@ -240,8 +250,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/src/server.mjs",
-      "bytes": 15861,
-      "sha256": "d79cea52c4c6243d99991335d1914881cf5813819674153b3e03ad2d09f73028"
+      "bytes": 18445,
+      "sha256": "65a965d61f2778f031f8d3dfe1c7f7a218f225afacb4563a872b4e5cfb73d484"
     },
     {
       "path": "kigaga-workflow-v0.3/src/stages.mjs",
@@ -255,8 +265,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/src/store.mjs",
-      "bytes": 8379,
-      "sha256": "ec896554788c00539e39a662a174159e2bb5c37a749e8205311817a395f0802f"
+      "bytes": 8416,
+      "sha256": "1044622b4569627ca26f507b33677bb2e7f0d23df25c36e3c84692ba4aa7d626"
     },
     {
       "path": "kigaga-workflow-v0.3/src/workbench-icons.mjs",
@@ -264,24 +274,34 @@
       "sha256": "dedb3cdd94b84fcf768a9c458bebfd993fd28751ff5f45785302c83dc4ca5f2a"
     },
     {
+      "path": "kigaga-workflow-v0.3/src/workbench-sync.mjs",
+      "bytes": 5987,
+      "sha256": "1f83b48a6d5880aa855324bb9bd1e0aa70022951576ccd9d3f6923d61f4e5585"
+    },
+    {
       "path": "kigaga-workflow-v0.3/src/workflow-contracts.mjs",
-      "bytes": 4720,
-      "sha256": "ed578bb19f9242bb3ca5f91f6214f39b22a9d3238989da2aef21326267e83c0e"
+      "bytes": 5231,
+      "sha256": "0cbb543db11831528c139e5372b550cdf5d02753ed99b692b53b262dee138592"
     },
     {
       "path": "kigaga-workflow-v0.3/src/workflow-records.mjs",
-      "bytes": 4942,
-      "sha256": "6db9ef687fbcf394d9f0df3706523b9b93477ccf74cc9b23ecbdb775d47a12b3"
+      "bytes": 5350,
+      "sha256": "0c3636cc5479e085e31cfa3c76426166b56fd5ddd029719409d95aa5c4b04aaf"
     },
     {
       "path": "kigaga-workflow-v0.3/src/workflow-store.mjs",
-      "bytes": 30255,
-      "sha256": "9239786634ba20a1c8177009a0e8186c9f4cc21ba0e57f647f934e497984c358"
+      "bytes": 32829,
+      "sha256": "b39d128de85c63848900d0aca4151447278b62a16af2b372719ee8be94de9176"
     },
     {
       "path": "kigaga-workflow-v0.3/start-tunnel-windows.cmd",
       "bytes": 287,
       "sha256": "a7a42c559410bcd9421a7c34ba76a547fea261d1945d81ffb1bab060b94b5776"
+    },
+    {
+      "path": "kigaga-workflow-v0.3/tests/chapter-flow.test.mjs",
+      "bytes": 10412,
+      "sha256": "4060f6fb9a52a53a919af1c069cb1bd8b388f13a318ea9d46a25007a8f26b962"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/confirmation-scope.test.mjs",
@@ -290,8 +310,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/dashboard-integration.test.mjs",
-      "bytes": 3931,
-      "sha256": "c06d533eb82d0cfbaa168cd3dc61f50b573b20e29e4e026de9046066a9d0f4d0"
+      "bytes": 4231,
+      "sha256": "5c24ab01a42b71464b057682c5a3af988d8501453416f9126dcddab86a6f4fdf"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/dashboard.test.mjs",
@@ -305,8 +325,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/dual-interface.test.mjs",
-      "bytes": 6664,
-      "sha256": "68530c215f17144b978588bf068d013d207fe826d3257f6aed1cf3e962853b4e"
+      "bytes": 7786,
+      "sha256": "edff1aae23a7feb27d8b4a82da1b9589111f61e00a1bd9e6b335ef2fb293e3ba"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/fixtures/workbench-118.mjs",
@@ -350,8 +370,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/mcp.test.mjs",
-      "bytes": 3912,
-      "sha256": "ab2e35af68c1844f55db1c743888dcd335fbf572b1f78bc645ce9558616c4931"
+      "bytes": 4081,
+      "sha256": "74c1ec1f817ae4f252bc6d1aec0e1400a4c849d718590f167a57f04cdde185cc"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/method-catalog-v04.test.mjs",
@@ -400,8 +420,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/process-workflow.test.mjs",
-      "bytes": 13360,
-      "sha256": "348315e819a97b0608cf5d88f52f5e7cdc28998fc4243ca893254a439d52a1d1"
+      "bytes": 13391,
+      "sha256": "65660e75e7f7df852d0efbcd94d75bfa5cb246534957ee55e5716dc77e7d605f"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/project-cooperation.test.mjs",
@@ -415,13 +435,13 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/project-storage.test.mjs",
-      "bytes": 5169,
-      "sha256": "54723a2b6bfec61798ddbfdec2f40fc3946c3c9428c11efc97082a922b30b52c"
+      "bytes": 5286,
+      "sha256": "bb20f4d12daa5bf4d9bf33032d0607959594f704e9bd9406166d48bb96fa4414"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/project-switch-browser.mjs",
-      "bytes": 7565,
-      "sha256": "0d0b92c4f677933fdfc37315003e5513d1a7b483c3f8c35d81b19034ff7f546c"
+      "bytes": 7826,
+      "sha256": "2b0f59a7efd5a8d4953521bb76e7c0a7f28e0527d702ccad49f9df17bf03d5ea"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/project-workbench-service.test.mjs",
@@ -437,6 +457,11 @@
       "path": "kigaga-workflow-v0.3/tests/review-regressions.test.mjs",
       "bytes": 5869,
       "sha256": "4dadd8abf8b8267bcca2035cd9947337b3d0e1a9b03ecc0d3a45803f03e572fe"
+    },
+    {
+      "path": "kigaga-workflow-v0.3/tests/service-publication.test.mjs",
+      "bytes": 6248,
+      "sha256": "68715311a48cc110789dee9049ebe02208d15c829cf52539ead8c5e706f706e4"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/sidebar-entrypoints.test.mjs",
@@ -495,8 +520,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/tests/workflow-mcp.test.mjs",
-      "bytes": 8324,
-      "sha256": "22db8fccb7af5c836bc1a9d8658ed210cb6957b2a20752eb1449ae23f3855aa5"
+      "bytes": 8508,
+      "sha256": "1562c390ed2cfb79dddd5ae3927098066f0c26cf3894cfa2f942334dc77a8d0f"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/workflow.test.mjs",
@@ -530,8 +555,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/web/flow.mjs",
-      "bytes": 5715,
-      "sha256": "bc23373a6c349849c99b50d08180c170514fbb00dce2faa5fc1d9e2fa1fb5f89"
+      "bytes": 6205,
+      "sha256": "56c8d699deee90d7cc012f6c9a0b6c4e43fa8d1268bcdb0ed230d3995f144f37"
     },
     {
       "path": "kigaga-workflow-v0.3/web/presentation.mjs",
@@ -545,8 +570,8 @@
     },
     {
       "path": "kigaga-workflow-v0.3/web/project-workbench.mjs",
-      "bytes": 9558,
-      "sha256": "31919c383202b981d1ee3234b251730de6aa5488b85ab236c14435cb9ab71426"
+      "bytes": 9607,
+      "sha256": "dba9ea784120997c021bacb02cd72326d4ebc24da4cc71eda1b7a8588aed4654"
     },
     {
       "path": "kigaga-workflow-v0.3/web/style.css",
@@ -1120,8 +1145,8 @@
     },
     {
       "path": "sites/ki-workbench/public/workbench-runtime.js",
-      "bytes": 9637,
-      "sha256": "b00903a0505358235412c37269e876495736107b9a9c94e8d045abcae1017224"
+      "bytes": 9686,
+      "sha256": "822ce46569abaa3fa8c5a5fd2421379cf1d0d40880dcb9d0adcf8eace158db26"
     },
     {
       "path": "sites/ki-workbench/raw.d.ts",
@@ -1376,7 +1401,7 @@
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
       "bytes": 44641,
-      "sha256": "3d262a56d31682e5136ca8e8c5e15150767702e901b2cdbbb48dc535a5e4f412"
+      "sha256": "6666217d48c7335278a26e88f9ca1e91bb676a77eac65f16237b499d399408dc"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
@@ -1795,8 +1820,8 @@
     },
     {
       "path": "skills/ki-archmain/references/project-service.md",
-      "bytes": 14125,
-      "sha256": "117d3b8843d59eb1a47e66a1eff022e671b725d2d8a0a2013a1a0d422b4f1783"
+      "bytes": 15075,
+      "sha256": "11799378a2b3d20e2e7e0c3ac0e10d5d8ab6362762350ad1511925988e0bebdf"
     },
     {
       "path": "skills/ki-archmain/references/revision-history.md",

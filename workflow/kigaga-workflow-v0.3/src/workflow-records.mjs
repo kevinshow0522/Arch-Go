@@ -2,11 +2,13 @@ import {win32} from 'node:path';
 
 export const recordBody=record=>{try{const v=JSON.parse(record?.content);return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch{return {};}};
 export const canonicalActor=value=>typeof value==='string'?({gpt:'gpt',codex:'gpt',claude:'claude',user:'user','用户':'user'}[value.trim().toLowerCase()]??null):null;
-export const taskItems=task=>[...new Set([...(task.topic_ids??[]),...(task.tags??[]).filter(tag=>/^条目[:：]/.test(tag)).flatMap(tag=>[...tag.matchAll(/(?:M)?(0\d\.\d+)/g)].map(m=>m[1]))])];
+export const taskItems=task=>[...new Set([...(task.topic_ids??[]),...(task.tags??[]).filter(s=>/^(条目[:：]|M?0[1-8]\.\d+)/.test(s)).flatMap(tag=>[...tag.matchAll(/(?:M)?(0\d\.\d+)/g)].map(m=>m[1]))])];
 export const workPackage=task=>task.work_package??task.tags?.find(tag=>/^包[:：]/.test(tag))?.replace(/^包[:：]/,'').trim()??null;
 export const safeRecordFile=value=>typeof value==='string'&&!win32.isAbsolute(value)&&!value.includes(':')&&!/[\x00-\x1f]/.test(value)&&!value.replaceAll('\\','/').split('/').some(part=>part==='..'||part==='.'||/[. ]$/.test(part))&&/^(项目资料|工作文件|成果输出)\/.+/.test(value.replaceAll('\\','/'));
 export function confirmationRef(record){
- const b=recordBody(record),ref=b.task_ref??record.source?.match(/([\da-f-]{36})@(\d+)/i)?.[0];
+ const b=recordBody(record);
+ if(b.purpose==='work_authorization')return null;
+ const ref=b.task_ref??record.source?.match(/([\da-f-]{36})@(\d+)/i)?.[0];
  const match=(typeof ref==='string'?/^([\da-f-]{36})@(\d+)$/i.exec(ref):null)??record.source?.match(/task:([\da-f-]{36}):revision:(\d+)/i)??record.title?.match(/([\da-f-]{36})\s*@?第\s*(\d+)\s*版/i);
  const task_id=b.task_id??match?.[1],revision=b.revision??b.result_revision??(match?Number(match[2]):null);
  return task_id&&Number.isSafeInteger(revision)&&revision>0?{task_id,revision,item:b.item??null}:null;
@@ -22,9 +24,9 @@ export function currentMainline(records){
  },null);
 }
 export function taskConfirmed(task,decision){
- if(!task?.result||decision?.kind!=='decision'||decision.status!=='confirmed'||!decision.source)return false;
+ if(!task?.result||decision?.kind!=='decision'||decision.status!=='confirmed'||!decision.source||recordBody(decision).purpose==='work_authorization')return false;
  const revision=task.revision??0,ref=confirmationRef(decision);
- if(ref)return ref.task_id===task.id&&ref.revision===revision;
+ if(ref)return ref.task_id===task.id&&(ref.revision===revision||task.confirmed_basis_revision===ref.revision);
  // Pre-1.30 confirmations sometimes linked a decision in the checkpoint only.
  const done=Array.isArray(task.checkpoint?.done)?task.checkpoint.done:[];
  if(!done.some(line=>new RegExp('你已确认\\s*[:：]\\s*第\\s*'+revision+'\\s*版').test(line)))return false;
@@ -32,10 +34,11 @@ export function taskConfirmed(task,decision){
 }
 export function chapterConfirmed(decision,task,item,subprojectId=null){
  const ref=confirmationRef(decision);
- return taskConfirmed(task,decision)&&taskItems(task).includes(item)&&(!ref?.item||ref.item===item)&&(task.subproject_id??null)===(subprojectId??null)&&(decision.subproject_id??null)===(subprojectId??null);
+ return !task.result_scope?.draft_only&&!['needs_review','cancelled'].includes(task.status)&&!task.review_required&&taskConfirmed(task,decision)&&taskItems(task).includes(item)&&(!ref?.item||ref.item===item)&&(task.subproject_id??null)===(subprojectId??null)&&(decision.subproject_id??null)===(subprojectId??null);
 }
 export const matchesMainline=(ref,record)=>typeof ref==='string'&&ref.match(/v(\d+(?:\.\d+)*)/i)?.[1]===mainlineVersion(record);
 export function validateStructuredRecord(record){
+ if(!['mainline','metrics'].includes(record.kind)&&record.content.length>12000)throw new Error('普通记录最多12000字。');
  if(!['handoff','mainline','metrics','chapter_summary'].includes(record.kind))return;
  const b=recordBody(record);
  if(!Object.keys(b).length)throw new Error('交接、章末摘要、主线卡和指标表需要JSON对象内容。');

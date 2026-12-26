@@ -29,9 +29,9 @@ export class ProjectStore {
     if(version===0)this.db.exec('PRAGMA user_version=2;');
   }
   close(){if(this.db){this.db.close();this.db=null;}}
-  transaction(fn){
+  transaction(fn,{readOnly=false}={}){
     if(this.transactionDepth)return fn();
-    this.db.exec('BEGIN IMMEDIATE');this.transactionDepth=1;
+    this.db.exec(readOnly?'BEGIN':'BEGIN IMMEDIATE');this.transactionDepth=1;
     try{const value=fn();this.db.exec('COMMIT');return value;}
     catch(e){this.db.exec('ROLLBACK');throw e;}
     finally{this.transactionDepth=0;}

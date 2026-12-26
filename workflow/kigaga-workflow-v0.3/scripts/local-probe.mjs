@@ -1,3 +1,4 @@
+import {startProbeTask} from './probe-task.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -22,6 +23,8 @@ export async function probeLocalService({entry,nodePath,dbPath,cwd}) {
   }
   try {
     const first=await connect();
+    const connection=(await call(first,'kg_get_connection',{})).structuredContent;
+    assert.equal(connection.execution_policy_version,1);
     const tools=(await first.listTools({},options)).tools;
     const expected=['kg_open_workbench','kg_get_project','kg_create_project','kg_add_material','kg_update_material','kg_prepare_task','kg_get_task','kg_mark_message_accepted','kg_save_result','kg_get_context','kg_checkpoint_task','kg_find_projects'];
     assert.ok(expected.every(name=>tools.some(tool=>tool.name===name)),'MCP 工具不完整');
@@ -29,12 +32,17 @@ export async function probeLocalService({entry,nodePath,dbPath,cwd}) {
     assert.ok(tools.every(tool=>!tool._meta?.['openai/ui']?.entrypoints),'本地服务不应注册侧栏入口');
     const project=(await call(first,'kg_create_project',{name:'本地诊断临时项目',request_id:randomUUID()}))._meta.workbench.project;
     const material=(await call(first,'kg_add_material',{project_id:project.id,title:'诊断资料',content:'仅用于验证本地保存，不是真实项目资料。',request_id:randomUUID()}))._meta.workbench.materials[0];
-    const task=(await call(first,'kg_prepare_task',{project_id:project.id,stage_id:'opportunity',material_ids:[material.id],instruction:'诊断保存',output:'验证恢复',request_id:randomUUID()})).structuredContent.task;
+    const task=(await call(first,'kg_prepare_task',{executor:'gpt',work_package:'W1.1',project_id:project.id,stage_id:'opportunity',material_ids:[material.id],instruction:'诊断保存',output:'验证恢复',request_id:randomUUID()})).structuredContent.task;
     const result={title:'诊断成果一',narrative:'程序检查数据，不是 GPT 分析。',facts:['本地测试'],assumptions:[],questions:[],actions:[]};
-    await call(first,'kg_save_result',{executor:'gpt',task_id:task.id,expected_revision:0,result});
-    await call(first,'kg_save_result',{executor:'gpt',task_id:task.id,expected_revision:1,result:{...result,title:'诊断成果二'}});
+    const round=await startProbeTask(async(...args)=>(await call(first,...args)).structuredContent,task);
+    const saved=(await call(first,'kg_save_result',{...round,expected_revision:0,result})).structuredContent;
+
     await first.close();
     const second=await connect();
+    const resumed=(await call(second,'kg_get_task',{task_id:task.id})).structuredContent;
+    assert.equal(resumed.task.execution.id,round.execution_id);
+    assert.equal(resumed.task.state_version,saved.task.state_version);
+    await call(second,'kg_save_result',{...round,expected_state_version:resumed.task.state_version,expected_context_version:resumed.context_version,expected_revision:1,result:{...result,title:'诊断成果二'}});
     const restored=(await call(second,'kg_get_task',{task_id:task.id})).structuredContent.task;
     const snapshot=(await call(second,'kg_open_workbench',{project_id:project.id,task_id:task.id}))._meta.workbench;
     assert.equal(snapshot.project.name,project.name);
