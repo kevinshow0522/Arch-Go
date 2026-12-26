@@ -21,6 +21,9 @@ export async function startFakeAuth() {
     foreignKey: false, // 用不在 JWKS 里的密钥签名
     scope: SCOPE,
     models: [],
+    tokenStatus: undefined, // 设了就让令牌地址回这个状态码
+    modelsStatus: undefined,
+    codes: [], // 发出过的授权码
     issued: [], // 发出过的所有令牌，用来查有没有泄露
   };
 
@@ -56,6 +59,7 @@ export async function startFakeAuth() {
       const clientId = query.client_id === 'dynamic_agent_client' ? `client-${randomUUID()}` : query.client_id;
       const code = `code-${randomUUID()}`;
       codes.set(code, { ...query, clientId });
+      fake.codes.push(code);
       const target = new URL(query.redirect_uri);
       const params = fake.callback({ code, state: query.state, client_id: clientId, scope: fake.scope });
       target.search = new URLSearchParams(params).toString();
@@ -65,6 +69,7 @@ export async function startFakeAuth() {
 
     if (route === 'POST /api/accounts/oauth/token') {
       fake.requests.token.push({ ...form, contentType: request.headers['content-type'] });
+      if (fake.tokenStatus) return send(fake.tokenStatus, { error: 'refused' });
       if (form.resource !== 'https://api.openai.com/v1' || 'client_secret' in form) return send(400, {});
       if (form.grant_type === 'refresh_token') {
         if (refreshTokens.get(form.refresh_token) !== form.client_id) return send(400, { error: 'invalid_grant' });
@@ -97,6 +102,7 @@ export async function startFakeAuth() {
     }
     if (route === 'GET /v1/models') {
       fake.requests.models.push({ authorization: request.headers.authorization });
+      if (fake.modelsStatus) return send(fake.modelsStatus, {});
       return send(200, { models: fake.models });
     }
     return send(404, {});

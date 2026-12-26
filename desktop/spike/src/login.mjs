@@ -22,19 +22,33 @@ const MESSAGES = {
   timeout: '一直没有等到登录完成，请重新登录并在浏览器里完成操作。',
   network: '连接 OpenAI 失败，请检查网络或代理设置后再试。',
   invalid: '登录结果没有通过安全校验，请重新登录。',
+  refused: 'OpenAI 拒绝了这次请求，可能是所在地区、代理或账号权限的限制；重新登录不能解决。',
 };
+const BUSY_MESSAGE = 'OpenAI 现在繁忙或限制了请求次数，请稍后再试。';
 
 export class LoginError extends Error {
-  constructor(code, message = MESSAGES[code]) {
+  // status 是 HTTP 状态码；clientId、hostId 供调用方保存后重试，免得重新注册
+  constructor(code, message = MESSAGES[code], status = null) {
     super(message);
     this.name = 'LoginError';
     this.code = code;
+    this.status = status;
+    this.clientId = null;
+    this.hostId = null;
   }
 }
 
-export async function login({ saved = {}, openBrowser, timeoutMs = 120_000, issuer = ISSUER }) {
-  const savedClientId = saved.clientId === REGISTER_CLIENT_ID ? undefined : saved.clientId;
-  const hostId = saved.hostId ?? `urn:uuid:${randomUUID()}`;
+export async function login({ saved = {}, openBrowser, timeoutMs = 120_000, issuer = ISSUER, askConsent = false }) {
+  const known = {
+    clientId: saved.clientId === REGISTER_CLIENT_ID ? undefined : saved.clientId,
+    hostId: saved.hostId ?? `urn:uuid:${randomUUID()}`,
+  };
+  return withIds(known, () => authorize(known, { openBrowser, timeoutMs, issuer, askConsent }));
+}
+
+// known.clientId 在首次注册拿到新值时补上，之后出错也能带出去
+async function authorize(known, { openBrowser, timeoutMs, issuer, askConsent }) {
+  const { clientId: savedClientId, hostId } = known;
   const [state, nonce, verifier] = [randomText(), randomText(), randomText()];
 
   const server = createServer();
@@ -55,6 +69,7 @@ export async function login({ saved = {}, openBrowser, timeoutMs = 120_000, issu
       nonce,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
       code_challenge_method: 'S256',
+      ...(askConsent && { prompt: 'consent' }),
     }).toString();
     params = await waitForCallback(server, () => openBrowser(url.href), timeoutMs);
   } finally {
@@ -62,9 +77,10 @@ export async function login({ saved = {}, openBrowser, timeoutMs = 120_000, issu
   }
 
   if (params.get('state') !== state) throw new LoginError('invalid');
+  const returned = params.get('client_id');
+  if (returned !== REGISTER_CLIENT_ID) known.clientId ??= returned || undefined;
   if (params.get('error') === 'access_denied') throw new LoginError('denied');
   const code = params.get('code');
-  const returned = params.get('client_id');
   // 首次注册必须发下新的 client_id；再次登录可以不带，带了就得和保存的一致
   const clientId = savedClientId ?? returned;
   if (params.has('error') || !code || !clientId || clientId === REGISTER_CLIENT_ID
@@ -81,6 +97,10 @@ export async function login({ saved = {}, openBrowser, timeoutMs = 120_000, issu
 }
 
 export async function refresh(session, { issuer = ISSUER } = {}) {
+  return withIds(session, () => renew(session, issuer));
+}
+
+async function renew(session, issuer) {
   const tokens = await requestTokens(issuer, {
     grant_type: 'refresh_token', client_id: session.clientId, refresh_token: session.refreshToken,
   }, '登录已失效，请重新登录。');
@@ -100,17 +120,38 @@ export async function revoke(session, { issuer = ISSUER } = {}) {
 }
 
 export async function listModels(session, { apiBase = RESOURCE } = {}) {
+  return withIds(session, () => fetchModels(session, apiBase));
+}
+
+async function fetchModels(session, apiBase) {
   const response = await request(`${apiBase}/models`, {
     headers: { authorization: `Bearer ${session.accessToken}` },
   });
-  if (response.status === 401 || response.status === 403) {
-    throw new LoginError('invalid', '登录已失效，请重新登录。');
-  }
+  rejectForbidden(response);
+  if (response.status === 401) throw new LoginError('invalid', '登录已失效，请重新登录。', 401);
   const failed = '读取模型列表失败，请稍后再试。';
   const { models } = readJson(response, failed);
   if (!Array.isArray(models)) throw new LoginError('invalid', failed);
   return models.filter(model => model.visibility === 'list')
     .map(model => ({ slug: model.slug, name: model.display_name }));
+}
+
+// known 里的值在出错时才读：首次注册的 clientId 是中途补上的
+async function withIds(known, run) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof LoginError) {
+      error.clientId = known.clientId === REGISTER_CLIENT_ID ? null : known.clientId ?? null;
+      error.hostId = known.hostId ?? null;
+    }
+    throw error;
+  }
+}
+
+// 403 是地区、代理或账号权限的限制，重新登录没有用
+function rejectForbidden({ status }) {
+  if (status === 403) throw new LoginError('refused', undefined, status);
 }
 
 const randomText = () => randomBytes(32).toString('base64url');
@@ -173,11 +214,13 @@ async function request(url, init) {
   } catch {
     throw new LoginError('network');
   }
-  if (response.status === 429 || response.status >= 500) throw new LoginError('network');
+  if (response.status === 429 || response.status >= 500) {
+    throw new LoginError('network', BUSY_MESSAGE, response.status);
+  }
   return { ok: response.ok, status: response.status, text };
 }
 
-function readJson({ ok, text }, message) {
+function readJson({ ok, status, text }, message) {
   if (ok) {
     try {
       const value = JSON.parse(text);
@@ -186,13 +229,14 @@ function readJson({ ok, text }, message) {
       // 解析错误会引用原文，不能带出去
     }
   }
-  throw new LoginError('invalid', message);
+  throw new LoginError('invalid', message, ok ? null : status);
 }
 
 const postForm = form => ({ method: 'POST', body: new URLSearchParams(form) });
 
 async function requestTokens(issuer, form, failed) {
   const response = await request(`${issuer}/api/accounts/oauth/token`, postForm({ ...form, resource: RESOURCE }));
+  rejectForbidden(response);
   const tokens = readJson(response, failed);
   if (!tokens.access_token || !tokens.refresh_token || !(tokens.expires_in > 0)) {
     throw new LoginError('invalid', failed);

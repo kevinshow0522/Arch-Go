@@ -22,8 +22,11 @@ async function setUp(t) {
   return { fake, signIn, pages };
 }
 
+// 返回那个错误，便于接着检查字段
 async function rejectsWith(promise, code, secrets = []) {
+  let caught;
   await assert.rejects(promise, error => {
+    caught = error;
     assert.ok(error instanceof LoginError, String(error));
     assert.equal(error.code, code, error.message);
     assert.match(error.message, CHINESE);
@@ -32,6 +35,7 @@ async function rejectsWith(promise, code, secrets = []) {
     for (const secret of secrets) assert.ok(!shown.includes(secret), '错误信息里带了令牌');
     return true;
   });
+  return caught;
 }
 
 // 监听成功返回关闭函数，端口被占返回 undefined
@@ -262,6 +266,89 @@ test('连不上时报网络错误', async t => {
   await fake.close();
   await rejectsWith(refresh(session, { issuer: fake.issuer }), 'network', [session.refreshToken]);
   await rejectsWith(listModels(session, { apiBase: fake.apiBase }), 'network', [session.accessToken]);
+});
+
+test('换令牌时回 403：说明是被拒绝，不是让人重新登录', async t => {
+  const { fake, signIn } = await setUp(t);
+  const session = await signIn();
+  fake.tokenStatus = 403;
+  const atLogin = await rejectsWith(signIn(), 'refused', [...fake.issued]);
+  assert.equal(atLogin.status, 403);
+  assert.match(atLogin.message, /地区/);
+  assert.match(atLogin.message, /重新登录不能解决/);
+  assert.match(atLogin.clientId, /^client-/);
+  assert.match(atLogin.hostId, /^urn:uuid:/);
+  assert.ok(!JSON.stringify(atLogin).includes(fake.codes.at(-1)), '错误信息里带了授权码');
+
+  const atRefresh = await rejectsWith(refresh(session, { issuer: fake.issuer }), 'refused', fake.issued);
+  assert.deepEqual([atRefresh.status, atRefresh.clientId, atRefresh.hostId], [403, session.clientId, session.hostId]);
+});
+
+test('读模型列表时回 403 是被拒绝，回 401 才是登录失效', async t => {
+  const { fake, signIn } = await setUp(t);
+  const session = await signIn();
+  const list = () => listModels(session, { apiBase: fake.apiBase });
+  fake.modelsStatus = 403;
+  const refused = await rejectsWith(list(), 'refused', fake.issued);
+  assert.deepEqual([refused.status, refused.clientId, refused.hostId], [403, session.clientId, session.hostId]);
+  fake.modelsStatus = 401;
+  const expired = await rejectsWith(list(), 'invalid', fake.issued);
+  assert.equal(expired.status, 401);
+  assert.match(expired.message, /重新登录/);
+});
+
+test('429 和 5xx 说是 OpenAI 忙，不怪本机网络', async t => {
+  const { fake, signIn } = await setUp(t);
+  const session = await signIn();
+  for (const status of [429, 503]) {
+    fake.tokenStatus = status;
+    fake.modelsStatus = status;
+    for (const call of [() => refresh(session, { issuer: fake.issuer }), () => listModels(session, { apiBase: fake.apiBase })]) {
+      const error = await rejectsWith(call(), 'network', fake.issued);
+      assert.equal(error.status, status);
+      assert.match(error.message, /繁忙.*稍后再试/);
+      assert.doesNotMatch(error.message, /代理/);
+    }
+  }
+  await fake.close();
+  const offline = await rejectsWith(refresh(session, { issuer: fake.issuer }), 'network', fake.issued);
+  assert.equal(offline.status, null);
+  assert.match(offline.message, /网络或代理/);
+});
+
+test('登录失败时带上已知的 client_id 和 hostId', async t => {
+  const { fake, signIn } = await setUp(t);
+  fake.scope = 'openid';
+  const noPlan = await rejectsWith(signIn(), 'no_plan', fake.issued);
+  const [query] = fake.requests.authorize;
+  assert.equal(noPlan.clientId, fake.requests.token[0].client_id);
+  assert.equal(noPlan.hostId, query.ext_agent_host_id);
+  assert.equal(noPlan.status, null);
+
+  // 拿带回来的值重试，不再注册新客户端
+  await rejectsWith(signIn({ saved: { clientId: noPlan.clientId, hostId: noPlan.hostId } }), 'no_plan', fake.issued);
+  assert.equal(fake.requests.authorize[1].client_id, noPlan.clientId);
+
+  const timedOut = await rejectsWith(signIn({ timeoutMs: 100, openBrowser: () => {} }), 'timeout');
+  assert.equal(timedOut.clientId, null);
+  assert.match(timedOut.hostId, /^urn:uuid:/);
+
+  // state 不对时回调里的 client_id 不可信；占位的 client_id 从不带出去
+  fake.callback = params => ({ ...params, state: 'wrong' });
+  assert.equal((await rejectsWith(signIn(), 'invalid')).clientId, null);
+  fake.callback = params => ({ ...params, client_id: 'dynamic_agent_client' });
+  assert.equal((await rejectsWith(signIn(), 'invalid')).clientId, null);
+  fake.callback = params => ({ ...params, client_id: 'client-other' });
+  assert.equal((await rejectsWith(signIn({ saved: { clientId: 'client-saved' } }), 'invalid')).clientId, 'client-saved');
+});
+
+test('要求重新确认授权时才带 prompt=consent', async t => {
+  const { fake, signIn } = await setUp(t);
+  await signIn();
+  await signIn({ askConsent: true });
+  const [usual, asked] = fake.requests.authorize;
+  assert.ok(!('prompt' in usual));
+  assert.equal(asked.prompt, 'consent');
 });
 
 test('设了 HTTPS_PROXY 时请求走代理', async t => {
