@@ -5,13 +5,13 @@
   "files": [
     {
       "path": "PUBLIC-SYNC.md",
-      "bytes": 45880,
-      "sha256": "96ef8b6ef2a9c6b6a2c7ad059d29b8bb3105303f64492db4f1a92c070eeefad3"
+      "bytes": 47309,
+      "sha256": "3d85070b5199cd9edf13e16d296c89e48568747310ba324993e9143f78ca8058"
     },
     {
       "path": "README.md",
-      "bytes": 5875,
-      "sha256": "c0df3d0636ab5aee1495f104853af4223825462a911f294b341a7743a51c51b4"
+      "bytes": 5908,
+      "sha256": "b8c46eece07438fa5e628fef65cbdb150669c04f2f10721d555c0f9fe99744db"
     },
     {
       "path": "kigaga-workflow-v0.3/.gitattributes",
@@ -50,13 +50,13 @@
     },
     {
       "path": "kigaga-workflow-v0.3/package-lock.json",
-      "bytes": 44830,
-      "sha256": "f2f4f1c41eca9c5e6d9048db26c8354e2fcada26204ae026ad71fc0389de89b0"
+      "bytes": 45292,
+      "sha256": "095d71ee15f208f054d6cf4a6a19b387500e5c0bcf7ea76862c8f9ee16b5a953"
     },
     {
       "path": "kigaga-workflow-v0.3/package.json",
       "bytes": 1026,
-      "sha256": "beb4045a031155ac8f2f32b5845856a99f855c871fa7073cefbdffc9eb803212"
+      "sha256": "5d6bdfdd98d3a4e5b39fb0fdc578ea8a0ed1dc4d75976ac85729500d5569f492"
     },
     {
       "path": "kigaga-workflow-v0.3/scripts/check-work-connection.ps1",
@@ -307,6 +307,11 @@
       "path": "kigaga-workflow-v0.3/tests/method-catalog-v04.test.mjs",
       "bytes": 2733,
       "sha256": "3cf97e92334f75f650b0ede642ed609a58dfcbe9fb925b4ab364ac792212ba86"
+    },
+    {
+      "path": "kigaga-workflow-v0.3/tests/method-consistency.test.mjs",
+      "bytes": 1724,
+      "sha256": "e40ae54aa71ee188ee48a2357f80fac71aaf9fab75e83ec0a4356adc04c9342b"
     },
     {
       "path": "kigaga-workflow-v0.3/tests/method-revision.test.mjs",
@@ -915,13 +920,13 @@
     },
     {
       "path": "sites/ki-workbench/package-lock.json",
-      "bytes": 504152,
-      "sha256": "eedaeab6870c0f70f9db869fcaa24abae9b0f945cbc9acb8a43b6e7ed6bcbfca"
+      "bytes": 506700,
+      "sha256": "7f698b942e943bde8fd0b4c8c8ee561407c0bfdc9bc685f8a506fbe7d6efa5e2"
     },
     {
       "path": "sites/ki-workbench/package.json",
-      "bytes": 2102,
-      "sha256": "eb7b53ec5bdce1db5a8576b2ffc3b63ddd8c5fdee0f97dcb341674abbf69843a"
+      "bytes": 2093,
+      "sha256": "ac148b1153ff552775cb3804986a8d3c75e3149e5899847d460a751e73bf15f4"
     },
     {
       "path": "sites/ki-workbench/postcss.config.mjs",
@@ -945,8 +950,8 @@
     },
     {
       "path": "sites/ki-workbench/scripts/connector-preview/protocol.mjs",
-      "bytes": 1781,
-      "sha256": "111e062ebf08d3f180130f5bc3dcb3c1414c1d7be3c032c9d675a61c0c7513a8"
+      "bytes": 1805,
+      "sha256": "ff55873dacd7c0ad65f6e6510e7d449fabd118876b39375a410d95b1a859a014"
     },
     {
       "path": "sites/ki-workbench/scripts/connector-preview/worker.mjs",
@@ -1105,8 +1110,8 @@
     },
     {
       "path": "skills/concept-scheme/SKILL.md",
-      "bytes": 26713,
-      "sha256": "6a9145ed8fd558eadd21b89cc44571f2794601b915197ea3a0e35d5470c68fd7"
+      "bytes": 26722,
+      "sha256": "c51319891bbda11c5deda510b890bd59fbc639a7705dfb5cefc40209cfeb47e7"
     },
     {
       "path": "skills/ki-aesthetics/SKILL.md",
@@ -1151,12 +1156,12 @@
     {
       "path": "skills/ki-archmain/LOCAL-SHA256SUMS.txt",
       "bytes": 44641,
-      "sha256": "6666217d48c7335278a26e88f9ca1e91bb676a77eac65f16237b499d399408dc"
+      "sha256": "f85dac8601345d93466d6aa2f39b14e99257df7ed37ab6497d5bf3a71444cde4"
     },
     {
       "path": "skills/ki-archmain/SKILL.md",
-      "bytes": 63985,
-      "sha256": "f57b2e956371979852e22f2e0dd694d18e3f9cd6d8e058538d41db73c2c93fae"
+      "bytes": 64102,
+      "sha256": "f0b295b73f5970e93e8d561d0c31fdf2145b18eae52da9620ceeb617509b64d6"
     },
     {
       "path": "skills/ki-archmain/legacy/README.md",
@@ -1510,13 +1515,13 @@
     },
     {
       "path": "skills/ki-archmain/references/execution-interfaces/ki-archmain.txt",
-      "bytes": 1751,
-      "sha256": "48a8b58efa8ae07d6f38498d4d3a9db5d7c2d110839116dbdbcae61f4d9ec2a2"
+      "bytes": 1764,
+      "sha256": "c898f90ef504163d0156e4fccec39507efa8a6ade099f43a6ffbecf39025353c"
     },
     {
       "path": "skills/ki-archmain/references/framework-catalog.json",
-      "bytes": 60070,
-      "sha256": "311786e452ee632855d1b421bbab606d7cd83efdb863415145e7d633c10cd7ea"
+      "bytes": 60262,
+      "sha256": "a9c4b40477033adf56d4aa03f2fd664b3f1369a803de42e023dc56838f4d3ab0"
     },
     {
       "path": "skills/ki-archmain/references/ki-design-entry.md",
@@ -1561,7 +1566,7 @@
     {
       "path": "skills/ki-archmain/references/local-skill-adapters.json",
       "bytes": 4104,
-      "sha256": "0f9e4e217207667dd0a9c6d12e1d8097908d907bbf91cba90c4f150cc1a52651"
+      "sha256": "4e529dd8e9e8dbd4e025591edac57dba12369c3e685662fdd24d4eace2d55c02"
     },
     {
       "path": "skills/ki-archmain/references/mid-entry.md",
@@ -1570,18 +1575,18 @@
     },
     {
       "path": "skills/ki-archmain/references/project-service.md",
-      "bytes": 15075,
-      "sha256": "11799378a2b3d20e2e7e0c3ac0e10d5d8ab6362762350ad1511925988e0bebdf"
+      "bytes": 15137,
+      "sha256": "66c8dd52ace818f80c0afab4aec00109e2a9e8c8899e8eb2db250a650f3bc770"
     },
     {
       "path": "skills/ki-archmain/references/revision-history.md",
-      "bytes": 33270,
-      "sha256": "a725481457a5a987e9395ee059f6c8528449a7d88ec84234cf68f51a6292f2e9"
+      "bytes": 34001,
+      "sha256": "995285004093d67166d6666356e64cfd9d99b7429be7fcbac4b840a4da083c0c"
     },
     {
       "path": "skills/ki-archmain/references/sketchup-modeling-entry.md",
-      "bytes": 4057,
-      "sha256": "ccd98f8a94412963d06da08eff7217ddc5b3378019adeb2df519ef1dba7a45e7"
+      "bytes": 4033,
+      "sha256": "82942500ead9c12a95c95843a0977fe6e97dcae3bab0faaa3356dfe1a7e61d2a"
     },
     {
       "path": "skills/ki-archmain/references/sketchup-modeling-interfaces/architecture-analysis-diagrams.txt",
@@ -1610,8 +1615,8 @@
     },
     {
       "path": "skills/ki-archmain/references/work-package-execution.md",
-      "bytes": 15524,
-      "sha256": "551b80a9ede3dccc85c581287a4678fd64898af9c9d11f117476fcc0490658e5"
+      "bytes": 15528,
+      "sha256": "04c57424de86faf158234cf0885f3e5babd9bdf6d42218d6d76437a8b7fe9716"
     },
     {
       "path": "skills/ki-design/CHANGELOG.md",
@@ -3240,13 +3245,13 @@
     },
     {
       "path": "skills/site-study/SKILL.md",
-      "bytes": 16655,
-      "sha256": "63015f9babffb624f29655061369f4360b652673052b0fd1624bd4fc827e388b"
+      "bytes": 16658,
+      "sha256": "e68a8738571169913a65a331d2fc80990e7f77a501f4a369ad8d618e73d3dbbd"
     },
     {
       "path": "skills/urban-design-analysis/SKILL.md",
-      "bytes": 23219,
-      "sha256": "206059143656d7031e47c0a017f78f2d967feff7de4949c102aa2e9ef0d1797f"
+      "bytes": 23167,
+      "sha256": "705351f08e24ade87317179b9da74c0af6563bd48e99583924ef9a2602d8642e"
     }
   ]
 }

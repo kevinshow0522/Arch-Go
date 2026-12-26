@@ -31,4 +31,4 @@
 
 `local-skill-adapters.json`中的 `sketchup-modeling` 接口与KI-design接口独立标记，可以同时附加到同一章节。正本SHA或锚点变化时先停止合并并复核。建模Skill全包由 `professional-sketchup-modeling/LOCAL-PACKAGE.json` 与 `LOCAL-SHA256SUMS.txt`校验，源包在工作区skills，安装版在本机Codex skills；未列入清单的用户附加文件保留。
 
-以上是本机方法部署，不代表已同步其他宿主、已修改MCP程序或已完成真实项目验收。工作台继续只读，不新增界面入口。
+以上是本机方法部署，不代表已同步其他宿主、已修改MCP程序或已完成真实项目验收。不新增界面入口。

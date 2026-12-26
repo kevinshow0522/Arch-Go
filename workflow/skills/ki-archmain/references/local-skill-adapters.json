@@ -4,14 +4,14 @@
   "adapters": [
     {
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "bd7afa9632dafcfa0ecde0881bea22ba2456f0d977fdc4a26835ce610de5e6e5",
+      "base_sha256": "0e131070798a1e43eeb37aa632f306bdda4b22ab0083f20dc9036b50b018a95e",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/ki-design-interfaces/ki-archmain.txt",
       "interface": "ki-design"
     },
     {
       "target": "site-study/SKILL.md",
-      "base_sha256": "289ffa1802bba6fb32146851fcf5769f846bd0c968a02b932476b001248d01ce",
+      "base_sha256": "b6da66f9793d0b3122d04cebc4a6cd2351ed28ae6ea592c7b9429308e8b42d8c",
       "anchor": "# 场地研究（03 章）v0.9",
       "source": "ki-archmain/references/ki-design-interfaces/site-study.txt",
       "interface": "ki-design"
@@ -25,7 +25,7 @@
     },
     {
       "target": "concept-scheme/SKILL.md",
-      "base_sha256": "eeb42f8e71e58db6994379e7fc4e207a753b8c8f0b90fb5240e8e4a6af92ea8e",
+      "base_sha256": "369a32541e86fd4ad0f817fee52518096696236c78799309299c0c206d82d4b5",
       "anchor": "# 概念方案推演（05 章）v0.11",
       "source": "ki-archmain/references/ki-design-interfaces/concept-scheme.txt",
       "interface": "ki-design"
@@ -33,21 +33,21 @@
     {
       "interface": "sketchup-modeling",
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "bd7afa9632dafcfa0ecde0881bea22ba2456f0d977fdc4a26835ce610de5e6e5",
+      "base_sha256": "0e131070798a1e43eeb37aa632f306bdda4b22ab0083f20dc9036b50b018a95e",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/sketchup-modeling-interfaces/ki-archmain.txt"
     },
     {
       "interface": "sketchup-modeling",
       "target": "site-study/SKILL.md",
-      "base_sha256": "289ffa1802bba6fb32146851fcf5769f846bd0c968a02b932476b001248d01ce",
+      "base_sha256": "b6da66f9793d0b3122d04cebc4a6cd2351ed28ae6ea592c7b9429308e8b42d8c",
       "anchor": "# 场地研究（03 章）v0.9",
       "source": "ki-archmain/references/sketchup-modeling-interfaces/site-study.txt"
     },
     {
       "interface": "sketchup-modeling",
       "target": "concept-scheme/SKILL.md",
-      "base_sha256": "eeb42f8e71e58db6994379e7fc4e207a753b8c8f0b90fb5240e8e4a6af92ea8e",
+      "base_sha256": "369a32541e86fd4ad0f817fee52518096696236c78799309299c0c206d82d4b5",
       "anchor": "# 概念方案推演（05 章）v0.11",
       "source": "ki-archmain/references/sketchup-modeling-interfaces/concept-scheme.txt"
     },
@@ -61,7 +61,7 @@
     {
       "interface": "work-package-execution",
       "target": "ki-archmain/SKILL.md",
-      "base_sha256": "bd7afa9632dafcfa0ecde0881bea22ba2456f0d977fdc4a26835ce610de5e6e5",
+      "base_sha256": "0e131070798a1e43eeb37aa632f306bdda4b22ab0083f20dc9036b50b018a95e",
       "anchor": "# KI建筑设计工作流 1.30",
       "source": "ki-archmain/references/execution-interfaces/ki-archmain.txt"
     },
@@ -82,7 +82,7 @@
     {
       "interface": "ki-design",
       "target": "urban-design-analysis/SKILL.md",
-      "base_sha256": "261423551db25dbe0a5f5adbfef9e885e2321a7e3bf198cb1b86d40c8db4e914",
+      "base_sha256": "d9eb9a913bab185a68546ce77db7c7275fe759750a767ceb7a4c66add7c0b6d4",
       "anchor": "# 城市设计分析图 v1.3",
       "source": "ki-archmain/references/ki-design-interfaces/urban-design-analysis.txt"
     }
