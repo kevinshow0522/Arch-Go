@@ -23,6 +23,9 @@ export async function startFakeAuth() {
     models: [],
     tokenStatus: undefined, // 设了就让令牌地址回这个状态码
     modelsStatus: undefined,
+    discoveryStatus: undefined,
+    jwksStatus: undefined,
+    revokeStatus: undefined,
     codes: [], // 发出过的授权码
     issued: [], // 发出过的所有令牌，用来查有没有泄露
   };
@@ -47,11 +50,12 @@ export async function startFakeAuth() {
     const route = `${request.method} ${url.pathname}`;
 
     if (route === 'GET /.well-known/openid-configuration') {
+      if (fake.discoveryStatus) return send(fake.discoveryStatus, {});
       return send(200, {
         issuer: fake.issuer, jwks_uri: `${fake.issuer}/jwks`, revocation_endpoint: `${fake.issuer}/revoke-here`,
       });
     }
-    if (route === 'GET /jwks') return send(200, { keys: [jwk] });
+    if (route === 'GET /jwks') return send(fake.jwksStatus ?? 200, { keys: [jwk] });
 
     if (route === 'GET /api/accounts/authorize') {
       const query = Object.fromEntries(url.searchParams);
@@ -97,6 +101,7 @@ export async function startFakeAuth() {
 
     if (route === 'POST /revoke-here') {
       fake.requests.revoke.push(form);
+      if (fake.revokeStatus) return send(fake.revokeStatus, {});
       refreshTokens.delete(form.token);
       return send(200);
     }

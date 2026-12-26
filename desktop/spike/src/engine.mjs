@@ -119,7 +119,7 @@ class Engine {
   }
 
   async run(threadId, input, { timeoutMs }) {
-    const turn = { id: null, early: [], text: '', usage: null };
+    const turn = { id: null, early: [], text: '', usage: null, lastError: null };
     const completed = new Promise((resolve, reject) => Object.assign(turn, { resolve, reject }));
     completed.catch(() => {}); // turn/start 先失败时没人等它
     this.#turns.set(threadId, turn);
@@ -149,7 +149,7 @@ class Engine {
       started
         .then(turnId => this.#request('turn/interrupt', { threadId, turnId }))
         .catch(() => {});
-      return { status: 'timeout', text: turn.text, errorCode: null, errorMessage: null, usage: turn.usage };
+      return { status: 'timeout', text: turn.text, errorCode: null, errorMessage: turn.lastError, usage: turn.usage };
     } finally {
       clearTimeout(timer);
       this.#turns.delete(threadId);
@@ -222,6 +222,8 @@ class Engine {
     if (turnId && turnId !== turn.id) return;
     if (method === 'item/completed' && params.item.type === 'agentMessage') turn.text = params.item.text;
     else if (method === 'thread/tokenUsage/updated') turn.usage = params.tokenUsage;
+    // 引擎重试时报的原因，例如连不上网；超时后靠它说明为什么
+    else if (method === 'error') turn.lastError = params.error.additionalDetails ?? params.error.message;
     else if (method === 'turn/completed') turn.resolve(params.turn);
   }
 

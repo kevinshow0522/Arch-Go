@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { LoginError } from '../src/login.mjs';
@@ -11,6 +13,12 @@ import { proxySecrets, proxySettings } from '../src/system-proxy.mjs';
 
 const SPIKE = join(import.meta.dirname, '..');
 const CMD = '开始检查.cmd';
+// 引擎程序在平台包里的位置
+const ENGINE_FILE = join('vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe');
+const ENGINES = [
+  'node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe',
+  'node_modules\\@openai\\codex-win32-arm64\\vendor\\aarch64-pc-windows-msvc\\bin\\codex.exe',
+];
 const SESSION = { accessToken: 'access-111', refreshToken: 'refresh-222', clientId: 'client-333', hostId: 'host-444', email: 'zhang@example.com' };
 
 function tempDir(t, name = '') {
@@ -207,31 +215,88 @@ test('整理过的代理设置不会让 Node 一启动就崩溃', () => {
   }
 });
 
+// 真的启动程序的子进程都预先加载它：就算测试的前提不成立，也打不开浏览器、连不到外面
+const GUARD = ['--import', new URL('no-outside.mjs', import.meta.url).href];
+
+test('子进程的防护有效：不能启动程序，也不能联网', async t => {
+  const server = createServer((request, response) => response.end('ok'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const script = `
+    import { spawn } from 'node:child_process';
+    const results = [];
+    try { spawn(process.execPath, ['-v']); results.push('启动了'); } catch { results.push('拦下'); }
+    await fetch(${JSON.stringify(url)}).then(() => results.push('连上了'), () => results.push('拦下'));
+    console.log(results.join());`;
+  const run = async args => {
+    const child = spawn(process.execPath, [...args, '--input-type=module', '-e', script]);
+    let out = '';
+    child.stdout.on('data', chunk => { out += chunk; });
+    await once(child, 'close');
+    return out.trim();
+  };
+  assert.equal(await run([]), '启动了,连上了');
+  assert.equal(await run(GUARD), '拦下,拦下');
+});
+
 // 把程序搬到临时目录里真的启动，报告就不会写进源码目录
+function launch(t, args = [], extra = () => ({})) {
+  const root = tempDir(t);
+  cpSync(join(SPIKE, 'src'), join(root, 'src'), { recursive: true });
+  symlinkSync(join(SPIKE, 'node_modules'), join(root, 'node_modules'), 'junction');
+  writeFileSync(join(root, '检查报告.md'), '上一次的');
+  const env = { ...process.env, HOME: root, USERPROFILE: root, LOCALAPPDATA: root, ...extra(root) };
+  const { status, stdout, stderr } = spawnSync(process.execPath, [...GUARD, ...args, join(root, 'src', 'start.mjs')], { env, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(stderr, '');
+  return { status, stdout, report: readFileSync(join(root, '检查报告.md'), 'utf8') };
+}
+
 const EARLY = {
-  '临时文件夹不能用': [[], root => ({ TMPDIR: join(root, '没有'), TEMP: join(root, '没有'), TMP: join(root, '没有') })],
+  // 路径中间是一个普通文件，谁也建不出这个文件夹
+  '临时文件夹不能用': [[], root => {
+    const temp = join(root, 'src', 'start.mjs', 'temp');
+    return { TMPDIR: temp, TEMP: temp, TMP: temp };
+  }],
   '读不到用户名': [['--import', `data:text/javascript,${encodeURIComponent(`
     import os from 'node:os';
     import { syncBuiltinESMExports } from 'node:module';
     os.userInfo = () => { throw new Error('boom'); };
-    syncBuiltinESMExports();`)}`], () => ({})],
+    syncBuiltinESMExports();`)}`]],
 };
-for (const [name, [args, extra]] of Object.entries(EARLY)) {
+for (const [name, args] of Object.entries(EARLY)) {
   test(`刚启动就出错（${name}）：一句中文，也有报告`, t => {
-    const root = tempDir(t);
-    cpSync(join(SPIKE, 'src'), join(root, 'src'), { recursive: true });
-    symlinkSync(join(SPIKE, 'node_modules'), join(root, 'node_modules'), 'junction');
-    writeFileSync(join(root, '检查报告.md'), '上一次的');
-    const env = { ...process.env, HOME: root, USERPROFILE: root, LOCALAPPDATA: root, ...extra(root) };
-    const { status, stdout, stderr } = spawnSync(process.execPath, [...args, join(root, 'src', 'start.mjs')], { env, encoding: 'utf8', timeout: 60_000 });
-    assert.equal(stderr, '');
+    const { status, stdout, report } = launch(t, ...args);
     assert.equal(status, 1);
-    assert.match(stdout, /^检查中断：[^\n]*\n$/);
-    const report = readFileSync(join(root, '检查报告.md'), 'utf8');
+    assert.match(stdout, /^正在准备[^\n]*\n检查中断：[^\n]*\n$/);
     assert.match(report, /没有完成，需要重跑/);
     assert.doesNotMatch(report, /上一次的|boom/);
   });
 }
+
+test('真的启动，浏览器打不开：说明原因，正常结束', t => {
+  const { status, stdout, report } = launch(t);
+  assert.equal(status, 0);
+  assert.match(stdout, /^正在准备/);
+  assert.match(report, /打不开浏览器/);
+});
+
+test('有别的模型时不用 gpt-5.5，报告列出全部模型和选中的', async t => {
+  const engine = [];
+  const run = slugs => start(t, {
+    listModels: async () => slugs.map(slug => ({ slug })),
+    startEngine: async () => ({
+      newThread: async ({ model }) => { engine.push(model); throw new Error('引擎已退出'); },
+      stop: async () => {},
+    }),
+  });
+  const { report } = await run(['gpt-5.5', 'gpt-6.1-sol', 'gpt-5.4']);
+  assert.deepEqual([...new Set(engine)], ['gpt-6.1-sol']);
+  assert.match(report, /全部模型：gpt-5\.5、gpt-6\.1-sol、gpt-5\.4/);
+  assert.match(report, /使用的模型：gpt-6\.1-sol/);
+  assert.match((await run(['gpt-5.5'])).report, /使用的模型：gpt-5\.5/);
+});
 
 test('报告里没有代理的地址、端口和账号', async t => {
   assert.deepEqual(proxySecrets({}), []);
@@ -274,7 +339,7 @@ test('登录后突然崩溃：一句中文、写好报告、提示断开登录',
       listModels: async () => [{ slug: 'gpt-6.1-sol' }],
       startToolServer: () => new Promise(() => setTimeout(() => { throw new Error('boom ${SESSION.accessToken}'); }, 10)),
     });`;
-  const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [...GUARD, '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 30_000 });
   assert.equal(status, 1);
   assert.equal(stderr, '');
   assert.match(stdout, /检查中断/);
@@ -301,28 +366,82 @@ test('开始检查.cmd 的编码、换行和关键设置', () => {
   before('set "NODE_USE_ENV_PROXY="', 'node -e'); // 用户自己开过的先关掉，免得 Node 起不来
   before('src\\system-proxy.mjs', 'set "NODE_USE_ENV_PROXY=1"');
   before('set "NODE_USE_ENV_PROXY=1"', 'npm ci');
+  // 引擎是可选依赖，没下载到时 npm 也算成功，所以要看文件在不在
+  for (const engine of ENGINES) assert.ok(text.includes(engine), engine);
+  before('下载没有成功', 'copy /y package-lock.json');
   // 每个提前退出的地方都先停住
   lines.forEach((line, index) => { if (/exit \/b/.test(line)) assert.equal(lines[index - 1].trim(), 'pause'); });
 });
 
-test('在 Windows 上真的跑一遍开始检查.cmd', { skip: process.platform !== 'win32' }, t => {
-  const dir = tempDir(t, '张三 的文件夹');
-  mkdirSync(join(dir, 'src'));
-  for (const file of [CMD, 'src/system-proxy.mjs']) cpSync(join(SPIKE, file), join(dir, file));
-  const manifest = { name: 'stub', version: '0.0.0' };
-  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
-  writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ ...manifest, lockfileVersion: 3, packages: { '': manifest } }));
-  writeFileSync(join(dir, 'src', 'start.mjs'), `
-    import { writeFileSync } from 'node:fs';
-    const { NODE_USE_ENV_PROXY, NO_PROXY, HTTPS_PROXY } = process.env;
-    writeFileSync('seen.json', JSON.stringify({ NODE_USE_ENV_PROXY, NO_PROXY, HTTPS_PROXY }));
-  `);
-  writeFileSync(join(dir, '检查报告.md'), '上一次的');
+test('在 Windows 上真的跑一遍开始检查.cmd', { skip: process.platform !== 'win32' }, async t => {
   const env = { ...process.env, NO_PROXY: 'intranet.example', HTTPS_PROXY: 'proxy.example:7890' };
-  const { stdout, stderr } = spawnSync(`"${join(dir, CMD)}"`, { shell: true, env, input: '\r\n\r\n', encoding: 'utf8', timeout: 60_000 });
-  assert.ok(existsSync(join(dir, 'seen.json')), stdout + stderr);
-  assert.equal(existsSync(join(dir, '检查报告.md')), false);
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')), {
-    NODE_USE_ENV_PROXY: '1', NO_PROXY: 'intranet.example,127.0.0.1,localhost', HTTPS_PROXY: 'http://proxy.example:7890',
+  // 用假的引擎包：npm 装的是文件夹链接，不用联网
+  const prepare = (t2, withEngine) => {
+    const dir = tempDir(t2, '张三 的文件夹');
+    mkdirSync(join(dir, 'src'));
+    for (const file of [CMD, 'src/system-proxy.mjs']) cpSync(join(SPIKE, file), join(dir, file));
+    const name = '@openai/codex-win32-x64';
+    const manifest = { name: 'stub', version: '0.0.0', ...(withEngine && { dependencies: { [name]: 'file:fake-engine' } }) };
+    const packages = { '': manifest };
+    if (withEngine) {
+      const fake = { name, version: '0.0.0' };
+      Object.assign(packages, { 'fake-engine': fake, [`node_modules/${name}`]: { resolved: 'fake-engine', link: true } });
+      mkdirSync(join(dir, 'fake-engine', dirname(ENGINE_FILE)), { recursive: true });
+      writeFileSync(join(dir, 'fake-engine', 'package.json'), JSON.stringify(fake));
+      writeFileSync(join(dir, 'fake-engine', ENGINE_FILE), '');
+    }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
+    writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ name: 'stub', version: '0.0.0', lockfileVersion: 3, packages }));
+    writeFileSync(join(dir, 'src', 'start.mjs'), `
+      import { writeFileSync } from 'node:fs';
+      const { NODE_USE_ENV_PROXY, NO_PROXY, HTTPS_PROXY } = process.env;
+      writeFileSync('seen.json', JSON.stringify({ NODE_USE_ENV_PROXY, NO_PROXY, HTTPS_PROXY }));
+    `);
+    writeFileSync(join(dir, '检查报告.md'), '上一次的');
+    const has = file => existsSync(join(dir, file));
+    const run = () => {
+      rmSync(join(dir, 'seen.json'), { force: true });
+      const { stdout, stderr } = spawnSync(`"${join(dir, CMD)}"`, { shell: true, env, input: '\r\n\r\n', encoding: 'utf8', timeout: 60_000 });
+      return stdout + stderr;
+    };
+    return { dir, has, run };
+  };
+  const MARKER = 'node_modules/installed-lock.json';
+
+  await t.test('引擎没下载到：说下载没成功，不启动，下次还会再装', t2 => {
+    const { has, run } = prepare(t2, false);
+    for (let round = 0; round < 2; round += 1) {
+      const output = run();
+      assert.match(output, /第一次运行/);
+      assert.match(output, /下载没有成功/);
+      assert.deepEqual([has('seen.json'), has(MARKER)], [false, false], output);
+    }
+  });
+
+  await t.test('装好后启动，代理设置正确；再次运行不重装；引擎被删掉就重装', t2 => {
+    const { dir, has, run } = prepare(t2, true);
+    const output = run();
+    assert.ok(has('seen.json'), output);
+    assert.deepEqual([has('检查报告.md'), has(MARKER), has('安装记录.txt')], [false, true, false], output);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'seen.json'), 'utf8')), {
+      NODE_USE_ENV_PROXY: '1', NO_PROXY: 'intranet.example,127.0.0.1,localhost', HTTPS_PROXY: 'http://proxy.example:7890',
+    });
+    const again = run();
+    assert.doesNotMatch(again, /第一次运行/);
+    assert.ok(has('seen.json'), again);
+    assert.doesNotMatch(again, /没有写出报告/);
+
+    rmSync(join(dir, 'fake-engine', ENGINE_FILE));
+    const removed = run();
+    assert.match(removed, /下载没有成功/);
+    assert.equal(has('seen.json'), false, removed);
+  });
+
+  await t.test('程序出错又没有报告时，用中文说明怎么办', t2 => {
+    const { dir, run } = prepare(t2, true);
+    writeFileSync(join(dir, 'src', 'start.mjs'), 'process.exit(1);');
+    assert.match(run(), /没有写出报告/);
+    writeFileSync(join(dir, 'src', 'start.mjs'), "import { writeFileSync } from 'node:fs'; writeFileSync('检查报告.md', 'x'); process.exit(1);");
+    assert.doesNotMatch(run(), /没有写出报告/);
   });
 });

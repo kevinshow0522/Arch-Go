@@ -141,7 +141,7 @@ class Run {
   }
 
   #failure({ status, errorCode, errorMessage }) {
-    if (status === 'timeout') return new Error('模型超过 2 分钟没有答完');
+    if (status === 'timeout') return Object.assign(new Error('模型超过 2 分钟没有答完'), { detail: errorMessage });
     const raw = `${errorCode} ${errorMessage}`;
     const usedUp = USAGE_LIMIT_CODES.some(code => raw.includes(code));
     const codeIn400 = bodyOf400(errorCode, errorMessage)?.error?.code;

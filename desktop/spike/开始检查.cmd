@@ -30,12 +30,21 @@ set "NODE_USE_ENV_PROXY=1"
 rem 不显示 Node 自己的英文提醒
 set "NODE_NO_WARNINGS=1"
 
-rem 装过而且版本没变，就不再装；不装 Electron，检查用不到
+rem 装过、版本没变、引擎文件也在，就不再装；不装 Electron，检查用不到
+rem 引擎没下载到时 npm 也算成功，所以每次都看文件在不在
+set "ENGINE_X64=node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe"
+set "ENGINE_ARM=node_modules\@openai\codex-win32-arm64\vendor\aarch64-pc-windows-msvc\bin\codex.exe"
+set "READY=1"
 fc /b package-lock.json node_modules\installed-lock.json >nul 2>nul
-if errorlevel 1 (
+if errorlevel 1 set "READY="
+if not exist "%ENGINE_X64%" if not exist "%ENGINE_ARM%" set "READY="
+if not defined READY (
   echo 第一次运行，正在下载检查用的程序，可能要几分钟，请不要关窗口。
+  set "READY=1"
   call npm ci --omit=dev --no-audit --no-fund >安装记录.txt 2>&1
-  if errorlevel 1 (
+  if errorlevel 1 set "READY="
+  if not exist "%ENGINE_X64%" if not exist "%ENGINE_ARM%" set "READY="
+  if not defined READY (
     echo 下载没有成功。请检查网络或代理后再双击一次。
     echo 还是不行，就把下面这行错误代码发回来，没有显示就说没有：
     findstr /b /c:"npm error code" 安装记录.txt
@@ -48,5 +57,9 @@ if errorlevel 1 (
 )
 
 node src\start.mjs
+if not "%errorlevel%"=="0" if not exist 检查报告.md (
+  echo 检查程序没能正常运行，没有写出报告。请再双击一次。
+  echo 还是不行，就把这个窗口里的文字发回来；里面如果有您的 Windows 用户名，可以先删掉。
+)
 echo.
 pause

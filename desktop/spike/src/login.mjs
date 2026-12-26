@@ -91,9 +91,15 @@ async function authorize(known, { openBrowser, timeoutMs, issuer, askConsent }) 
   const tokens = await requestTokens(issuer, {
     grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier, redirect_uri: redirectUri,
   }, 'OpenAI 没有接受这次登录，请重新登录。');
-  if (!String(tokens.scope).split(' ').includes(PLAN_SCOPE)) throw new LoginError('no_plan');
-  const claims = await verifyIdToken(tokens.id_token, { issuer, clientId, nonce });
-  return { ...tokenFields(tokens), clientId, hostId, email: claims.email ?? '' };
+  const session = { ...tokenFields(tokens), clientId, hostId };
+  try {
+    if (!String(tokens.scope).split(' ').includes(PLAN_SCOPE)) throw new LoginError('no_plan');
+    const claims = await verifyIdToken(tokens.id_token, { issuer, clientId, nonce });
+    return { ...session, email: claims.email ?? '' };
+  } catch (error) {
+    await revoke(session, { issuer }); // 发下来的令牌用不上了；断不开也只报原来的原因
+    throw error;
+  }
 }
 
 export async function refresh(session, { issuer = ISSUER } = {}) {
@@ -127,7 +133,6 @@ async function fetchModels(session, apiBase) {
   const response = await request(`${apiBase}/models`, {
     headers: { authorization: `Bearer ${session.accessToken}` },
   });
-  rejectForbidden(response);
   if (response.status === 401) throw new LoginError('invalid', '登录已失效，请重新登录。', 401);
   const failed = '读取模型列表失败，请稍后再试。';
   const { models } = readJson(response, failed);
@@ -147,11 +152,6 @@ async function withIds(known, run) {
     }
     throw error;
   }
-}
-
-// 403 是地区、代理或账号权限的限制，重新登录没有用
-function rejectForbidden({ status }) {
-  if (status === 403) throw new LoginError('refused', undefined, status);
 }
 
 const randomText = () => randomBytes(32).toString('base64url');
@@ -221,6 +221,8 @@ async function request(url, init) {
 }
 
 function readJson({ ok, status, text }, message) {
+  // 403 是地区、代理或账号权限的限制，重新登录没有用
+  if (status === 403) throw new LoginError('refused', undefined, status);
   if (ok) {
     try {
       const value = JSON.parse(text);
@@ -236,7 +238,6 @@ const postForm = form => ({ method: 'POST', body: new URLSearchParams(form) });
 
 async function requestTokens(issuer, form, failed) {
   const response = await request(`${issuer}/api/accounts/oauth/token`, postForm({ ...form, resource: RESOURCE }));
-  rejectForbidden(response);
   const tokens = readJson(response, failed);
   if (!tokens.access_token || !tokens.refresh_token || !(tokens.expires_in > 0)) {
     throw new LoginError('invalid', failed);

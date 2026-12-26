@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -14,7 +16,7 @@ const say = text => ({ type: 'message', role: 'assistant', id: 'msg_1', content:
 const INSTRUCTIONS = '你是建筑设计助手。';
 
 // 起一套假模型、工具服务和引擎，跑一轮
-async function runTurn(t, steps, { subdir = '', timeoutMs = 30_000, input = '存一下 K7', fakeProfile = false } = {}) {
+async function runTurn(t, steps, { subdir = '', timeoutMs = 30_000, input = '存一下 K7', fakeProfile = false, ...options } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'ki-engine-'));
   if (fakeProfile) await useFakeProfile(t, join(root, 'profile'));
   let model, tools, engine;
@@ -29,7 +31,7 @@ async function runTurn(t, steps, { subdir = '', timeoutMs = 30_000, input = '存
   await mkdir(cwd, { recursive: true });
   model = await startFakeModel(steps);
   tools = await startToolServer();
-  engine = await startEngine({ home, cwd, accessToken: 'test-token', tools, baseUrl: model.baseUrl });
+  engine = await startEngine({ home, cwd, accessToken: 'test-token', tools, baseUrl: model.baseUrl, ...options });
   const threadId = await engine.newThread({ model: 'gpt-6.1-sol', instructions: INSTRUCTIONS });
   const result = await engine.run(threadId, input, { timeoutMs });
   return { model, tools, result, engine, threadId };
@@ -116,6 +118,7 @@ test('额度用完时给出错误代码和原始说明', async t => {
 test('模型一直不回时按时返回超时', async t => {
   const { result } = await runTurn(t, [{ hang: true }], { timeoutMs: 1000 });
   assert.equal(result.status, 'timeout');
+  assert.equal(result.errorMessage, null); // 引擎没报原因
 });
 
 test('超时后在同一会话再跑一轮，拿到的是新一轮的结果', async t => {
@@ -125,4 +128,55 @@ test('超时后在同一会话再跑一轮，拿到的是新一轮的结果', as
   const next = await engine.run(threadId, '再来', { timeoutMs: 15_000 });
   assert.equal(next.status, 'completed');
   assert.equal(next.text, '第二轮');
+});
+
+test('工具不在请求里、要在脚本里调用时，也能调到', async t => {
+  const callInScript = {
+    type: 'custom_tool_call', call_id: 'c1', namespace: 'functions', name: 'exec',
+    input: 'await tools.mcp__ki__save_draft({ code: "K7" })',
+  };
+  const run = await runTurn(t, [callInScript, say('完成')]);
+  assertToolCalled(run);
+  // 多数真实模型只看到有 mcp__ki 这组工具，看不到 save_draft 本身
+  const request = JSON.stringify(run.model.requests[0]);
+  assert.match(request, /mcp__ki/);
+  assert.doesNotMatch(request, /save_draft/);
+});
+
+// 假代理：记下要连哪里，一律回 502
+async function startProxy(t) {
+  const seen = [];
+  const proxy = createServer((request, response) => {
+    seen.push(request.url);
+    response.writeHead(502).end();
+  });
+  proxy.on('connect', (request, socket) => {
+    seen.push(request.url);
+    socket.on('error', () => {});
+    socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+  });
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  t.after(() => {
+    proxy.closeAllConnections();
+    proxy.close();
+  });
+  const url = `http://127.0.0.1:${proxy.address().port}`;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/_proxy$/i.test(key)));
+  return { seen, env: { ...env, HTTPS_PROXY: url, HTTP_PROXY: url } };
+}
+
+test('设了代理时，本机的模型和工具服务不走代理', async t => {
+  const { seen, env } = await startProxy(t);
+  assertToolCalled(await runTurn(t, [callSaveDraft, say('完成')], { env }));
+  assert.deepEqual(seen, []);
+});
+
+test('设了代理时，外面的模型走代理；连不上时超时结果带着原因', async t => {
+  const { seen, env } = await startProxy(t);
+  // .invalid 域名永远解析不到，代理设置失效时也不会连到任何真实服务器
+  const { result } = await runTurn(t, [], { env, baseUrl: 'https://model.example.invalid/v1', timeoutMs: 10_000 });
+  assert.deepEqual([...new Set(seen)], ['model.example.invalid:443']);
+  assert.equal(result.status, 'timeout');
+  assert.match(result.errorMessage, /Connection failed/);
 });

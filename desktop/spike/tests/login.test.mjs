@@ -316,6 +316,39 @@ test('429 和 5xx 说是 OpenAI 忙，不怪本机网络', async t => {
   assert.match(offline.message, /网络或代理/);
 });
 
+test('拿到令牌后登录才失败：先断开这次登录，断不开也照样报原来的原因', async t => {
+  const { fake, signIn } = await setUp(t);
+  const fullScope = fake.scope;
+  fake.scope = 'openid';
+  await rejectsWith(signIn(), 'no_plan', fake.issued);
+  const refreshToken = fake.issued.find(token => token.startsWith('refresh-'));
+  assert.deepEqual(fake.requests.revoke.map(({ token, client_id: id }) => [token, id]), [[refreshToken, fake.requests.token[0].client_id]]);
+
+  fake.scope = fullScope;
+  fake.foreignKey = true;
+  await rejectsWith(signIn(), 'invalid', fake.issued);
+  assert.equal(fake.requests.revoke.length, 2);
+
+  fake.scope = 'openid';
+  fake.revokeStatus = 500;
+  await rejectsWith(signIn(), 'no_plan', fake.issued);
+  assert.equal(fake.requests.revoke.length, 3);
+
+  fake.scope = fullScope;
+  fake.foreignKey = false;
+  await signIn();
+  assert.equal(fake.requests.revoke.length, 3); // 登录成功时不断开
+});
+
+test('读登录服务的说明或公钥时回 403，也是被拒绝', async t => {
+  const { fake, signIn } = await setUp(t);
+  for (const setting of ['discoveryStatus', 'jwksStatus']) {
+    fake[setting] = 403;
+    assert.equal((await rejectsWith(signIn(), 'refused', fake.issued)).status, 403, setting);
+    fake[setting] = undefined;
+  }
+});
+
 test('登录失败时带上已知的 client_id 和 hostId', async t => {
   const { fake, signIn } = await setUp(t);
   fake.scope = 'openid';

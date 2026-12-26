@@ -17,6 +17,8 @@ const REPORT = join(import.meta.dirname, '..', '检查报告.md');
 const DISCONNECT = '请到 ChatGPT 的设置里，把名叫 KI Arch 的应用断开。';
 const REREGISTER = '如果以前在 ChatGPT 设置里断开过 KI Arch，存着的编号可能失效了：在文件夹地址栏输入 %LOCALAPPDATA%，'
   + '删掉里面的 KI-Arch-Check 文件夹，再双击一次。';
+// 它会用到 tool_search，套餐通道不支持；有别的模型时不选它
+const UNSUITABLE_MODEL = 'gpt-5.5';
 
 export async function main(overrides = {}) {
   const deps = { login, listModels, refresh, revoke, startEngine, startToolServer, openBrowser, out: console.log, env: process.env, ...overrides };
@@ -49,9 +51,9 @@ export async function main(overrides = {}) {
   } catch {
     // 删不掉时后面也写不进去，到时直接显示在窗口里
   }
-  const { paths = systemPaths(), user = { name: userInfo().username, home: homedir() } } = deps;
-  known.push(user.home, user.name);
-  const root = mkdtempSync(join(paths.temp, 'ki-arch-check-'));
+  out('正在准备，请稍等……');
+  // 先建临时文件夹：后面问系统时启动的程序会用到它，用不了就早点说
+  const root = mkdtempSync(join(deps.paths?.temp ?? tmpdir(), 'ki-arch-check-'));
   const removeRoot = () => {
     try {
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -61,6 +63,8 @@ export async function main(overrides = {}) {
     }
   };
   process.on('exit', removeRoot); // 窗口中途被关掉时也删
+  const { paths = systemPaths(), user = { name: userInfo().username, home: homedir() } } = deps;
+  known.push(user.home, user.name);
 
   try {
     out(progress('login'));
@@ -69,10 +73,12 @@ export async function main(overrides = {}) {
     if (models.length) {
       const work = join(root, 'work');
       mkdirSync(work);
-      facts['模型'] = models[0].slug;
+      const model = models.find(({ slug }) => slug !== UNSUITABLE_MODEL) ?? models[0];
+      facts['全部模型'] = models.map(({ slug }) => slug).join('、');
+      facts['使用的模型'] = model.slug;
       report = await runChecks({
         session,
-        model: models[0],
+        model,
         out,
         deps: {
           startEngine: deps.startEngine,
@@ -177,7 +183,6 @@ function environment({ HTTPS_PROXY, https_proxy: lower, KI_SYSTEM_PROXY }) {
 function systemPaths() {
   return {
     host: join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'KI-Arch-Check', 'host.json'),
-    temp: tmpdir(),
     ...findDesktop(),
     skills: join(homedir(), '.agents', 'skills'),
   };

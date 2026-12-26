@@ -242,6 +242,14 @@ test('一轮都没跑通时不再往下试', async t => {
   assert.equal(report.conclusion, '没有完成，需要重跑');
 });
 
+test('超时时带上引擎报的原因，抹掉地址', async t => {
+  const stuck = { ...TROUBLES['超时'], errorMessage: 'Connection failed: error sending request for url (https://api.openai.com/v1/responses)' };
+  const { item } = await check(t, () => stuck);
+  assert.match(item('tools').detail, /超过 2 分钟没有答完.*原话：“Connection failed/);
+  assert.doesNotMatch(item('tools').detail, /openai\.com/);
+  assert.doesNotMatch((await check(t, () => TROUBLES['超时'])).item('tools').detail, /原话/);
+});
+
 test('引擎起不来时是一句中文，不是崩溃', async t => {
   const boom = async () => { throw Object.assign(new Error('引擎已退出'), { detail: 'Error: bad\n    at foo (C:\\Users\\zhang\\a.js:1:1)' }); };
   const { report, item } = await check(t, undefined, { startEngine: boom });
