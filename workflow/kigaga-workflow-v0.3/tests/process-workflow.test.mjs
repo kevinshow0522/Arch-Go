@@ -111,14 +111,14 @@ test('S5 确认绑定实际成果版本，同条目新确认退役旧确认并�
  assert.equal(s.getRecord({project_id:p.id,record_id:second.id}).status,'confirmed');
 });
 
-test('S8/S10 05与06成果必须引用现行主线和本项目上游章末；S9只复核旧主线引用',t=>{
+test('S8/S10 05与06成果必须引用现行主线和本项目上游章末；S9只复核明确影响范围',t=>{
  const {s,p}=fixture(t),a=task(s,p,{tags:['条目:05.2','包:W5.2']}),unrelated=task(s,p);
  assert.throws(()=>save(s,a),/主线/);
  const main=rec(s,p,{kind:'mainline',title:'设计主线卡',content:JSON.stringify({version:'v0.1',concept:'保留开放界面'})});
  assert.throws(()=>save(s,a,{mainline_ref:'主线卡 v0.1'}),/上游/);
  const upstream=rec(s,p,{kind:'chapter_summary',title:'章末｜03.8',content:JSON.stringify({chapter:'03',item:'03.8',summary:'入口朝北',status:'待确认',open_questions:[]})});
  assert.equal(save(s,a,{mainline_ref:'主线卡 v0.1',upstream_record_ids:[upstream.id]}).revision,1);
- rec(s,p,{kind:'mainline',record_id:main.id,expected_version:1,title:main.title,content:JSON.stringify({version:'v0.2',concept:'改为西入口'})});
+ rec(s,p,{kind:'mainline',record_id:main.id,expected_version:1,title:main.title,content:JSON.stringify({version:'v0.2',concept:'改为西入口',affects:{task_ids:[a.id]}})});
  assert.equal(s.getTask(a.id).status,'needs_review');assert.equal(s.getTask(unrelated.id).status,'prepared');
  assert.throws(()=>save(s,a,{mainline_ref:'主线卡 v0.1',upstream_record_ids:[upstream.id]}),/主线/);
 });
@@ -139,12 +139,12 @@ test('章末快照保留最近有效摘要、主线、指标和完整交接，�
  const context=s.getContext({project_id:p.id,task_id:a.id,max_chars:30000});assert.equal(context.handoffs[0].next,'研究案例');
 });
 
-test('S9 主线另存新记录同样触发复核，版本不能倒退或重复改内容',t=>{
+test('S9 主线另存新记录不自动触发复核，版本不能倒退或重复改内容',t=>{
  const {s,p}=fixture(t),a=task(s,p);
  rec(s,p,{kind:'mainline',title:'主线卡',content:JSON.stringify({version:'v0.1',concept:'旧主张'})});
  save(s,a,{mainline_ref:'主线卡 v0.1'});
  const latest=rec(s,p,{kind:'mainline',title:'主线卡',content:JSON.stringify({version:'v0.2',concept:'新主张'})});
- assert.equal(s.getTask(a.id).status,'needs_review');
+ assert.equal(s.getTask(a.id).status,'in_progress');
  assert.throws(()=>rec(s,p,{kind:'mainline',record_id:latest.id,expected_version:1,title:'主线卡',content:JSON.stringify({version:'v0.1',concept:'倒退'})}),/升版|版本/);
 });
 

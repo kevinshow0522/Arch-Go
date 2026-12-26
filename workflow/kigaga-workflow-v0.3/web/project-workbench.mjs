@@ -75,11 +75,11 @@ export function createProjectWorkbench(snapshot,method){
   });
   const marker=done.some(line=>[...line.matchAll(/你已确认\s*[:：]\s*第\s*(\d+)\s*版/g)].some(match=>+match[1]===revision));
   const decisions=records.filter(r=>r.kind==='decision'&&r.status==='confirmed'&&r.source);
-  const confirmed=hasResult(raw)&&marker&&decisions.some(r=>(r.title||'').includes(raw.id)&&new RegExp('第\\s*'+revision+'\\s*版').test(r.title||'')||done.some(line=>line.includes(r.id)&&new RegExp('第\\s*'+revision+'\\s*版').test(line)));
+  const confirmed=hasResult(raw)&&(typeof raw.confirmed==='boolean'?raw.confirmed:marker&&decisions.some(r=>(r.title||'').includes(raw.id)&&new RegExp('第\\s*'+revision+'\\s*版').test(r.title||'')||done.some(line=>line.includes(r.id)&&new RegExp('第\\s*'+revision+'\\s*版').test(line))));
   const external=tagValue('来源')==='外部已有',read=external&&hasResult(raw)&&strings(checkpoint.checks).length>0&&!['needs_review','cancelled'].includes(raw.status);
   const subproject=subById[raw.subproject_id],scopeDepth=subproject?.stage||serviceDepth;
   let state=raw.status==='cancelled'?'cancelled':raw.status==='needs_review'||raw.status==='waiting_decision'||raw.status==='waiting_material'?'need':external?(read?'external':'external-unread'):raw.status==='in_progress'||raw.status==='message_accepted'?'active':confirmed?'confirmed':hasResult(raw)?'result':raw.status==='paused'?'paused':'queued';
-  const executor=tagValue('执行')||raw.executor||null,from=tagValue('转自');
+  const executor=raw.executor||tagValue('执行')||null,from=tagValue('转自');
   return {id:String(raw.id),raw,topics,primary:topics[0]||null,executor,from,questions,confirmed,external,externalRead:read,
    hasResult:hasResult(raw),state,subproject:subproject||null,scopeDepth,
    credit:raw.status!=='cancelled'&&raw.status!=='needs_review'&&(external?read:hasResult(raw))};

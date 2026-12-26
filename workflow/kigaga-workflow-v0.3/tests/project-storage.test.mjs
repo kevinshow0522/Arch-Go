@@ -1,3 +1,4 @@
+import {startProbeTask} from '../scripts/probe-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,existsSync,rmSync} from 'node:fs';
@@ -46,8 +47,9 @@ test('MCP saves an actual file with each result and exposes its project director
  await server.connect(a);await c.connect(b);cleanup.push(async()=>{await c.close();await server.close();store.close();});
  const call=async(name,args)=>{const r=await c.callTool({name,arguments:args});assert.ok(!r.isError,JSON.stringify(r));return r.structuredContent;};
  const p=(await call('kg_create_project',{request_id:randomUUID(),name:'MCP 文件项目'})).project;
- const task=(await call('kg_prepare_task',{project_id:p.id,request_id:randomUUID(),instruction:'分析',output:'结果',material_ids:[]})).task;
- const saved=await call('kg_save_result',{executor:'gpt',task_id:task.id,expected_revision:0,result:{title:'MCP 输出',narrative:'写入项目盘',facts:[],assumptions:[],questions:[],actions:[]}});
+ const task=(await call('kg_prepare_task',{executor:'gpt',work_package:'W1.1',project_id:p.id,request_id:randomUUID(),instruction:'分析',output:'结果',material_ids:[]})).task;
+ const round=await startProbeTask(call,task);
+ const saved=await call('kg_save_result',{...round,expected_revision:0,result:{title:'MCP 输出',narrative:'写入项目盘',facts:[],assumptions:[],questions:[],actions:[]}});
  assert.equal(saved.file_export.saved,true);assert.ok(saved.file_export.path.startsWith(p.storage.output_directory));
  assert.ok(readFileSync(saved.file_export.path,'utf8').includes('写入项目盘'));
  assert.equal((await call('kg_export_result',{project_id:p.id,task_id:task.id})).path,saved.file_export.path);

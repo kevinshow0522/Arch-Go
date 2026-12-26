@@ -12,7 +12,7 @@ import {METHOD_VERSION,assertMethodVersion} from './method-version.mjs';
 import {recordBody,canonicalActor,taskItems,workPackage,confirmationRef,matchesMainline,versionAdvances,currentMainline,chapterConfirmed,validateStructuredRecord} from './workflow-records.mjs';
 // 成果确认只表示用户认可某个任务的某一版，不改变任何设计条件；章末摘要只改确认状态时内容也没变。
 // 这两种写入不应像普通决定那样，把整个子项目及其下游都标为待复核。
-const SUMMARY_STATUS_KEYS=['status','decision_ref','confirmed_via','retracted_via'];
+const SUMMARY_STATUS_KEYS=['status','decision_ref','confirmed_via','retracted_via','confirmed_at','mainline_ref'];
 const sameExcept=(a,b,keys)=>{const strip=o=>JSON.stringify(Object.keys(o).filter(k=>!keys.includes(k)).sort().map(k=>[k,o[k]]));return strip(a)===strip(b);};
 const now=()=>new Date().toISOString();
 const json=JSON.stringify;
@@ -93,33 +93,47 @@ export class WorkflowStore extends ProjectStore {
   else if(a.expected_version!==undefined)throw new Error('新记录不能指定旧版本。');
   const previousMainline=a.kind==='mainline'?currentMainline(list(this.db,'workflow_records',a.project_id)):null;
   if(previousMainline&&a.content!==old?.content&&previousMainline.content!==a.content&&!versionAdvances(previousMainline,a))throw new Error('主线卡内容变化时必须高于当前主线版本，不能倒退或重复。');
+  const replaced=[];
   if(confirmation){
    for(const previous of list(this.db,'workflow_records',a.project_id)){
     if(previous.id===old?.id||previous.kind!=='decision'||previous.status!=='confirmed')continue;
     const ref=confirmationRef(previous);
-    if(ref&&(ref.task_id===confirmation.task_id||confirmation.item&&ref.item===confirmation.item)&&previous.subproject_id===(a.subproject_id??null))this.writeRecord({...previous,record_id:previous.id,expected_version:previous.version,status:'retired'});
+    if(ref&&(ref.task_id===confirmation.task_id||confirmation.item&&ref.item===confirmation.item)&&previous.subproject_id===(a.subproject_id??null))replaced.push(previous);
    }
   }
-  const r={id:old?.id??randomUUID(),project_id:a.project_id,kind:a.kind,subproject_id:a.subproject_id??null,title:a.title,content:a.content,status:a.status,source:a.source,version:(old?.version??0)+1,created_at:old?.created_at??now(),updated_at:now(),...(a.artifact?{artifact:a.artifact}:{})};
+  const r={id:old?.id??randomUUID(),project_id:a.project_id,kind:a.kind,subproject_id:a.subproject_id??null,title:a.title,content:a.content,status:a.status,source:a.source,version:(old?.version??0)+1,created_at:old?.created_at??now(),updated_at:now(),...(a.replaced_by?{replaced_by:a.replaced_by,replaced_by_version:a.replaced_by_version}:{}),...(a.artifact?{artifact:a.artifact}:{})};
   if(old)this.db.prepare('UPDATE workflow_records SET payload=? WHERE id=?').run(json(r),r.id);
   else this.db.prepare('INSERT INTO workflow_records VALUES(?,?,?,?)').run(r.id,r.project_id,r.kind,json(r));
   this.db.prepare('INSERT INTO workflow_record_versions VALUES(?,?,?)').run(r.id,r.version,json(r));
   this.bump(r.project_id);
-  if(a.kind==='mainline'){
-   const current=currentMainline(list(this.db,'workflow_records',a.project_id));
-   if(current?.content!==previousMainline?.content)this.invalidate(r.project_id,t=>!!t.result?.mainline_ref&&(!current||!matchesMainline(t.result.mainline_ref,current)),`设计主线卡已升版，请复核旧版引用。`);
+  // Move open tasks before retiring the old decision. Completed tasks keep their
+  // original evidence until a reviewer explicitly refreshes their references.
+  for(const previous of replaced){
+   for(const t of list(this.db,'tasks',r.project_id).map(normalize)){
+    if(['completed','cancelled'].includes(t.status)||!t.record_refs.some(ref=>ref.id===previous.id))continue;
+    t.record_refs=t.record_refs.map(ref=>ref.id===previous.id?{id:r.id,version:r.version}:ref);
+    t.state_version++;this.putTask(t);
+   }
+   this.writeRecord({...previous,record_id:previous.id,expected_version:previous.version,status:'retired',replaced_by:r.id,replaced_by_version:r.version});
   }
+  const body=recordBody(r),affects=body.affects;
+  const referenceOnly=['mainline','handoff','note'].includes(r.kind)||body.purpose==='work_authorization';
+  if(affects && (typeof affects!=='object'||Array.isArray(affects)||[affects.task_ids,affects.items].some(ids=>ids!==undefined&&(!Array.isArray(ids)||ids.some(id=>typeof id!=='string')))))throw new Error('affects 必须列出任务编号或条目数组。');
+  const targeted=t=>affects?.task_ids?.includes(t.id)||taskItems(t).some(item=>affects?.items?.includes(item));
+  if(affects)this.invalidate(r.project_id,targeted,`记录 ${r.id} 明确影响本包（版本 ${r.version}）`);
+  if(referenceOnly||r.kind==='chapter_summary'&&affects)return r;
+  if(r.kind==='metrics'&&!old)this.invalidate(r.project_id,t=>t.record_refs.some(ref=>this.scoped(r.project_id,ref.id).kind==='metrics'),'指标表已另存新版本，请核对。');
   const resultConfirmation=r.kind==='decision'&&!!confirmationRef(r),statusOnly=!!old&&r.kind==='chapter_summary'&&recordBody(r).status==='已确认'&&sameExcept(recordBody(old),recordBody(r),SUMMARY_STATUS_KEYS);if(!statusOnly&&(r.kind==='condition'||r.kind==='decision'||old))this.invalidate(r.project_id,t=>{
-   if(confirmation?.task_id===t.id)return false;
+   if(confirmation?.task_id===t.id||!old&&resultConfirmation)return false;
    const linked=t.record_refs.some(ref=>ref.id===r.id)||(r.kind==='subproject'&&t.subproject_id===r.id)||(!resultConfirmation&&['condition','decision'].includes(r.kind)&&!!r.subproject_id&&t.subproject_id===r.subproject_id);
-   return linked||!!(old&&r.kind==='mainline'&&matchesMainline(t.result?.mainline_ref,old));
+   return linked;
   },`记录 ${r.id} 更新为版本 ${r.version}`);
   return r;
  }
  invalidate(projectId,predicate,reason){
   const tasks=list(this.db,'tasks',projectId).map(normalize);const affected=new Set(tasks.filter(predicate).map(t=>t.id));
   let changed=true;while(changed){changed=false;for(const t of tasks)if(!affected.has(t.id)&&t.dependencies.some(d=>affected.has(d.task_id))){affected.add(t.id);changed=true;}}
-  for(const t of tasks){if(!affected.has(t.id)||t.status==='cancelled')continue;if(!t.review_reasons.includes(reason))t.review_reasons.push(reason);t.review_reasons=t.review_reasons.slice(-20);t.status=t.status==='paused'?'paused':'needs_review';t.state_version++;this.putTask(t);}
+  for(const t of tasks){if(!affected.has(t.id)||t.status==='cancelled')continue;if(!t.review_reasons.includes(reason))t.review_reasons.push(reason);t.review_reasons=t.review_reasons.slice(-20);if(t.result)t.review_required=true;t.status=t.status==='paused'?'paused':'needs_review';t.state_version++;this.putTask(t);}
  }
  prepareTask(raw){
   assertMethodVersion(raw.method_version);
@@ -131,7 +145,7 @@ export class WorkflowStore extends ProjectStore {
    const materials=a.material_ids.map(id=>{const m=this.scoped(p.id,id,'materials');return {id:m.id,title:m.title,content:m.content,source:m.source,version:m.version};});
    if(materials.reduce((n,m)=>n+m.content.length,0)>120000)throw new Error('所选资料过多，请拆分任务。');
    const dependencies=a.dependency_ids.map(id=>{const t=normalize(this.scoped(p.id,id,'tasks'));return {task_id:t.id,revision:t.revision};});
-   const record_refs=a.record_ids.map(id=>{const r=this.scoped(p.id,id);if(r.subproject_id&&r.subproject_id!==a.subproject_id)throw new Error('记录属于其他子项目，请显式协调后创建合适归属的任务。');return {id:r.id,version:r.version};});
+   const record_refs=a.record_ids.map(id=>{const r=this.scoped(p.id,id);if(r.subproject_id&&r.subproject_id!==a.subproject_id&&!['chapter_summary','decision'].includes(r.kind))throw new Error('记录属于其他子项目，请显式协调后创建合适归属的任务。');return {id:r.id,version:r.version};});
    const stage_ids=[...new Set(a.stage_ids.length?a.stage_ids:a.stage_id?[a.stage_id]:[])];
    const t={id:randomUUID(),request_id:a.request_id,project_id:p.id,project_name:p.name,subproject_id:a.subproject_id,stage_ids,stage_id:stage_ids[0]??'general',stage_name:stage_ids.length?stage_ids.map(id=>STAGES.find(s=>s.id===id).name).join(' / '):'项目任务',tags:a.tags,instruction:a.instruction,output:a.output,materials,dependencies,record_refs,status:'prepared',revision:0,state_version:1,checkpoint:null,review_reasons:[],result:null,created_at:now()};
    if(a.method_version)t.method_version=a.method_version;
@@ -154,7 +168,7 @@ export class WorkflowStore extends ProjectStore {
    const seen=new Set();const reaches=id=>{if(id===task.id)return true;if(seen.has(id))return false;seen.add(id);return this.getTask(id).dependencies.some(d=>reaches(d.task_id));};
    if(reaches(dependency.id))throw new Error('依赖不能形成循环。');
    task.dependencies.push({task_id:dependency.id,revision:dependency.revision});task.state_version++;this.putTask(task);this.bump(task.project_id);
-   if(task.status==='completed')this.invalidate(task.project_id,t=>t.id===task.id,'完成后补充依赖，需要重新核对依据。');
+   if(task.result)this.invalidate(task.project_id,t=>t.id===task.id,'补充依赖后需要重新核对依据。');
    return briefTask(this.getTask(task.id));
   };
   return a.request_id?this.once(a,apply):this.transaction(apply);
@@ -165,7 +179,7 @@ export class WorkflowStore extends ProjectStore {
   if(!actor)throw new Error('进行中的任务必须明确执行者 Claude／GPT／用户。');
   if(task.executor&&task.executor!==actor){
    const h=task.last_handoff;
-   if(task.status==='in_progress'||!h||h.consumed||!(h.to==='any'||canonicalActor(h.to)===actor))throw new Error('任务由另一执行者负责，请先交接后接手。');
+   if(task.execution||task.status==='in_progress'||!h||h.consumed||!(h.to==='any'||canonicalActor(h.to)===actor))throw new Error('任务由另一执行者负责，请先交接后接手。');
    h.consumed=true;
   }
   task.executor=actor;
@@ -200,35 +214,57 @@ export class WorkflowStore extends ProjectStore {
   }
   const out=super.saveResult({task_id:a.task_id,expected_revision:a.expected_revision,result});
   if(out.revision===before.revision)return this.getTask(raw.task_id);
-  const t={...normalize(out),record_refs:before.record_refs,...(before.executor?{executor:before.executor}:{}),status:['prepared','message_accepted','completed'].includes(before.status)?'in_progress':before.status,state_version:before.state_version+1};this.putTask(t);this.bump(t.project_id);this.invalidate(t.project_id,v=>v.dependencies.some(d=>d.task_id===t.id),`上游任务 ${t.id} 成果更新为版本 ${t.revision}`);return this.getTask(t.id);
+  const t={...normalize(out),updated_at:now(),record_refs:before.record_refs,...(before.executor?{executor:before.executor}:{}),status:['prepared','message_accepted','completed'].includes(before.status)?'in_progress':before.status,state_version:before.state_version+1};this.putTask(t);this.bump(t.project_id);this.invalidate(t.project_id,v=>v.dependencies.some(d=>d.task_id===t.id),`上游任务 ${t.id} 成果更新为版本 ${t.revision}`);return this.getTask(t.id);
  });}
+ // Keep the original authorization immutable. Only a server-recorded replacement
+ // may advance a pinned confirmation without an explicit evidence refresh.
+ resolveEvidence(projectId,ref,{refresh=false}={}){
+  let r=this.scoped(projectId,ref.id),version=ref.version;
+  const visited=new Set();
+  while(r.kind==='decision'&&r.status==='retired'&&r.replaced_by){
+   if(!refresh&&r.version!==version+1)break;
+   if(visited.has(r.id))throw new Error('确认记录接替关系成环。');
+   visited.add(r.id);
+   version=r.replaced_by_version??1;
+   r=this.scoped(projectId,r.replaced_by);
+  }
+  return {id:r.id,version:refresh?r.version:version};
+ }
  checkpointTask(raw){assertMethodVersion(raw.method_version);const a=schema.checkpointTask.parse(raw);return this.once(a,()=>{
   const t=this.getTask(a.task_id);const p=this.project(t.project_id);
-  if(t.state_version!==a.expected_state_version||p.context_version!==a.expected_context_version)throw new Error('任务或项目上下文版本已变化，请重新读取后合并。');
+  if(t.state_version!==a.expected_state_version||p.context_version!==a.expected_context_version)throw new Error(`任务或项目上下文版本已变化，请重新读取后合并。state_version=${t.state_version}, context_version=${p.context_version}`);
   this.assertExecutor(t,a.executor,t.method_version===METHOD_VERSION&&(['in_progress'].includes(a.status)||t.status==='in_progress'));
+  if(a.refresh_evidence){
+   const original=JSON.stringify([t.record_refs,t.materials.map(m=>m.version),t.dependencies]);
+   t.materials=t.materials.map(m=>{const {id,title,content,source,version}=this.scoped(p.id,m.id,'materials');return {id,title,content,source,version};});
+   t.record_refs=t.record_refs.map(ref=>this.resolveEvidence(p.id,ref,{refresh:true}));
+   t.dependencies=t.dependencies.map(d=>({task_id:d.task_id,revision:this.getTask(d.task_id).revision}));
+   if(t.result&&original!==JSON.stringify([t.record_refs,t.materials.map(m=>m.version),t.dependencies]))t.review_required=true;
+  }
+  this.beforeCheckpoint?.(t,a);
   if(a.status==='completed'){
    if(!t.result)throw new Error('完成任务需要先保存实际成果。');
    for(const ref of t.record_refs){const r=this.scoped(t.project_id,ref.id);if(r.kind==='artifact'){const check=this.checkArtifact({project_id:t.project_id,artifact_id:r.id});if(!check.available||!check.matches_registered_version)throw new Error('引用文件缺失或与登记版本不一致，请核对并重新登记。');}}
    if(!a.checkpoint.checks.length)throw new Error('完成任务需要记录检查依据。');
    if(t.dependencies.some(d=>this.getTask(d.task_id).status!=='completed'))throw new Error('依赖任务尚未完成或需要复核。');
-   if(!a.refresh_evidence&&(t.dependencies.some(d=>this.getTask(d.task_id).revision!==d.revision)||t.record_refs.some(r=>this.scoped(t.project_id,r.id).version!==r.version)))throw new Error('引用版本已变化，请读取新依据后刷新引用。');
+   if(!a.refresh_evidence&&(t.dependencies.some(d=>this.getTask(d.task_id).revision!==d.revision)||t.record_refs.some(ref=>{const r=this.scoped(t.project_id,ref.id);return !['note','mainline','handoff'].includes(r.kind)&&r.version!==ref.version;})))throw new Error('引用版本已变化，请读取新依据后刷新引用。');
    if(t.review_reasons.length&&!a.acknowledge_changes)throw new Error('存在变更，请复核后明确确认变更已处理。');
    if(t.materials.some(m=>this.record('materials',m.id).version!==m.version)&&!a.refresh_evidence)throw new Error('资料版本已变化，请读取最新资料并刷新引用。');
   }
-  if(a.refresh_evidence){t.materials=t.materials.map(m=>{const latest=this.record('materials',m.id);return {id:latest.id,title:latest.title,content:latest.content,source:latest.source,version:latest.version};});t.record_refs=t.record_refs.map(r=>({id:r.id,version:this.scoped(t.project_id,r.id).version}));t.dependencies=t.dependencies.map(d=>({task_id:d.task_id,revision:this.getTask(d.task_id).revision}));}
   const previousStatus=t.status;
-  if(t.method_version===METHOD_VERSION&&previousStatus==='in_progress'&&a.status!=='in_progress'){
+  if((t.execution||t.method_version===METHOD_VERSION&&previousStatus==='in_progress')&&a.status!=='in_progress'){
    if(!a.handoff_record_id)throw new Error('任务停手需要本任务的新交接记录。');
    const handoff=this.scoped(t.project_id,a.handoff_record_id),body=recordBody(handoff);
-   if(handoff.kind!=='handoff'||!(body.task_ids??[]).includes(t.id)||handoff.subproject_id&&handoff.subproject_id!==t.subproject_id||canonicalActor(body.from)!==t.executor||workPackage(t)&&body.work_package!==workPackage(t))throw new Error('交接记录必须属于本任务、工作包和执行者。');
+   if(handoff.kind!=='handoff'||handoff.status!=='active'||t.execution&&(body.execution_id&&body.execution_id!==t.execution.id||handoff.created_at<t.execution.started_at)||!(body.task_ids??[]).includes(t.id)||handoff.subproject_id&&handoff.subproject_id!==t.subproject_id||canonicalActor(body.from)!==t.executor||workPackage(t)&&body.work_package!==workPackage(t))throw new Error('交接记录必须属于本任务、工作包和执行者。');
    if(t.last_handoff?.id===handoff.id&&t.last_handoff.version===handoff.version)throw new Error('需要新的交接记录，不能重用上次交接。');
    t.last_handoff={id:handoff.id,version:handoff.version,to:body.to,from:body.from,consumed:false};
   }
+  if(t.execution&&a.status!=='in_progress'){t.last_execution={...t.execution,ended_at:now(),status:a.status};delete t.execution;}
   t.status=a.status;t.checkpoint={...a.checkpoint,saved_at:now()};t.state_version++;
   if(a.acknowledge_changes)t.review_reasons=[];
-  this.putTask(t);this.db.prepare('INSERT INTO task_checkpoints VALUES(?,?,?)').run(t.id,t.state_version,json({checkpoint:t.checkpoint,status:t.status,material_refs:t.materials.map(m=>({id:m.id,version:m.version})),record_refs:t.record_refs,dependencies:t.dependencies}));this.bump(t.project_id);
+  this.putTask(t);this.db.prepare('INSERT INTO task_checkpoints VALUES(?,?,?)').run(t.id,t.state_version,json({checkpoint:t.checkpoint,status:t.status,execution:t.execution??t.last_execution,material_refs:t.materials.map(m=>({id:m.id,version:m.version})),record_refs:t.record_refs,dependencies:t.dependencies}));this.bump(t.project_id);
   if(previousStatus==='completed'&&t.status!=='completed')this.invalidate(t.project_id,v=>v.dependencies.some(d=>d.task_id===t.id),`上游任务 ${t.id} 状态变为 ${t.status}`);
-  return briefTask(t);
+  return {...briefTask(t),context_version:this.project(t.project_id).context_version};
  });}
  readMaterial(raw){const a=schema.readMaterial.parse(raw);const current=this.scoped(a.project_id,a.material_id,'materials');const version=a.version??current.version;const row=this.db.prepare('SELECT payload FROM material_versions WHERE material_id=? AND version=?').get(a.material_id,version);if(!row)throw new Error('资料版本不存在。');const m=parse(row);return {id:m.id,title:m.title,source:m.source,version,current_version:current.version,content:m.content.slice(a.offset,a.offset+a.limit),offset:a.offset,total_chars:m.content.length,next_offset:a.offset+a.limit<m.content.length?a.offset+a.limit:null};}
  getContext(raw){const a=schema.context.parse(raw);const p=this.project(a.project_id);const t=a.task_id?this.getTask(a.task_id):null;
@@ -236,18 +272,19 @@ export class WorkflowStore extends ProjectStore {
   if(t&&a.subproject_id&&t.subproject_id!==a.subproject_id)throw new Error('任务与子项目归属不一致。');
   const scope=this.scope(p.id,a.subproject_id??t?.subproject_id);
   const progress=getProjectProgress(this,{project_id:p.id});
-  const records=list(this.db,'workflow_records',p.id).filter(r=>['condition','decision'].includes(r.kind)&&!['retired','rejected'].includes(r.status)&&(!r.subproject_id||r.subproject_id===scope?.id));
+  const records=list(this.db,'workflow_records',p.id).filter(r=>['condition','decision'].includes(r.kind)&&!['retired','rejected'].includes(r.status)&&(recordBody(r).purpose!=='work_authorization'||recordBody(r).task_ids?.includes(t?.id))&&(!r.subproject_id||r.subproject_id===scope?.id));
   for(const ref of t?.record_refs??[]){if(!records.some(r=>r.id===ref.id)){const r=this.scoped(p.id,ref.id);records.push(r);}}
   const materials=(t?t.materials:list(this.db,'materials',p.id).slice(0,20)).map(m=>({id:m.id,title:m.title,version:m.version,current_version:this.record('materials',m.id).version,source:m.source}));
   const dependencies=(t?.dependencies??[]).map(d=>{const current=this.getTask(d.task_id);return {...d,current_revision:current.revision,status:current.status,title:current.result?.title??current.instruction};});
-  return boundedContext({project:{id:p.id,name:p.name,summary:p.summary,...(p.storage?{storage:p.storage}:{})},context_version:p.context_version,scope:scope?{id:scope.id,title:scope.title,content:scope.content,version:scope.version}:null,task:t?briefTask(t):null,records,materials,dependencies,...(!t?{tasks:this.listTasks({project_id:p.id,...(scope?{subproject_id:scope.id}:{}),limit:10}),material_index_partial:list(this.db,'materials',p.id).length>20}:{}),read_tools:{material_index:'kg_list_materials',materials:'kg_read_material',records:'kg_get_record',task:'kg_get_task'},method_version:METHOD_VERSION,handoffs:progress.handoffs,chapter_summaries:progress.chapter_summaries,mainline:progress.project.mainline,metrics:progress.project.metrics,rules_version:'KI-1.30',budget_unit:'serialized_characters'},a.max_chars);
+  const readiness=t&&this.readiness?.(t,progress);
+  return boundedContext({...(readiness?{task_readiness:readiness,execution_readiness:readiness}:{}),project:{id:p.id,name:p.name,summary:p.summary,...(p.storage?{storage:p.storage}:{})},context_version:p.context_version,scope:scope?{id:scope.id,title:scope.title,content:scope.content,version:scope.version}:null,task:t?briefTask(t):null,records,materials,dependencies,...(!t?{tasks:this.listTasks({project_id:p.id,...(scope?{subproject_id:scope.id}:{}),limit:10}),material_index_partial:list(this.db,'materials',p.id).length>20}:{}),read_tools:{material_index:'kg_list_materials',materials:'kg_read_material',records:'kg_get_record',task:'kg_get_task'},method_version:METHOD_VERSION,handoffs:progress.handoffs,chapter_summaries:progress.chapter_summaries,mainline:progress.project.mainline,metrics:progress.project.metrics,rules_version:'KI-1.30',budget_unit:'serialized_characters'},a.max_chars);
  }
  updateProject(raw){const a=schema.updateProject.parse(raw);return this.once(a,()=>{
   const p=this.project(a.project_id);if(p.context_version!==a.expected_context_version)throw new Error('项目上下文版本已变化，请重新读取。');
   const next={...p,name:a.name,summary:a.summary};this.db.prepare('UPDATE projects SET payload=? WHERE id=?').run(json(next),p.id);
   this.bump(p.id);if(p.summary!==a.summary)this.invalidate(p.id,()=>true,'项目摘要与目标已更新');return this.project(p.id);
  });}
- readResult(raw){const a=schema.readResult.parse(raw);const t=this.scoped(a.project_id,a.task_id,'tasks');const revision=a.revision??t.revision;const row=this.db.prepare('SELECT payload FROM result_versions WHERE task_id=? AND version=?').get(t.id,revision);if(!row)throw new Error('成果版本不存在。');return {task_id:t.id,revision,format:'application/json',content:row.payload.slice(a.offset,a.offset+a.limit),offset:a.offset,total_chars:row.payload.length,next_offset:a.offset+a.limit<row.payload.length?a.offset+a.limit:null};}
+ readResult(raw){const a=schema.readResult.parse(raw);const t=this.scoped(a.project_id,a.task_id,'tasks');const revision=a.revision??t.revision;const row=this.db.prepare('SELECT payload FROM result_versions WHERE task_id=? AND version=?').get(t.id,revision);if(!row)throw new Error('成果版本不存在。');return {task_id:t.id,revision,...(t.result_audit?.[revision]?{result_scope:t.result_audit[revision]}:{}),format:'application/json',content:row.payload.slice(a.offset,a.offset+a.limit),offset:a.offset,total_chars:row.payload.length,next_offset:a.offset+a.limit<row.payload.length?a.offset+a.limit:null};}
  registerArtifact(raw){const a=schema.registerArtifact.parse(raw);return this.once(a,()=>{
   this.project(a.project_id);this.scope(a.project_id,a.subproject_id);
   if(this.referenceRoots.some(root=>{const rel=relative(root.path,a.path);return !isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..\\')&&!rel.startsWith('../');}))throw new Error('参考库只读，不能登记为项目输出。');

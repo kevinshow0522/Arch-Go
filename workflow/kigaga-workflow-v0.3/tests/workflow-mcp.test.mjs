@@ -1,3 +1,4 @@
+import {startProbeTask} from '../scripts/probe-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync,mkdirSync,symlinkSync} from 'node:fs';
@@ -22,10 +23,11 @@ test('native MCP performs headless create, checkpoint, restart and current-conte
  const created=await call('kg_create_project',{request_id:randomUUID(),name:'续接测试'});const pid=created.project.id;
  const sub=await call('kg_save_record',{request_id:randomUUID(),project_id:pid,kind:'subproject',title:'入口研究',content:'范围：人车入口',status:'active'});
  const mat=await call('kg_add_material',{request_id:randomUUID(),project_id:pid,title:'业主要求',content:'MATERIAL-BODY-PRIVATE'});
- const a=(await call('kg_prepare_task',{request_id:randomUUID(),project_id:pid,subproject_id:sub.id,stage_ids:['site'],material_ids:[mat.materials.at(-1).id],instruction:'比较入口',output:'入口判断'})).task;
- const saved=(await call('kg_save_result',{executor:'gpt',task_id:a.id,expected_revision:0,result})).task;assert.equal(saved.status,'in_progress');
+ const a=(await call('kg_prepare_task',{executor:'gpt',work_package:'W1.1',request_id:randomUUID(),project_id:pid,subproject_id:sub.id,stage_ids:['site'],material_ids:[mat.materials.at(-1).id],instruction:'比较入口',output:'入口判断'})).task;
+ const round=await startProbeTask(call,a);
+ const saved=(await call('kg_save_result',{...round,expected_revision:0,result})).task;assert.equal(saved.status,'in_progress');
  const ctx=await call('kg_get_context',{project_id:pid,task_id:a.id});assert.ok(!JSON.stringify(ctx).includes('MATERIAL-BODY-PRIVATE'));
- const args={executor:'gpt',request_id:randomUUID(),task_id:a.id,expected_state_version:ctx.task.state_version,expected_context_version:ctx.context_version,status:'in_progress',checkpoint:{summary:'已比较两个方向',done:['初步比较'],next:'比较入口动线',blockers:[],checks:['核对所选资料']}};
+ const args={execution_id:round.execution_id,executor:'gpt',request_id:randomUUID(),task_id:a.id,expected_state_version:ctx.task.state_version,expected_context_version:ctx.context_version,status:'in_progress',checkpoint:{summary:'已比较两个方向',done:['初步比较'],next:'比较入口动线',blockers:[],checks:['核对所选资料']}};
  const first=await call('kg_checkpoint_task',args);const retry=await call('kg_checkpoint_task',args);assert.equal(first.state_version,retry.state_version);
  await c.close();const next=await connect();const resume=await next.callTool({name:'kg_get_context',arguments:{project_id:pid,task_id:a.id}});
  assert.equal(resume.structuredContent.task.checkpoint.next,'比较入口动线');assert.equal(resume.structuredContent.scope.title,'入口研究');
@@ -62,7 +64,7 @@ test('all material IDs remain discoverable through paginated model tools',async 
 test('overflow can recover pinned record and dependency relationships',async t=>{
  const {call}=await fixture(t);const p=(await call('kg_create_project',{request_id:randomUUID(),name:'超预算续接'})).project;
  const note=await call('kg_save_record',{request_id:randomUUID(),project_id:p.id,kind:'note',title:'指定依据',content:'NOTE',status:'active'});
- const make=extra=>call('kg_prepare_task',{request_id:randomUUID(),project_id:p.id,instruction:'研究',output:'判断',material_ids:[],...extra});const a=(await make({})).task;const b=(await make({dependency_ids:[a.id],record_ids:[note.id]})).task;
+ const make=extra=>call('kg_prepare_task',{executor:'gpt',work_package:'W1.1',request_id:randomUUID(),project_id:p.id,instruction:'研究',output:'判断',material_ids:[],...extra});const a=(await make({})).task;const b=(await make({dependency_ids:[a.id],record_ids:[note.id]})).task;
  for(let i=0;i<3;i++)await call('kg_save_record',{request_id:randomUUID(),project_id:p.id,kind:'condition',title:`约束${i}`,content:'X'.repeat(11000),status:'pending'});
  const ctx=await call('kg_get_context',{project_id:p.id,task_id:b.id,max_chars:30000});assert.equal(ctx.ready,false);
  const detail=(await call('kg_get_task',{task_id:b.id})).task;assert.deepEqual(detail.dependencies,[{task_id:a.id,revision:0}]);assert.deepEqual(detail.record_refs,[{id:note.id,version:1}]);

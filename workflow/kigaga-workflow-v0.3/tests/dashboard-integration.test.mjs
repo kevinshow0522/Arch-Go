@@ -1,3 +1,4 @@
+import {startProbeTask} from '../scripts/probe-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
@@ -16,8 +17,9 @@ test('connected workbench reads project directories, switches host projects and 
  const client=new Client({name:'ISOLATED WORKBENCH TEST',version:'1'});const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);await client.connect(b);
  const p=store.createProject({name:'项目甲',request_id:randomUUID()}).project,q=store.createProject({name:'项目乙',request_id:randomUUID()}).project;
  store.saveRecord({project_id:p.id,request_id:randomUUID(),kind:'note',title:'项目目录',content:'## 03 本项目场地研究\n03.1｜交通与到达｜核心｜章末｜M03.4',status:'active'});
- const task=store.prepareTask({project_id:p.id,material_ids:[],stage_ids:[],tags:['条目:03.1','执行:GPT'],instruction:'场地分析',output:'场地成果',request_id:randomUUID()});
- store.saveResult({task_id:task.id,expected_revision:0,result:{title:'项目甲场地成果',narrative:'初步成果',facts:[],assumptions:[],questions:[],actions:[]}});
+ const task=store.prepareTask({work_package:'W3.1',executor:'gpt',project_id:p.id,material_ids:[],stage_ids:[],tags:['条目:03.1','执行:GPT'],instruction:'场地分析',output:'场地成果',request_id:randomUUID()});
+ const round=await startProbeTask(async(name,args)=>(await client.callTool({name,arguments:args})).structuredContent,task,'gpt',{entry_mode:'existing_basis',entry_reason:'隔离测试',required_summary_items:[]});
+ store.saveResult({...round,expected_revision:0,result:{title:'项目甲场地成果',narrative:'初步成果',facts:[],assumptions:[],questions:[],actions:[]}});
  const dom=new JSDOM(readFileSync(new URL('../assets/workbench.html',import.meta.url)),{url:'https://workbench.invalid/',runScripts:'outside-only'}),w=dom.window;
  t.after(async()=>{w.close();await client.close();await server.close();store.close();const target=resolve(dir);assert.ok(target.startsWith(resolve(tmpdir())+sep)&&target.split(sep).at(-1).startsWith('kg-dashboard-118-'));rmSync(target,{recursive:true,force:true});});
  w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;w.structuredClone=structuredClone;w.scrollTo=()=>{};

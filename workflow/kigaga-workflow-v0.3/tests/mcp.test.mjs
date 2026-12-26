@@ -1,3 +1,4 @@
+import {startProbeTask} from '../scripts/probe-task.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -24,10 +25,11 @@ test('MCP 往返保存结构化成果，界面快照不把未选资料传给模�
   const snap=await call('kg_open_workbench',{project_id:project.id});
   assert.equal(snap._meta.workbench.materials.length,2);
   assert.ok(!JSON.stringify(snap.structuredContent).includes('UNSELECTED-PRIVATE-CONTENT'));
-  const prepared=await call('kg_prepare_task',{project_id:project.id,stage_id:'opportunity',material_ids:[material._meta.workbench.materials[0].id],instruction:'只分析所选资料',output:'机会简析',request_id:randomUUID()});
+  const prepared=await call('kg_prepare_task',{executor:'gpt',work_package:'W1.1',project_id:project.id,stage_id:'opportunity',material_ids:[material._meta.workbench.materials[0].id],instruction:'只分析所选资料',output:'机会简析',request_id:randomUUID()});
   const task=prepared.structuredContent.task;
   assert.equal(task.materials.length,1);
-  const saved=await call('kg_save_result',{executor:'gpt',task_id:task.id,expected_revision:0,result:{title:'测试回填',narrative:'测试，不是模型产出。',facts:['selected text'],assumptions:[],questions:['待核实'],actions:['补充资料']}});
+  const round=await startProbeTask(async(...args)=>(await call(...args)).structuredContent,task);
+  const saved=await call('kg_save_result',{...round,expected_revision:0,result:{title:'测试回填',narrative:'测试，不是模型产出。',facts:['selected text'],assumptions:[],questions:['待核实'],actions:['补充资料']}});
   assert.equal(saved.structuredContent.task.revision,1);
   assert.equal((await call('kg_get_task',{task_id:task.id})).structuredContent.task.result.title,'测试回填');
   assert.equal((await call('kg_save_result',{executor:'gpt',task_id:task.id,expected_revision:0,result:{title:'错误覆盖',narrative:'',facts:[],assumptions:[],questions:[],actions:[]}})).isError,true);

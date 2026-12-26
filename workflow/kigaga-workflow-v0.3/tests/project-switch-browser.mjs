@@ -1,4 +1,5 @@
 // Real compiled UI + MCP + isolated database; the host bridge is simulated.
+import {startProbeTask} from '../scripts/probe-task.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -22,8 +23,10 @@ const output=resolve('test-output/project-switch');mkdirSync(output,{recursive:t
 try{
   const alpha=await create('入口改造'),beta=await create('庭院更新');
   for(const [p,title] of [[alpha,'入口分析成果'],[beta,'庭院分析成果']]){
-    const task=(await call('kg_prepare_task',{request_id:randomUUID(),project_id:p.id,stage_ids:['concept'],material_ids:[],instruction:title,output:title})).structuredContent.task;
-    await call('kg_save_result',{task_id:task.id,expected_revision:0,result:{title,narrative:`${p.name}的独立成果`,facts:[],assumptions:[],questions:[],actions:[]}});
+    const task=(await call('kg_prepare_task',{request_id:randomUUID(),project_id:p.id,stage_ids:['opportunity'],executor:'gpt',work_package:'W1.1',material_ids:[],instruction:title,output:title})).structuredContent.task;
+    const round=await startProbeTask(async(...args)=>(await call(...args)).structuredContent,task);
+    const saved=await call('kg_save_result',{...round,expected_revision:0,result:{title,narrative:`${p.name}的独立成果`,facts:[],assumptions:[],questions:[],actions:[]}});
+    assert.equal(saved.structuredContent.task.revision,1);
     const path=join(p.storage.output_directory,`${p.id}.md`);writeFileSync(path,title);
     await call('kg_register_artifact',{request_id:randomUUID(),project_id:p.id,title:`${p.name}文件`,path});
   }
