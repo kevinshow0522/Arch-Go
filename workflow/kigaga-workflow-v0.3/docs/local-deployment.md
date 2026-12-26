@@ -12,7 +12,7 @@
 
 重连后实际调用 `kg_get_connection` 核对 `interface_id`、`data_source_id`、方法版本，再用 `kg_find_projects` 和 `kg_get_context` 续接。仅配置文件存在不等于宿主已连接；不为检查而创建真实项目或写入测试成果。
 
-只使用已配置的云端侧栏工作台。本机 `kg_open_workbench` 为数据兼容接口，不能打开页面。所有设计修改、问题回复和确认继续在对话中执行。
+旧网页和侧栏已移除。本机 `kg_open_workbench` 为数据兼容接口，不能打开页面。所有设计修改、问题回复和确认继续在对话中执行。
 
 ## 保存边界
 
@@ -28,12 +28,12 @@
 4. 后续存续接点及 `kg_save_result` 传 `execution_id`、`executor`、`expected_state_version` 和 `expected_context_version`。保存成果另传 `expected_revision`。版本冲突先核对变更，再重读。保存返回的 `file_export` 单独说明文件是否落盘。原保存请求重试返回 `already_applied`，导出失败用 `kg_export_result` 补写。
 5. 离开执行中先保存新的 `handoff`，再传 `handoff_record_id` 和当前轮次更新状态。结案时写入检查结果。换人后按交接范围另开轮次，原执行编号失效。条件性讨论稿不能正式结案。
 
-## 按项目同步私有工作台
+## 按项目同步到私有云端
 
-在运行服务的宿主中设置 `KIGAGA_WORKBENCH_URL` 为仅所有者可访问的站点 HTTPS 根地址。通过宿主的凭据管理将已有的 Sites 服务令牌注入 `KIGAGA_WORKBENCH_TOKEN`，只传令牌值，无需 Bearer 前缀。不要把令牌写进仓库、命令行、聊天或项目记录。未配置时本地照常存取，工作台不发布。只需沿用现有站点的 GET 项目详情和 POST 发布接口，不需要新建站点或改变访问范围。
+在运行服务的宿主中设置 `KIGAGA_WORKBENCH_URL` 为仅所有者可访问的站点 HTTPS 根地址。通过宿主的凭据管理将已有的 Sites 服务令牌注入 `KIGAGA_WORKBENCH_TOKEN`，只传令牌值，无需 Bearer 前缀。不要把令牌写进仓库、命令行、聊天或项目记录。未配置时本地照常存取，不发布快照。只需沿用现有站点的 GET 项目详情和 POST 发布接口，不需要新建站点或改变访问范围。
 
 1. 在用户授权的项目和展示范围内，调用 `kg_get_workbench_sync({project_id})` 核对 `configured`、`source_id`、`context_version`、`publication_revision` 和 `published_source_version`。首次发布的云端版本为 0。已有项目若意外显示为首次发布，先核对项目库路径、主机和原来源编号，防止另建副本。
 2. 章末交接和用户确认后，调用 `kg_sync_workbench`，传 `project_id`、新 UUID `request_id`，以及从上一步取得的 `expected_context_version` 和 `expected_publication_revision`。同步为显式单项目操作。快照含项目名称和摘要、项目目录、子项目、实际任务与最新文字成果、检查和续接点、确认状态、章末、主线、指标以及最近交接。发布前核对这些字段中的自由文本。原始资料、历史正文、授权记录、服务配置、文件附件不随快照上传。
-3. 返回 `verified=true` 表示目标版本与内容已回读一致，`synced=true` 表示本地版本仍一致。断线后用原请求重试，已存在的同版副本不重复发布。版本冲突时重读两端并核对变更。工作台约每 20 秒刷新一次已发布内容。文件只用现有的 `ki_cloud_publish_artifact` 按明确选择单独发布。
+3. 返回 `verified=true` 表示目标版本与内容已回读一致，`synced=true` 表示本地版本仍一致。断线后用原请求重试，已存在的同版副本不重复发布。版本冲突时重读两端并核对变更。文件只用现有的 `ki_cloud_publish_artifact` 按明确选择单独发布。
 
-运行 `node --test tests/chapter-flow.test.mjs tests/dual-interface.test.mjs tests/service-publication.test.mjs` 可在独立数据库检查授权、双端交接、重启续写、发布和断线重试。测试使用仓库内的工作台发布代码及临时 SQLite 模拟 D1，不访问正式站点。
+运行 `node --test tests/chapter-flow.test.mjs tests/dual-interface.test.mjs tests/service-publication.test.mjs` 可在独立数据库检查授权、双端交接、重启续写、发布和断线重试。测试使用仓库内的云端发布代码及临时 SQLite 模拟 D1，不访问正式站点。

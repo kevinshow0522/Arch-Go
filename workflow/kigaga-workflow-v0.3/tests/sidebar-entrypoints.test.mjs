@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
-import {createWorkbenchServer,resourceUri} from '../src/server.mjs';
+import {createWorkbenchServer} from '../src/server.mjs';
 
 test('本地仅保留数据服务，不再注册重复工作台入口或页面资源',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'kg-sidebar-'));
@@ -25,5 +25,5 @@ test('本地仅保留数据服务，不再注册重复工作台入口或页面�
  assert.ok(!result.isError);assert.equal(result._meta.workbench.projects.length,0);
  assert.equal(result._meta.workbench.tasks.length,0);
  assert.equal(client.getServerCapabilities().resources,undefined);
- await assert.rejects(client.readResource({uri:resourceUri}));
+ await assert.rejects(client.readResource({uri:'ui://kigaga/workbench-v03.html'}));
 });

@@ -2,12 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "KI建筑设计工作流 · 云端工作台",
-  description: "只读查看AI工作进度与选定成果。",
-  icons: {
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
-  },
+  title: "KI 建筑项目服务",
 };
 
 export default function RootLayout({

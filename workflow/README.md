@@ -1,14 +1,14 @@
 # KI建筑设计工作流 · 可公开源码
 
-本目录同步 2026-10-27 本机工作流的通用方法、项目服务和云端 UI。方法版本 **1.30**，KI-design **0.9.0**，工作台功能 **0.6**、视觉 **0.6.1**。不包含任何真实项目、数据库、参考库原文、账号配置或发布凭据。
+本目录包含建筑工作流方法、项目服务和私有云端数据接口。方法版本 **1.30**，KI-design **0.9.0**。旧网页和侧栏已移除。不包含任何真实项目、数据库、参考库原文、账号配置或发布凭据。
 
 ## 目录与来源
 
 | 目录 | 用途 |
 | --- | --- |
 | `skills/` | 13 个整合包：主流程、四个章节、两类分析图、07 展示表达、KI-design、SketchUp 建模、建筑设计专家库入口、KI-Aesthetics 和 KI 建筑三维与生成图形 |
-| `kigaga-workflow-v0.3/` | 对话项目服务、流程规则、共享 UI 视觉源、安装与校验脚本 |
-| `sites/ki-workbench/` | 仅所有者可访问的云端只读工作台及侧栏入口源码 |
+| `kigaga-workflow-v0.3/` | 对话项目服务、流程规则、安装与校验脚本 |
+| `sites/ki-workbench/` | 仅所有者可访问的项目快照和成果发布接口 |
 
 仓库根目录的 8 个方法 Skill 及 `SHA256SUMS.txt` 是方法正本，2026-10-27 的基线提交为 `0861311395dcf1a9be131167ea2c5d4ea6b80f27`；2026-11-30 新加 presentation-layout，最近一次修订（2026-12-24）在其中接入[画图工具](skills/presentation-layout/kit/README.md)（Python 3 和 numpy）。整合包、接口基线和方法目录每次随之重新生成，见[同步记录](PUBLIC-SYNC.md)。根目录 `map2model/` 保持原样，独立安装。当前完整工作流使用本目录的整合包：7 个入口加入 12 段设计、视觉、建模和工作包接口；方法正本与补充规则分别校验。不要同时安装两份同名 Skill。
 
@@ -47,25 +47,23 @@ npm run build
 npm test
 ```
 
-本地构建只编译共享 UI 资产，既不创建离线预览，也不注册第二个工作台。日常操作在对话中完成。配置现有项目库与 MCP 客户端见 [本地部署](kigaga-workflow-v0.3/docs/local-deployment.md)。测试使用独立临时库；不要把真实项目目录用作测试目录。
+构建检查服务入口和方法目录。日常操作在对话中完成。配置现有项目库与 MCP 客户端见 [本地部署](kigaga-workflow-v0.3/docs/local-deployment.md)。测试使用独立临时库；不要把真实项目目录用作测试目录。
 
-项目服务已接入执行规则 1。双端读写、旧项目补绑、重启续接和单项目工作台发布见[连接说明](kigaga-workflow-v0.3/docs/local-deployment.md)。更新后要重新连接宿主，核对 `execution_policy_version=1`。本地保存与云端同步各有回执。
+项目服务已接入执行规则 1。双端读写、旧项目补绑、重启续接和单项目快照发布见[连接说明](kigaga-workflow-v0.3/docs/local-deployment.md)。更新后要重新连接宿主，核对 `execution_policy_version=1`。本地保存与云端同步各有回执。
 
-## 云端 UI
+## 私有云端服务
 
 从 `workflow/sites/ki-workbench` 运行：
 
 ```sh
 npm ci
-node scripts/import-workbench.mjs
-node scripts/build-mcp-host.mjs
 node --test tests/*.test.mjs
 npm run build
 ```
 
-前两个构建脚本读取本目录的项目服务依赖和同一视觉源。`.openai/hosting.json` 仅含通用 D1/R2 绑定名，没有账号或站点 ID。正式发布须在自己的 Sites 环境配置所有者权限、D1、R2 和平台认证；普通静态托管不提供这些访问控制。开发环境的模拟认证不能用于公开生产服务。详见 [云端说明](sites/ki-workbench/README.md)。
+`.openai/hosting.json` 仅含通用 D1/R2 绑定名，没有账号或站点 ID。正式发布须在自己的 Sites 环境配置所有者权限、D1、R2 和平台认证；普通静态托管不提供这些访问控制。开发环境的模拟认证不能用于公开生产服务。详见 [云端说明](sites/ki-workbench/README.md)。
 
-工作台只有一个全屏侧栏入口，只读查看流程、目录、主线、指标、交接及选定成果。没有地图和设计确认操作。云端保存已发布的副本，不替代本地项目库，也不代表 AI 后台持续执行。
+根路径返回 HTTP 410。项目读取、快照发布和附件接口继续使用原地址。云端保存已发布的副本，不替代本地项目库，也不代表 AI 后台持续执行。
 
 ## 核验与更新
 

@@ -11,10 +11,10 @@ import {createWorkbenchServer} from '../src/server.mjs';
 import {startProbeTask} from '../scripts/probe-task.mjs';
 import {publicationService} from '../../sites/ki-workbench/lib/publication-service.mjs';
 import {readProject} from '../../sites/ki-workbench/lib/publication.mjs';
-import {createProjectWorkbench} from '../web/project-workbench.mjs';
+import {createProjectSnapshotModel} from '../src/project-snapshot-model.mjs';
 import {readMethodCatalog} from '../scripts/method-catalog.mjs';
 
-test('MCP 保存、导出、发布、回读和断线重试使用同一版本，工作台只读',async t=>{
+test('MCP 保存、导出、发布、回读和断线重试使用同一版本，快照只读',async t=>{
  const dir=mkdtempSync(join(tmpdir(),'ki-roundtrip-')),sql=new DatabaseSync(':memory:');
  const migrations=new URL('../../sites/ki-workbench/drizzle/',import.meta.url);
  for(const f of readdirSync(migrations).filter(f=>f.endsWith('.sql')).sort())sql.exec(readFileSync(new URL(f,migrations),'utf8'));
@@ -80,6 +80,6 @@ test('MCP 保存、导出、发布、回读和断线重试使用同一版本，�
  assert.ok(second.synced&&second.verified);assert.equal(second.publication_revision,2);
  assert.equal((await status()).synced,true);
  assert.equal(remote.snapshot.tasks[0].confirmed,true);
- assert.equal(createProjectWorkbench(remote.snapshot,readMethodCatalog().framework).tasks[0].confirmed,true);
+ assert.equal(createProjectSnapshotModel(remote.snapshot,readMethodCatalog().framework).tasks[0].confirmed,true);
  assert.equal(posts,2);
 });

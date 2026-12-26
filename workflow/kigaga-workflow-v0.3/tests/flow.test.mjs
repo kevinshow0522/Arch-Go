@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { createTaskDispatcher, shouldReplaceTask } from '../web/flow.mjs';
+import { createTaskDispatcher, shouldReplaceTask } from '../src/task-dispatch.mjs';
 
 const draft = {
   project_id: 'project-1',

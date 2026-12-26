@@ -38,11 +38,10 @@ jobs:
           npm test
           git diff --exit-code
 
-      - name: 云端工作台构建与测试
+      - name: 云端数据服务构建与测试
         working-directory: workflow/sites/ki-workbench
         run: |
           npm ci
-          node scripts/import-workbench.mjs
-          node scripts/build-mcp-host.mjs
+          npm run build
           node --test tests/*.test.mjs
           git diff --exit-code

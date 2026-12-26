@@ -1,4 +1,4 @@
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
@@ -21,11 +21,6 @@ const runtimeOk=await check('运行环境',async()=>{
 });
 let connection;
 if(runtimeOk) {
-  await check('已编译界面',()=>{
-    for(const name of ['workbench.html']) {
-      if(!readFileSync(join(root,'assets',name),'utf8').includes('id="kg-workbench"'))throw new Error(`${name} 内容不完整，请重新解压部署包。`);
-    }
-  });
   const depsOk=await check('程序依赖',async()=>{
     await import('../src/server.mjs');await import('./local-probe.mjs');
   });
