@@ -32,7 +32,7 @@ async function runTurn(t, steps, { subdir = '', timeoutMs = 30_000, input = '存
   engine = await startEngine({ home, cwd, accessToken: 'test-token', tools, baseUrl: model.baseUrl });
   const threadId = await engine.newThread({ model: 'gpt-6.1-sol', instructions: INSTRUCTIONS });
   const result = await engine.run(threadId, input, { timeoutMs });
-  return { model, tools, result };
+  return { model, tools, result, engine, threadId };
 }
 
 const PROFILE_SKILLS = ['zz-agents-skill', 'zz-codex-skill'];
@@ -116,4 +116,13 @@ test('额度用完时给出错误代码和原始说明', async t => {
 test('模型一直不回时按时返回超时', async t => {
   const { result } = await runTurn(t, [{ hang: true }], { timeoutMs: 1000 });
   assert.equal(result.status, 'timeout');
+});
+
+test('超时后在同一会话再跑一轮，拿到的是新一轮的结果', async t => {
+  const steps = [{ hang: true }, say('第二轮')];
+  const { result, engine, threadId } = await runTurn(t, steps, { timeoutMs: 1000 });
+  assert.equal(result.status, 'timeout');
+  const next = await engine.run(threadId, '再来', { timeoutMs: 15_000 });
+  assert.equal(next.status, 'completed');
+  assert.equal(next.text, '第二轮');
 });

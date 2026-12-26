@@ -119,12 +119,16 @@ class Engine {
   }
 
   async run(threadId, input, { timeoutMs }) {
-    const turn = { id: null, text: '', usage: null };
+    const turn = { id: null, early: [], text: '', usage: null };
     const completed = new Promise((resolve, reject) => Object.assign(turn, { resolve, reject }));
     completed.catch(() => {}); // turn/start 先失败时没人等它
     this.#turns.set(threadId, turn);
     const started = this.#request('turn/start', { threadId, input: [{ type: 'text', text: input }] })
-      .then(response => (turn.id = response.turn.id));
+      .then(response => {
+        turn.id = response.turn.id;
+        for (const [method, params] of turn.early.splice(0)) this.#notify(method, params);
+        return turn.id;
+      });
     let timer;
     const timeout = new Promise(resolve => {
       timer = setTimeout(resolve, timeoutMs, null);
@@ -212,9 +216,10 @@ class Engine {
   #notify(method, params) {
     const turn = this.#turns.get(params?.threadId);
     if (!turn) return;
-    // 上一轮超时后迟到的通知不算进这一轮
+    // 这一轮的编号到手前先存着；到手后只认自己的，上一轮超时后迟到的通知丢掉
+    if (!turn.id) return void turn.early.push([method, params]);
     const turnId = params.turnId ?? params.turn?.id;
-    if (turn.id && turnId && turnId !== turn.id) return;
+    if (turnId && turnId !== turn.id) return;
     if (method === 'item/completed' && params.item.type === 'agentMessage') turn.text = params.item.text;
     else if (method === 'thread/tokenUsage/updated') turn.usage = params.tokenUsage;
     else if (method === 'turn/completed') turn.resolve(params.turn);
