@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, definitionOf, freezeBasis, neededBy, readAuthorization, staleRefs, taskOf} from '../basis.ts';
+import {conclusionState, definitionOf, freezeBasis, neededBy, neverStarted, readAuthorization, staleRefs, taskOf} from '../basis.ts';
 import type {Authorization, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {StepDef} from '../module-definition.ts';
@@ -28,7 +28,8 @@ function isLive(db: DatabaseSync, runId: string, now: Date): boolean {
 
 // 结束一轮，放开它占的所有任务。每次用凭证都会查这一轮还在不在，所以凭证也随之作废。
 // 已经结束的不再改；早就过期的，原因记为过期。
-// 做包的任务改为“停下了”，还有没答的问题就仍是“等你”；交回时由交回的方法再改成已交回
+// 做包的任务改为“停下了”，还有没答的问题就仍是“等你”；交回时由交回的方法再改成已交回。
+// 按需的步骤什么都没存就结束，当作没做过
 export function endRun(ctx: Pick<Ctx, 'db' | 'now'>, runId: string, reason: string): void {
   const {db, now} = ctx;
   const run = db.prepare('SELECT kind, task_id FROM runs WHERE id = ? AND ended_at IS NULL').get(runId);
@@ -36,12 +37,16 @@ export function endRun(ctx: Pick<Ctx, 'db' | 'now'>, runId: string, reason: stri
   db.prepare('UPDATE runs SET ended_at = ?, end_reason = ? WHERE id = ?')
     .run(now.toISOString(), isLive(db, runId, now) ? reason : EXPIRED, runId);
   db.prepare('DELETE FROM claims WHERE run_id = ?').run(runId);
-  if (run.kind !== 'work') return;
-  db.prepare(`
-    UPDATE tasks SET status = CASE WHEN EXISTS (
-      SELECT 1 FROM questions q WHERE q.task_id = tasks.id
-        AND NOT EXISTS (SELECT 1 FROM answer_versions a WHERE a.question_id = q.id)
-    ) THEN 'waiting' ELSE 'paused' END WHERE id = ?`).run(run.task_id);
+  if (run.kind === 'work') db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run(idleStatus(ctx, String(run.task_id)), run.task_id);
+}
+
+// 没人在做、也没交回的任务该是什么状态
+export function idleStatus(ctx: Pick<Ctx, 'db' | 'now'>, taskId: string): 'todo' | 'waiting' | 'paused' {
+  const {project_id, step_id} = ctx.db.prepare('SELECT project_id, step_id FROM tasks WHERE id = ?').get(taskId)!;
+  const step = definitionOf(ctx.db, String(project_id)).steps.find(item => item.id === step_id)!;
+  if (neverStarted(ctx, taskId, step)) return 'todo';
+  return ctx.db.prepare(`SELECT 1 FROM questions q WHERE q.task_id = ?
+    AND NOT EXISTS (SELECT 1 FROM answer_versions a WHERE a.question_id = q.id)`).get(taskId) ? 'waiting' : 'paused';
 }
 
 // 有动静就重新计时，返回新的到期时间
@@ -112,13 +117,11 @@ function requireAll(wanted: string[], known: string[], message: string): void {
   if (unknown.length) throw new ApiError('not_found', message, {ids: unknown});
 }
 
-// 最近一份包含这一步的授权；给了 until 就只看到那时为止的
-export function latestAuthorization(db: DatabaseSync, projectId: string, stepId: string,
-  until: string | null = null): Authorization | null {
+// 最近一份包含这一步的授权
+export function latestAuthorization(db: DatabaseSync, projectId: string, stepId: string): Authorization | null {
   const row = db.prepare(`
     SELECT * FROM authorizations WHERE project_id = ? AND EXISTS (SELECT 1 FROM json_each(step_ids) WHERE value = ?)
-      AND created_at <= coalesce(?, created_at)
-    ORDER BY rowid DESC LIMIT 1`).get(projectId, stepId, until);
+    ORDER BY rowid DESC LIMIT 1`).get(projectId, stepId);
   return row ? readAuthorization(row) : null;
 }
 

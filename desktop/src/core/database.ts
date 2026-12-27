@@ -120,6 +120,7 @@ CREATE TABLE result_versions (
   origin TEXT NOT NULL CHECK (origin IN ('gpt', 'user', 'external')),
   payload TEXT NOT NULL CHECK (json_valid(payload)),
   basis TEXT NOT NULL CHECK (json_valid(basis)),
+  waived TEXT NOT NULL CHECK (json_valid(waived)), -- 做这一版时写明跳过的，以后的授权改不了它
   created_by TEXT NOT NULL REFERENCES users (id),
   created_at TEXT NOT NULL,
   PRIMARY KEY (task_id, version),
@@ -176,6 +177,7 @@ CREATE TABLE confirmations (
   status TEXT NOT NULL CHECK (status IN ('open', 'confirmed', 'returned', 'outdated', 'withdrawn')),
   requested_by TEXT NOT NULL REFERENCES users (id),
   requested_at TEXT NOT NULL,
+  review_id TEXT REFERENCES run_notes (id), -- 决定时看到的那次复核
   decided_by TEXT REFERENCES users (id),
   decided_name TEXT,
   decided_at TEXT,

@@ -220,6 +220,11 @@ const cases: [string, (d: any) => void, RegExp[]][] = [
   ['方法文件跑出 Skill 文件夹', d => { d.steps[0].method[0].file = '../test-skill/SKILL.md'; }, [/T1/, /file/]],
   ['项目类型改了没有的步骤', d => { d.types[0].change_steps.T9 = {required: true}; }, [/T9/]],
   ['写主线卡的结论不在本确认点', d => { d.confirm_points[0].mainline = {'甲.2': ['1']}; }, [/甲\.2/, /P1/]],
+  ['同一个确认点里两条结论写主线卡的同一栏', d => {
+    d.confirm_points[0].conclusions.push('甲.2');
+    d.confirm_points.splice(1, 1);
+    d.confirm_points[0].mainline['甲.2'] = ['2', '1'];
+  }, [/P1/, /「1」/]],
   ['确认点要确认没人写的结论', d => { d.confirm_points[0].conclusions.push('丙.1'); }, [/丙\.1/]],
   ['步骤编号重复', d => { d.steps[4].id = 'T4'; }, [/T4/, /重复/]],
   ['章节不存在', d => { d.steps[0].chapter = '丙'; }, [/丙/, /T1/]],

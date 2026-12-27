@@ -133,8 +133,7 @@ test('中途有人开做按需步骤，不拦住正在做的；它交回后，�
   await last.draft(resultOf('T5'));
   await optional.draft(resultOf('T4'));
   await optional.submit();
-  await last.draft(resultOf('T5'));
-  assert.deepEqual(basisOf(f, 'T5').map(ref => ref.kind), ['conclusion'], '没读过的不记');
+  await rejects(last.draft(resultOf('T5')), 'changed'); // 没读过的不能记成依据，存了又马上要重看
   assert.deepEqual(changes(await last.card()), [['result', 'T4', '补充', '新增']]);
   await rejects(last.submit(), 'changed');
   await last.draft(resultOf('T5'));
@@ -338,6 +337,7 @@ test('用到隔了几步的上游的表：算进依据，能引用，表改了�
   await send(f.owner, 'stopRun', {run_id: (await start()).run_id, reason: '停'});
 
   await f.deliver('T1');
+  await f.acknowledge('T2'); // T2 登记时还没有 T1
   const {card, draft, submit} = await f.round('T3');
   const read = await card();
   assert.deepEqual(read.upstream.map((item: any) => [item.kind, item.id]), [['result', 'T1'], ['conclusion', '甲.1']]);
@@ -346,7 +346,8 @@ test('用到隔了几步的上游的表：算进依据，能引用，表改了�
   await submit();
   await f.deliver('T1', {narrative: '改了'});
   const third = await f.step('T3');
-  assert.deepEqual(third.stale.map((item: any) => [item.reason, item.id, item.cited_at]), [['有新版', 'T1', ['facts[0]']]]);
+  assert.deepEqual(third.stale.map((item: any) => [item.reason, item.id, item.cited_at]),
+    [['有新版', 'T1', ['facts[0]']], ['上游要重看', '甲.1', []]]);
 
   f.sendBack('T1');
   const missingNow = await rejects(f.save(f.owner, 'T3', resultOf('T3'), {expected_version: 1}), 'blocked');

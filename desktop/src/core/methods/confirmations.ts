@@ -3,7 +3,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {conclusionState, describeRef, describeStale, staleRefsOf} from '../basis.ts';
 import type {Ref} from '../basis.ts';
-import {cardRow, cardState, fingerprintOf, itemsOf, mainlineOf, openCards, pointOf, showCard, whyNotReady} from '../cards.ts';
+import {cardRow, cardState, fingerprintOf, itemsOf, mainlineOf, openCards, pointOf, reviewOf, showCard, whyNotReady} from '../cards.ts';
 import type {CardRow, Point, ReviewItem} from '../cards.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
@@ -22,8 +22,8 @@ const projectOfCard = (ctx: Ctx, input: {confirmation_id: string}) => {
   return row ? String(row.project_id) : null;
 };
 
-function findPoint(db: DatabaseSync, projectId: string, pointId: string): Point {
-  const point = pointOf(db, projectId, pointId);
+function findPoint(ctx: Ctx, projectId: string, pointId: string): Point {
+  const point = pointOf(ctx, projectId, pointId);
   if (!point) throw new ApiError('not_found', '这个项目里没有这个确认点。');
   return point;
 }
@@ -56,7 +56,7 @@ function reviewedPoint(ctx: Ctx): Point & {run_id: string} {
   const {db, actor} = ctx;
   if (actor.kind !== 'gpt' || actor.run_kind !== 'review') throw new ApiError('forbidden', '这个操作只能在复核时用。');
   const {point_id} = db.prepare('SELECT point_id FROM runs WHERE id = ?').get(actor.run_id)!;
-  const point = findPoint(db, actor.project_id, String(point_id));
+  const point = findPoint(ctx, actor.project_id, String(point_id));
   return {...point, run_id: actor.run_id, steps: point.steps.filter(({task}) => task.submitted_version !== null)};
 }
 
@@ -88,7 +88,7 @@ export const confirmationMethods: MethodDef[] = [
     projectOf: projectOfInput,
     run(ctx, {project_id, point_id}) {
       const {db, actor, now} = ctx;
-      const point = findPoint(db, project_id, point_id);
+      const point = findPoint(ctx, project_id, point_id);
       const tasks = point.steps.map(({task}) => task);
       const claim = tasks.map(task => liveClaim(ctx, task.id)).find(item => item !== null);
       if (claim) throw busy('要复核的步骤正有人在做或复核，请等这一轮结束。', claim);
@@ -161,7 +161,7 @@ export const confirmationMethods: MethodDef[] = [
     projectOf: projectOfInput,
     run(ctx, {project_id, point_id}) {
       const {db, actor, now} = ctx;
-      const point = findPoint(db, project_id, point_id);
+      const point = findPoint(ctx, project_id, point_id);
       const reasons = whyNotReady(ctx, point);
       if (reasons.length) throw new ApiError('blocked', '还有内容没准备好，现在不能请人确认。', {reasons});
       const items = itemsOf(point);
@@ -188,18 +188,21 @@ export const confirmationMethods: MethodDef[] = [
   },
   {
     name: 'confirm', who: 'user', write: true, minRole: '负责人',
-    input: z.strictObject({confirmation_id: text}),
+    input: z.strictObject({confirmation_id: text, review_id: text.nullable()}), // review_id 照抄看到的卡片
     projectOf: projectOfCard,
-    run(ctx, {confirmation_id}) {
+    run(ctx, {confirmation_id, review_id}) {
       const {db, actor, now} = ctx;
       const card = cardRow(db, confirmation_id);
       const reasons = decidable(ctx, card);
+      if (reviewOf(db, card).review_id !== review_id) {
+        throw new ApiError('changed', '卡片打开后又有了新的复核意见，请看过再确认。');
+      }
       if (reasons.length) throw new ApiError('blocked', '现在还不能确认，请先处理列出的问题。', {reasons});
       const at = now.toISOString();
-      db.prepare("UPDATE confirmations SET status = 'confirmed', decided_by = ?, decided_name = ?, decided_at = ? WHERE id = ?")
-        .run(actor.user_id, actor.name, at, card.id);
+      db.prepare(`UPDATE confirmations SET status = 'confirmed', decided_by = ?, decided_name = ?, decided_at = ?, review_id = ?
+        WHERE id = ?`).run(actor.user_id, actor.name, at, review_id, card.id);
 
-      const {def} = pointOf(db, card.project_id, card.point_id)!;
+      const {def} = pointOf(ctx, card.project_id, card.point_id)!;
       const written = Object.entries(mainlineOf(db, def, card.items))
         .map(([column, value]) => [column, {...value, confirmation_id: card.id}]);
       if (!written.length) return {mainline_version: null};
@@ -220,7 +223,7 @@ export const confirmationMethods: MethodDef[] = [
       const {db, actor, now} = ctx;
       const card = cardRow(db, confirmation_id);
       decidable(ctx, card); // 不能确认的卡，照样可以退回
-      const point = pointOf(db, card.project_id, card.point_id)!;
+      const point = pointOf(ctx, card.project_id, card.point_id)!;
       const unknown = step_ids.filter(id => !point.steps.some(({step}) => step.id === id));
       if (unknown.length) throw new ApiError('invalid', '只能退回这张卡上的步骤。', {step_ids: unknown});
       for (const {step, task} of point.steps.filter(item => step_ids.includes(item.step.id))) {
@@ -232,8 +235,9 @@ export const confirmationMethods: MethodDef[] = [
         db.prepare("UPDATE tasks SET status = 'returned', submitted_version = NULL, returned_reason = ? WHERE id = ?")
           .run(reason, task.id);
       }
-      db.prepare(`UPDATE confirmations SET status = 'returned', decided_by = ?, decided_name = ?, decided_at = ?, reason = ?
-        WHERE id = ?`).run(actor.user_id, actor.name, now.toISOString(), reason, card.id);
+      db.prepare(`UPDATE confirmations SET status = 'returned', decided_by = ?, decided_name = ?, decided_at = ?, reason = ?,
+        review_id = ? WHERE id = ?`)
+        .run(actor.user_id, actor.name, now.toISOString(), reason, reviewOf(db, card).review_id, card.id);
       return null;
     },
   },

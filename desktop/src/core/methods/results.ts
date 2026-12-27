@@ -1,7 +1,7 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {absentUpstream, availableRefs, citations, conclusionState, currentRef, definitionOf, describeRef, describeStale, isUpstream,
-  outdatedRefs, refKey, shownVersion, staleRefs, staleRefsOf} from '../basis.ts';
+  neverStarted, outdatedRefs, refKey, shownVersion, staleRefs, staleRefsOf, unseenUpstream, versionAt} from '../basis.ts';
 import type {Ref, StaleRef, Task} from '../basis.ts';
 import {cardState, openCards} from '../cards.ts';
 import {ApiError} from '../errors.ts';
@@ -10,7 +10,7 @@ import type {ResolvedDef, StepDef} from '../module-definition.ts';
 import {checkMarks, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
 import type {Problem, Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
-import {endRun, findTask, latestAuthorization, liveClaim} from './runs.ts';
+import {endRun, findTask, idleStatus, latestAuthorization, liveClaim} from './runs.ts';
 import type {Claim} from './runs.ts';
 
 const text = z.string().trim().min(1);
@@ -22,13 +22,14 @@ export function latestVersion(db: DatabaseSync, taskId: string): number {
   return Number(db.prepare('SELECT coalesce(max(version), 0) AS version FROM result_versions WHERE task_id = ?').get(taskId)!.version);
 }
 
-export function addVersion(ctx: Ctx, taskId: string, origin: 'gpt' | 'user' | 'external', result: Result, basis: Ref[]): number {
+export function addVersion(ctx: Ctx, taskId: string, origin: 'gpt' | 'user' | 'external',
+  {result, basis, waived}: {result: Result; basis: Ref[]; waived: string[]}): number {
   const {db, actor, now} = ctx;
   const version = latestVersion(db, taskId) + 1;
-  db.prepare(`INSERT INTO result_versions (task_id, version, run_id, origin, payload, basis, created_by, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+  db.prepare(`INSERT INTO result_versions (task_id, version, run_id, origin, payload, basis, waived, created_by, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(taskId, version, actor.kind === 'gpt' ? actor.run_id : null, origin, JSON.stringify(result), JSON.stringify(basis),
-      actor.user_id, now.toISOString());
+      JSON.stringify(waived), actor.user_id, now.toISOString());
   return version;
 }
 
@@ -113,12 +114,12 @@ export function checklistAnswers(db: DatabaseSync, taskId: string, version: numb
 
 type State = '还没做' | '正在做' | '等你' | '停下了' | '做完了' | '需要重看' | '已退回';
 
-function stateOf(task: Task, working: boolean, asking: boolean, stale: StaleRef[]): State {
+function stateOf(task: Task, untouched: boolean, working: boolean, asking: boolean, stale: StaleRef[]): State {
   if (task.status === 'returned') return '已退回';
   if (task.status === 'submitted') return stale.length ? '需要重看' : '做完了';
   if (asking) return '等你';
   if (working) return '正在做';
-  return task.status === 'todo' ? '还没做' : '停下了';
+  return untouched || task.status === 'todo' ? '还没做' : '停下了';
 }
 
 const showClaim = ({run_id, user_id, name, expires_at}: Claim) => ({run_id, user_id, name, expires_at});
@@ -137,10 +138,11 @@ export const resultMethods: MethodDef[] = [
       db.prepare('INSERT INTO answer_versions (question_id, version, payload, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(question_id, version, JSON.stringify({answer}), actor.user_id, now.toISOString());
       const {task_id} = db.prepare('SELECT task_id FROM questions WHERE id = ?').get(question_id)!;
-      db.prepare(`UPDATE tasks SET status = ? WHERE id = ? AND status = 'waiting' AND NOT EXISTS (
-        SELECT 1 FROM questions q WHERE q.task_id = tasks.id
-          AND NOT EXISTS (SELECT 1 FROM answer_versions a WHERE a.question_id = q.id))`)
-        .run(liveClaim(ctx, String(task_id)) ? 'running' : 'paused', task_id);
+      const idle = idleStatus(ctx, String(task_id));
+      if (idle !== 'waiting') {
+        db.prepare("UPDATE tasks SET status = ? WHERE id = ? AND status = 'waiting'")
+          .run(liveClaim(ctx, String(task_id)) ? 'running' : idle, task_id);
+      }
       return {version: Number(version)};
     },
   },
@@ -162,7 +164,10 @@ export const resultMethods: MethodDef[] = [
         throw new ApiError('changed', '这一步的成果已经有了更新的一版，请看过再改。', {latest_version: latest});
       }
 
-      const waived = latestAuthorization(db, project_id, step_id)?.waived ?? [];
+      // 用户改的是显示给他的那一版，写明的跳过跟着它；没有那一版，或者重新登记，才看最近的授权
+      const shown = origin === 'user' ? shownVersion(ctx, task.id) : null;
+      const waived = shown !== null ? versionAt(db, task.id, shown).waived
+        : latestAuthorization(db, project_id, step_id)?.waived ?? [];
       if (origin === 'user') refuseAbsent(ctx, project_id, step, waived);
       const materials = db.prepare('SELECT id FROM materials WHERE project_id = ?').all(project_id).map(row => String(row.id));
       const available = availableRefs(ctx, project_id, step, waived, materials);
@@ -170,13 +175,13 @@ export const resultMethods: MethodDef[] = [
         ...wrongContent(ctx, project_id, step, def, result, available),
         ...missingParts(result, step, def.confirm_points),
       ]);
-      // 改错字不等于看过变化：已经过期的依据照旧记着，要消掉只能点“看过，不用改”或让 GPT 重做一轮并交回。
+      // 改错字不等于看过变化：已经过期的依据照旧记着，后来才交回的上游照旧不记，要消掉只能点“看过，不用改”或让 GPT 重做一轮并交回。
       // 和“看过，不用改”一样，看的是显示给用户的那一版，不是没交回的新草稿
-      const shown = shownVersion(ctx, task.id);
-      const kept = origin === 'user' && shown !== null ? outdatedRefs(ctx, task.id, shown) : [];
-      const keptKeys = new Set(kept.map(refKey));
-      const basis = basisFor(ctx, project_id, result, available).filter(ref => !keptKeys.has(refKey(ref)));
-      const version = addVersion(ctx, task.id, origin, result, [...kept, ...basis]);
+      const kept = shown === null ? [] : outdatedRefs(ctx, task.id, shown);
+      const unseen = shown === null ? [] : unseenUpstream(ctx, task.id, shown);
+      const pending = new Set([...kept, ...unseen].map(refKey));
+      const basis = basisFor(ctx, project_id, result, available).filter(ref => !pending.has(refKey(ref)));
+      const version = addVersion(ctx, task.id, origin, {result, basis: [...kept, ...basis], waived});
       markSubmitted(ctx, task.id, version);
       return {version};
     },
@@ -223,7 +228,7 @@ export const resultMethods: MethodDef[] = [
         const stale = staleRefs(ctx, task.id, known);
         return {
           step_id: step.id, title: step.title,
-          state: stateOf(task, working !== null, open.some(item => item.step_id === step.id), stale),
+          state: stateOf(task, neverStarted(ctx, task.id, step), working !== null, open.some(item => item.step_id === step.id), stale),
           working, reviewing: claim?.kind === 'review' ? showClaim(claim) : null,
           version: task.submitted_version, latest_version: latestVersion(db, task.id) || null,
           returned_reason: task.returned_reason,

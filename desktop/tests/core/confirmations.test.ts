@@ -20,13 +20,15 @@ const giveBack = (f: Bench, confirmation_id: string, step_ids: string[], reason 
   send(f.owner, 'returnConfirmation', {confirmation_id, reason, step_ids});
 const reasons = (error: ApiError) => (error.details as {reasons: string[]}).reasons;
 const rowOf = (f: Bench, id: string) => f.db.prepare('SELECT * FROM confirmations WHERE id = ?').get(id)!;
+const stepOfRun = (f: Bench, run_id: string) =>
+  String(f.db.prepare('SELECT t.step_id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?').get(run_id)!.step_id);
 const count = (f: Bench, table: string) => Number(f.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n);
 const staleOf = async (f: Bench, step: string) => (await f.step(step)).stale.map((item: any) => [item.id, item.reason]);
 
 test('成员和只读不能确认、退回、撤回', async t => {
   const f = await ready(t);
   const confirmation_id = await f.request('P1');
-  const actions: [string, {[key: string]: Json}][] = [['confirm', {confirmation_id}],
+  const actions: [string, {[key: string]: Json}][] = [['confirm', {confirmation_id, review_id: null}],
     ['returnConfirmation', {confirmation_id, reason: '要改', step_ids: ['T2']}], ['withdrawConfirmation', {confirmation_id, reason: '要改'}]];
   for (const [method, input] of actions) {
     await rejects(send(f.member, method, input), 'forbidden');
@@ -79,8 +81,12 @@ test('一个确认点有好几步：没准备好的原因一次列全，按需�
   assert.deepEqual(await f.confirm(first), {mainline_version: 1});
   assert.match((await rejects(f.request('P1'), 'blocked')).message, /已经确认过/);
 
-  // 按需的步骤一开始做就要做完
+  // 误点了按需的步骤、什么都没存就停下，等于没做；存过草稿就要做完
   await (await f.round('T5')).stop();
+  assert.match((await rejects(f.request('P1'), 'blocked')).message, /已经确认过/);
+  const last = await f.round('T5');
+  await last.draft(resultOf('T5'));
+  await last.stop();
   assert.deepEqual(reasons(await rejects(f.request('P1'), 'blocked')), ['「收尾」还没有交回。']);
   // 补做完再确认一次；旧的一次不能单独撤回
   await f.deliver('T5');
@@ -108,7 +114,7 @@ test('卡片照原样显示结论、要写进主线卡的文字和待确认事�
     confirmation_id, status: 'open', title: '确认判断',
     items: [{conclusion: '甲.1', step_id: 'T2', version: 1, summary: '值得做'}],
     mainline: {1: '判断：值得做'},
-    review: null,
+    review: null, review_id: null,
     open_items: ['规划条件待取得正式文件'],
     can_confirm: true, blockers: [],
   });
@@ -226,7 +232,7 @@ test('写主线卡失败时，确认也不生效', async t => {
   const f = await ready(t);
   const confirmation_id = await f.request('P1');
   f.db.exec("CREATE TRIGGER boom BEFORE INSERT ON mainline_versions BEGIN SELECT RAISE(ABORT,'坏'); END");
-  await assert.rejects(f.owner.call('confirm', {confirmation_id, request_id: randomUUID()}));
+  await assert.rejects(f.owner.call('confirm', {confirmation_id, review_id: null, request_id: randomUUID()}));
   assert.equal((await f.showCard(confirmation_id)).status, 'open');
   assert.equal(rowOf(f, confirmation_id).decided_by, null);
   assert.deepEqual((await f.step('T2')).conclusions, [{id: '甲.1', state: '已交回'}]);
@@ -252,8 +258,10 @@ test('两张卡同时打开，确认完前一张，后一张不用重新打开',
   assert.deepEqual(await f.confirm(second), {mainline_version: 2});
 });
 
-test('用到的上级结论没确认前，也不能确认；编号和自己的一样也不会弄混', async t => {
-  const f = await bench(t, {modules: moduleVariant(t, step => { step('T2').inputs.from_parent = true; })});
+for (const user of ['T1', 'T2']) test(`用到的上级结论没确认前，也不能确认；编号和自己的一样也不会弄混（${user} 用到）`, async t => {
+  const f = await bench(t, {modules: moduleVariant(t, step => {
+    for (const id of ['T1', 'T2']) step(id).inputs.from_parent = id === user;
+  })});
   const {project_id: parent} = await send(f.owner, 'createProject', {name: '上级项目', module_id: 'k-test', type_id: null});
   for (const step_id of ['T1', 'T2']) await f.save(f.owner, step_id, resultOf(step_id), {project_id: parent});
   f.db.prepare("INSERT INTO project_inputs VALUES (?, '甲.1', ?)").run(f.projectId, parent);
@@ -276,15 +284,198 @@ test('负责人写明跳过的上游不拦确认，但写在卡上；和这一�
   assert.deepEqual([card.can_confirm, card.open_items], [true, ['做「任务」时跳过了「判断」。', '做「任务」时跳过了结论「甲.1」。']]);
   await f.confirm(second);
 
-  // 用户自己交的版本没有轮次，按这一步最近的授权；决定以后的授权不影响旧卡
+  // 用户在这一版上改，跳过照样沿用，不看后来的授权
   await f.withdraw(second);
+  await f.authorize('T3');
   await f.deliver('T3', {summary: '第二稿'});
   const third = await f.request('P2');
   assert.deepEqual((await f.showCard(third)).open_items, card.open_items);
   await f.confirm(third);
-  f.clock.now = f.at(1);
-  await f.authorize('T3');
-  assert.deepEqual((await f.showCard(third)).open_items, card.open_items);
+});
+
+test('跳过跟着版本走：交回以后才写明的跳过，不改变卡上的提示，也不放行', async t => {
+  const f = await bench(t);
+  const external = (expected_version: number) => f.save(f.owner, 'T3', resultOf('T3'), {origin: 'external', expected_version});
+  await external(0);
+  const confirmation_id = await f.request('P2');
+  const before = await f.showCard(confirmation_id);
+  assert.deepEqual([before.blockers, before.open_items], [['前面的结论「甲.1」还没有确认。'], []]);
+  await f.authorize('T3', {waived: ['T2']});
+  assert.deepEqual(await f.showCard(confirmation_id), before);
+  await rejects(f.confirm(confirmation_id), 'blocked');
+  // 重新登记一次，才用上新写明的跳过
+  await external(1);
+  const next = await f.showCard(await f.request('P2'));
+  assert.deepEqual([next.blockers, next.open_items], [[], ['做「任务」时跳过了「判断」。']]);
+});
+
+test('存过草稿以后改了跳过：要再存一次草稿才能交回', async t => {
+  const f = await bench(t);
+  const round = await f.round('T3', {waived: ['T2']});
+  await round.draft(resultOf('T3'));
+  await f.authorize('T3', {waived: ['T2', 'T1']});
+  await rejects(round.submit(), 'changed');
+  await round.draft(resultOf('T3'));
+  await round.submit();
+});
+
+test('前面隔几步的结论都要先确认，没列在这一步里的也算', async t => {
+  const f = await bench(t, {typeId: '改造'});
+  for (const step of ['T1', 'T1x', 'T2']) await f.deliver(step);
+  const first = await f.request('P1');
+  assert.deepEqual((await f.showCard(first)).blockers, ['前面的结论「甲.0」还没有确认。']);
+  await rejects(f.confirm(first), 'blocked');
+  await f.confirm(await f.request('P0'));
+  await f.confirm(first);
+
+  const modules = moduleVariant(t, step => {
+    step('T5').after = ['T4'];
+    step('T5').inputs.conclusions = [];
+  });
+  for (const optional of [true, false]) { // 中间隔着的 T4 做没做都一样
+    const g = await bench(t, {modules});
+    for (const step of ['T1', 'T2', 'T3', ...optional ? ['T4'] : [], 'T5']) await g.deliver(step);
+    const last = await g.request('P3');
+    assert.deepEqual((await g.showCard(last)).blockers, ['前面的结论「甲.2」还没有确认。', '前面的结论「甲.1」还没有确认。']);
+    await g.confirm(await g.request('P1'));
+    await rejects(g.confirm(last), 'blocked');
+    await g.confirm(await g.request('P2'));
+    await g.confirm(last);
+  }
+});
+
+test('前面没做的按需步骤写的结论，不用等它确认；做了就要', async t => {
+  const modules = moduleVariant(t, (step, definition) => {
+    step('T4').concludes = ['乙.0'];
+    definition.confirm_points.push({id: 'P4', title: '确认补充', conclusions: ['乙.0']});
+  });
+  const f = await bench(t, {modules});
+  for (const step of ['T1', 'T2', 'T3', 'T5']) await f.deliver(step);
+  await f.confirm(await f.request('P1'));
+  await f.confirm(await f.request('P2'));
+  assert.deepEqual((await f.showCard(await f.request('P3'))).blockers, []);
+  await f.save(f.owner, 'T4', {...resultOf('T4'), conclusions: {'乙.0': {summary: '补充'}}});
+  await f.acknowledge('T5');
+  assert.deepEqual((await f.showCard(await f.request('P3'))).blockers, ['前面的结论「乙.0」还没有确认。']);
+});
+
+test('写明跳过的步骤，不再往它前面找；前面的步骤自己写明跳过的也不再找', async t => {
+  const f = await bench(t, {typeId: '改造'});
+  await f.authorize('T3', {waived: ['T2']});
+  await f.save(f.owner, 'T3', resultOf('T3'), {origin: 'external'});
+  assert.deepEqual((await f.showCard(await f.request('P2'))).blockers, []);
+
+  const g = await bench(t, {typeId: '改造'});
+  await g.authorize('T2', {waived: ['T1x']});
+  await g.save(g.owner, 'T2', resultOf('T2'), {origin: 'external'});
+  await g.deliver('T3');
+  const second = await g.request('P2');
+  assert.deepEqual((await g.showCard(second)).blockers, ['前面的结论「甲.1」还没有确认。']);
+  await g.confirm(await g.request('P1'));
+  await g.confirm(second);
+});
+
+test('先登记了成果、上游后来才交回：需要重看，打开的卡作废', async t => {
+  const f = await bench(t);
+  await f.save(f.owner, 'T3', resultOf('T3'), {origin: 'external'});
+  assert.deepEqual(await staleOf(f, 'T3'), []);
+  const card = await f.request('P2');
+  await f.deliver('T1');
+  assert.deepEqual(await staleOf(f, 'T3'), []);
+  await f.deliver('T2');
+  assert.deepEqual((await f.step('T3')).stale, [{kind: 'conclusion', id: '甲.1', name: '甲.1', version: 1, reason: '有新版', cited_at: []}]);
+  assert.equal((await f.step('T3')).state, '需要重看');
+  assert.equal((await f.showCard(card)).status, 'outdated');
+  await rejects(f.confirm(card), 'changed');
+  await rejects(f.request('P2'), 'blocked');
+
+  // 改错字不算看过
+  await f.deliver('T3', {narrative: '改了错字'});
+  assert.deepEqual(await staleOf(f, 'T3'), [['甲.1', '有新版']]);
+  await f.acknowledge('T3');
+  assert.deepEqual(await staleOf(f, 'T3'), []);
+  // 看过以后照样盯着它：撤回、再改都会提示，打开的卡也作废
+  const first = await f.request('P1');
+  await f.confirm(first);
+  const next = await f.request('P2');
+  await f.withdraw(first);
+  assert.deepEqual(await staleOf(f, 'T3'), [['甲.1', '已撤回确认']]);
+  await f.deliver('T2', {summary: '第二稿'});
+  assert.deepEqual(await staleOf(f, 'T3'), [['甲.1', '有新版']]);
+  await rejects(f.confirm(next), 'changed');
+  // 看过以后再改错字，不会又提示
+  await f.acknowledge('T3');
+  await f.deliver('T3', {narrative: '又改了错字'});
+  assert.deepEqual(await staleOf(f, 'T3'), []);
+});
+
+test('按需的上游在这一步交回以后才做完：也要重看', async t => {
+  const f = await ready(t);
+  await f.confirm(await f.request('P1'));
+  await f.confirm(await f.request('P2'));
+  await f.deliver('T5');
+  const card = await f.request('P3');
+  const optional = await f.round('T4');
+  assert.equal((await f.showCard(card)).status, 'open', '只是开始做，还没有内容');
+  await optional.draft(resultOf('T4'));
+  await optional.submit();
+  assert.deepEqual(await staleOf(f, 'T5'), [['T4', '有新版']]);
+  await rejects(f.confirm(card), 'changed');
+  const redo = await f.round('T5');
+  await redo.draft(resultOf('T5'));
+  await redo.submit();
+  assert.deepEqual(await staleOf(f, 'T5'), []);
+  await f.confirm(await f.request('P3'));
+});
+
+for (const [how, end] of Object.entries<(f: Bench, run_id: string) => Promise<unknown> | void>({
+  停下: (f, run_id) => send(f.member, 'stopRun', {run_id, reason: '停'}),
+  负责人收回: (f, run_id) => send(f.owner, 'releaseTask', {project_id: f.projectId, step_id: stepOfRun(f, run_id)}),
+  移出成员: f => send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.member, role: null}),
+  过期还没清掉: f => { f.clock.now = new Date(f.clock.now.getTime() + 16 * 60_000); },
+})) {
+  test(`误点了按需的步骤，什么都没存就结束，等于没做（${how}）`, async t => {
+    const modules = moduleVariant(t, (step, definition) => {
+      definition.confirm_points = [{id: 'P1', title: '一起确认', conclusions: ['甲.1', '甲.2', '乙.1'],
+        mainline: {'甲.1': ['1'], '甲.2': ['2']}}];
+      step('T5').required = false;
+      step('T4').inputs.conclusions = [];
+      step('T5').inputs.conclusions = [];
+    });
+    const f = await bench(t, {modules});
+    for (const step of ['T1', 'T2', 'T3']) await f.deliver(step);
+    const start = async (step: string) => (await f.round(step, {client: f.member})).run_id;
+    const card = await f.request('P1', f.owner);
+    const run_id = await start('T4');
+    assert.equal((await f.step('T4')).state, '正在做');
+    await f.authorize('T5');
+    const startLast = () => send(f.owner, 'startRun', {project_id: f.projectId, step_id: 'T5'});
+    await rejects(startLast(), 'blocked');
+    await end(f, run_id);
+    assert.deepEqual([(await f.step('T4')).state, (await f.showCard(card)).status], ['还没做', 'open']);
+    const last = await startLast();
+    assert.equal((await f.showCard(card)).status, 'outdated', '卡上的按需步骤有人开始做了');
+    if (how !== '移出成员') {
+      await send(f.owner, 'stopRun', {run_id: last.run_id, reason: '停'});
+      await end(f, await start('T5'));
+      assert.deepEqual([(await f.step('T5')).state, (await f.showCard(card)).status], ['还没做', 'open']);
+    }
+  });
+}
+
+test('按需的步骤还有没回答的问题，不算没做；回答以后又没人在做，就算没做', async t => {
+  const f = await bench(t, {modules: moduleVariant(t, step => { step('T5').required = false; })});
+  for (const step of ['T1', 'T2', 'T3']) await f.deliver(step);
+  await f.confirm(await f.request('P1'));
+  await f.confirm(await f.request('P2'));
+  const round = await f.round('T5');
+  const {question_id} = await send(round.gpt, 'gpt.ask_user', {question: '要不要做', options: [], affects: '收尾'});
+  await round.stop();
+  assert.equal((await f.step('T5')).state, '等你');
+  assert.deepEqual(reasons(await rejects(f.request('P3'), 'blocked')), ['「收尾」还没有交回。']);
+  await send(f.owner, 'answerQuestion', {question_id, answer: '不做'});
+  assert.equal((await f.step('T5')).state, '还没做');
+  assert.deepEqual(reasons(await rejects(f.request('P3'), 'blocked')), ['这个确认点的步骤都还没有做。']);
 });
 
 for (const order of [['confirm', 'returnConfirmation'], ['returnConfirmation', 'confirm']]) {
@@ -292,7 +483,7 @@ for (const order of [['confirm', 'returnConfirmation'], ['returnConfirmation', '
     const f = await ready(t);
     await send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.member, role: '负责人'});
     const confirmation_id = await f.request('P1');
-    const inputs: Record<string, {[key: string]: Json}> = {confirm: {confirmation_id},
+    const inputs: Record<string, {[key: string]: Json}> = {confirm: {confirmation_id, review_id: null},
       returnConfirmation: {confirmation_id, reason: '数量不对', step_ids: ['T2']}};
     // 两个人各用一个服务实例，开着同一个库
     const other = f.connect(f.open(), 'member');
@@ -311,7 +502,7 @@ for (const order of [['confirm', 'returnConfirmation'], ['returnConfirmation', '
 
 test('同一次确认重发，只生效一次', async t => {
   const f = await ready(t);
-  const input = {confirmation_id: await f.request('P1'), request_id: randomUUID()};
+  const input = {confirmation_id: await f.request('P1'), review_id: null, request_id: randomUUID()};
   assert.deepEqual(await call(f.owner, 'confirm', input), {mainline_version: 1});
   assert.deepEqual(await call(f.owner, 'confirm', input), {mainline_version: 1});
   assert.equal(count(f, 'mainline_versions'), 1);
@@ -529,9 +720,42 @@ test('“必须改”照实显示，但不替用户拦住确认', async t => {
   await (await f.review('P1')).save(items);
   const card = await f.showCard(confirmation_id);
   assert.deepEqual([card.review, card.can_confirm], [items, true]);
-  await f.review('P1'); // 有人正在复核，也不拦
-  assert.deepEqual(await f.confirm(confirmation_id), {mainline_version: 1});
-  assert.deepEqual((await f.showCard(confirmation_id)).review, items);
+  const late = await f.review('P1'); // 有人正在复核，也不拦
+  assert.deepEqual(await f.confirm(confirmation_id, f.owner, card.review_id), {mainline_version: 1});
+  // 确认以后才存的意见，不改变确认时看到的
+  await late.save([{severity: '必须改', text: '晚到的意见', step_id: null}]);
+  const decided = await f.showCard(confirmation_id);
+  assert.deepEqual([decided.review, decided.review_id], [items, card.review_id]);
+});
+
+test('打开卡片以后又来了复核意见：确认失败，看过新的意见才能确认', async t => {
+  const f = await ready(t);
+  const confirmation_id = await f.request('P1');
+  assert.equal((await f.showCard(confirmation_id)).review_id, null);
+  await (await f.review('P1')).save();
+  assert.match((await rejects(f.confirm(confirmation_id), 'changed')).message, /复核/);
+  const {review_id} = await f.showCard(confirmation_id);
+  await (await f.review('P1')).save([{severity: '必须改', text: '缺少投资数字', step_id: null}]);
+  await rejects(f.confirm(confirmation_id, f.owner, review_id), 'changed');
+  await rejects(send(f.owner, 'confirm', {confirmation_id}), 'invalid');
+  const now = await f.showCard(confirmation_id);
+  assert.deepEqual([now.status, now.can_confirm], ['open', true]);
+  await f.confirm(confirmation_id, f.owner, now.review_id);
+});
+
+test('没复核就确认的卡，以后也显示没复核；退回的卡留着退回时的意见', async t => {
+  const f = await ready(t);
+  const first = await f.request('P1');
+  const reviewing = await f.review('P1');
+  await f.confirm(first);
+  await reviewing.save([{severity: '必须改', text: '晚到的意见', step_id: null}]);
+  assert.deepEqual([(await f.showCard(first)).review, (await f.showCard(first)).review_id], [null, null]);
+
+  const second = await f.request('P2');
+  const items = [{severity: '建议改', text: '再短一点', step_id: 'T3'}];
+  await (await f.review('P2')).save(items);
+  await giveBack(f, second, ['T3']);
+  assert.deepEqual((await f.showCard(second)).review, items);
 });
 
 test('复核意见只跟着它看过的那一版；看过没意见是空的，不是没复核', async t => {

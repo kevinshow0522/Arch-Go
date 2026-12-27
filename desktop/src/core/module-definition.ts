@@ -227,6 +227,9 @@ function check(def: ResolvedDef, skillRoots: string[]): string[] {
     for (const id of point.conclusions) {
       if (!writers.has(id)) problems.push(`确认点 ${point.id}：结论「${id}」没有步骤写它`);
     }
+    for (const column of duplicates(Object.values(point.mainline).flatMap(columns => [...new Set(columns)]))) {
+      problems.push(`确认点 ${point.id}：主线卡的「${column}」栏有不止一条结论要写，只会留下一条`);
+    }
     for (const id of Object.keys(point.mainline)) {
       if (!point.conclusions.includes(id)) {
         problems.push(`确认点 ${point.id}：mainline 里的结论「${id}」不在本确认点`);

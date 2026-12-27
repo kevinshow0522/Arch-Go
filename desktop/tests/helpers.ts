@@ -5,6 +5,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {TestContext} from 'node:test';
+import {currentUpstream, definitionOf} from '../src/core/basis.ts';
 import type {Card} from '../src/core/cards.ts';
 import {openDatabase} from '../src/core/database.ts';
 import {ApiError} from '../src/core/errors.ts';
@@ -123,15 +124,17 @@ export function throws(run: () => unknown, code: ErrorCode): ApiError {
   return assert.fail(`应该报错（${code}）`);
 }
 
-// 只给测试用：绕过服务，直接往库里写一版成果。submit 为 false 时只是草稿
+// 只给测试用：绕过服务，直接往库里写一版成果。submit 为 false 时只是草稿；不写 basis 就记下现在全部要用的上游
 export function seedResult(db: DatabaseSync, projectId: string, stepId: string, payload: {[key: string]: Json} = {},
-  {basis = [], submit = true}: {basis?: Json; submit?: boolean} = {}): {task_id: string; version: number} {
+  {basis, submit = true}: {basis?: Json; submit?: boolean} = {}): {task_id: string; version: number} {
   const task = db.prepare(`SELECT t.id, p.created_by FROM tasks t JOIN projects p ON p.id = t.project_id
     WHERE p.id = ? AND t.step_id = ?`).get(projectId, stepId)!;
   const taskId = String(task.id);
   const version = 1 + Number(db.prepare('SELECT count(*) AS n FROM result_versions WHERE task_id = ?').get(taskId)!.n);
-  db.prepare("INSERT INTO result_versions VALUES (?, ?, NULL, 'user', ?, ?, ?, '2026-01-01T00:00:00.000Z')")
-    .run(taskId, version, JSON.stringify(payload), JSON.stringify(basis), task.created_by);
+  const step = definitionOf(db, projectId).steps.find(item => item.id === stepId)!;
+  const recorded = basis ?? currentUpstream({db, now: new Date()}, projectId, step, []);
+  db.prepare("INSERT INTO result_versions VALUES (?, ?, NULL, 'user', ?, ?, '[]', ?, '2026-01-01T00:00:00.000Z')")
+    .run(taskId, version, JSON.stringify(payload), JSON.stringify(recorded), task.created_by);
   if (submit) db.prepare("UPDATE tasks SET submitted_version = ?, status = 'submitted' WHERE id = ?").run(version, taskId);
   return {task_id: taskId, version};
 }
@@ -156,6 +159,7 @@ type Extra = {title?: string; narrative?: string; facts?: Json[]; summary?: stri
 // 测试模块里每一步都能交回的一份成果
 export function resultOf(step: string, {title = '成果', narrative = '正文', facts = [], summary = '第一稿'}: Extra = {}): any {
   const conclusions: Record<string, any> = {
+    T1x: {'甲.0': {summary}},
     T2: {'甲.1': {summary, mainline: {1: `判断：${summary}`}}},
     T3: {'甲.2': {summary, mainline: {2: `任务：${summary}`}}},
     T5: {'乙.1': {summary}},
@@ -209,7 +213,7 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
       const {latest_version} = await step(step_id);
       return save(f.owner, step_id, resultOf(step_id, extra), {expected_version: latest_version ?? 0});
     },
-    // 退回由确认的方法来做，这里直接改库
+    // 直接改库造出“已退回”：不写结论的步骤不在任何确认卡上，没有方法能退回
     sendBack(step_id: string, reason = '要改') {
       db.prepare("UPDATE tasks SET submitted_version = NULL, status = 'returned', returned_reason = ? WHERE project_id = ? AND step_id = ?")
         .run(reason, project_id, step_id);
@@ -223,7 +227,9 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
       (await send(client, 'requestConfirmation', {project_id, point_id})).confirmation_id,
     showCard: (confirmation_id: string, client: Client = f.reader): Promise<Card> =>
       call(client, 'getConfirmation', {confirmation_id}) as Promise<any>,
-    confirm: (confirmation_id: string, client: Client = f.owner) => send(client, 'confirm', {confirmation_id}),
+    // review_id 是看卡片时看到的那次复核；没复核过就是 null
+    confirm: (confirmation_id: string, client: Client = f.owner, review_id: string | null = null) =>
+      send(client, 'confirm', {confirmation_id, review_id}),
     withdraw: (confirmation_id: string) => send(f.owner, 'withdrawConfirmation', {confirmation_id, reason: '要改'}),
     mainline: (version?: number) => call(f.reader, 'getMainline', {project_id, ...version ? {version} : {}}),
     // 开一轮复核并取凭证

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {changesBetween, citations, conclusionState, definitionOf, describeRef, describeStale, freezeBasis, isUpstream,
-  readAuthorization, refKey, staleRefsOf, submittedContent, taskOf} from '../basis.ts';
+import {changesBetween, citations, conclusionState, definitionOf, describeRef, describeStale, digest, freezeBasis, isUpstream,
+  readAuthorization, refKey, staleRefsOf, submittedContent, taskOf, versionAt} from '../basis.ts';
 import type {Authorization, Ref, RefChange, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
@@ -36,7 +36,7 @@ function roundOf(ctx: Ctx): Round {
 
 const describeChanges = (ctx: Ctx, changes: RefChange[]) => changes.map(({ref, change}) => ({...describeRef(ctx, ref), change}));
 
-// 只看这份成果用到的：全部上游，加上引用到的资料和回答。没读过的新上游不算，除非引用了它。
+// 只看这份成果用到的：全部上游，加上引用到的资料和回答。新交回的上游也要先读过
 // 通过后返回成果该记的依据
 function checkDraft(ctx: Ctx, round: Round, result: Result): Ref[] {
   const {project_id, step, def, authorization} = round;
@@ -45,7 +45,7 @@ function checkDraft(ctx: Ctx, round: Round, result: Result): Ref[] {
   const changes = changesBetween(round.basis, now).filter(({ref, change}) => {
     // 这一轮里刚回答的，GPT 已经在对话里看到；后来又改过的不算
     if (change === '新增' && ref.kind === 'answer' && ref.version === 1) return false;
-    return cited.has(refKey(ref)) || (isUpstream(ref) && change !== '新增');
+    return cited.has(refKey(ref)) || isUpstream(ref);
   });
   const changed = () => new ApiError('changed', '这一步用到的内容变了，请先重新读工作卡，再改草稿。',
     {changes: describeChanges(ctx, changes)});
@@ -54,8 +54,7 @@ function checkDraft(ctx: Ctx, round: Round, result: Result): Ref[] {
   refuseAbsent(ctx, project_id, step, authorization.waived);
   refuseWrong(wrongContent(ctx, project_id, step, def, result, now));
   if (changes.length) throw changed();
-  const read = new Set(round.basis.map(refKey));
-  return basisFor(ctx, project_id, result, now.filter(ref => ref.kind === 'answer' || read.has(refKey(ref))));
+  return basisFor(ctx, project_id, result, now);
 }
 
 function upstreamContent(ctx: Ctx, basis: Ref[], allowed: Set<string>): Json {
@@ -173,7 +172,8 @@ export const gptWorkMethods: MethodDef[] = [
     input: z.strictObject({result: resultSchema}),
     run(ctx, {result}) {
       const round = roundOf(ctx);
-      return {version: addVersion(ctx, round.task.id, 'gpt', result, checkDraft(ctx, round, result))};
+      return {version: addVersion(ctx, round.task.id, 'gpt',
+        {result, basis: checkDraft(ctx, round, result), waived: round.authorization.waived})};
     },
   }),
   gptMethod({
@@ -197,17 +197,20 @@ export const gptWorkMethods: MethodDef[] = [
       const round = roundOf(ctx);
       const {task, step, def, project_id, run_id} = round;
       const version = latestVersion(ctx.db, task.id);
-      const draft = ctx.db.prepare('SELECT payload, basis FROM result_versions WHERE task_id = ? AND version = ? AND run_id = ?')
+      const saved = ctx.db.prepare('SELECT 1 FROM result_versions WHERE task_id = ? AND version = ? AND run_id = ?')
         .get(task.id, version, run_id);
-      if (!draft) throw new ApiError('blocked', '这一轮还没有存过草稿，不能交回。');
+      if (!saved) throw new ApiError('blocked', '这一轮还没有存过草稿，不能交回。');
       const open = questionsOf(ctx.db, project_id).filter(item => item.step_id === step.id && item.answer === null);
       if (open.length) {
         throw new ApiError('blocked', '还有问题没有回答，等用户回答后才能交回。',
           {questions: open.map(({question_id, question}) => ({question_id, question}))});
       }
-      const result: Result = JSON.parse(String(draft.payload));
+      const {result, basis, waived} = versionAt(ctx.db, task.id, version);
+      if (digest([...waived].sort()) !== digest([...round.authorization.waived].sort())) {
+        throw new ApiError('changed', '草稿存好以后，写明跳过的内容变了。请重新读工作卡，再存一次草稿。');
+      }
       // 读过新的工作卡，但草稿还是按旧内容写的，也不能交
-      const changes = changesBetween(JSON.parse(String(draft.basis)), checkDraft(ctx, round, result));
+      const changes = changesBetween(basis, checkDraft(ctx, round, result));
       if (changes.length) {
         throw new ApiError('changed', '草稿存好以后，用到的内容又变了。请按现在的内容改好，再存一次草稿。',
           {changes: describeChanges(ctx, changes)});

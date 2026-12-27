@@ -116,10 +116,13 @@ test('没做的按需步骤不挡后面', async t => {
   assert.deepEqual(JSON.parse(String(f.run(run_id).basis)).map((ref: Ref) => ref.id), ['甲.2']);
   await f.stop(f.member, run_id);
 
-  // 开了头的按需步骤就要等它交回
+  // 有人在做、或者存过草稿的按需步骤，就要等它交回；什么都没存就停下，等于没做
   const optional = await f.start(f.member, 'T4');
   assert.deepEqual(missingIds(await rejects(f.start(f.member, 'T5'), 'blocked')), ['T4']);
   await f.stop(f.member, optional.run_id);
+  assert.equal(f.task('T4').status, 'todo');
+  await f.stop(f.member, (await f.start(f.member, 'T5')).run_id);
+  f.seed('T4', {}, {submit: false});
   assert.deepEqual(missingIds(await rejects(f.start(f.member, 'T5'), 'blocked')), ['T4']);
 });
 
@@ -137,7 +140,7 @@ test('没做的按需步骤写的结论，也不挡后面、不记进依据', as
   assert.deepEqual(JSON.parse(String(f.run(run_id).basis)).map((ref: Ref) => ref.id), ['甲.2']);
   await f.stop(f.member, run_id);
 
-  await f.stop(f.member, (await f.start(f.member, 'T4')).run_id);
+  f.seed('T4', {}, {submit: false});
   assert.deepEqual(missing(await rejects(f.start(f.member, 'T5'), 'blocked')),
     [{id: 'T4', reason: '还没交回'}, {id: '乙.0', reason: '还没交回'}]);
 });
@@ -570,7 +573,8 @@ test('用到隔了几步的结论，也记进依据，也查它要不要重看',
   assert.deepEqual(JSON.parse(String(f.run(run_id).basis)).map((ref: Ref) => ref.id), ['甲.2', '甲.1']);
   await f.stop(f.member, run_id);
   f.seed('T1', {narrative: '改了'});
-  assert.deepEqual(missing(await rejects(f.start(f.member, 'T5'), 'blocked')), [{id: '甲.1', reason: '需要重看'}]);
+  assert.deepEqual(missing(await rejects(f.start(f.member, 'T5'), 'blocked')),
+    [{id: 'T3', reason: '需要重看'}, {id: '甲.1', reason: '需要重看'}]);
 });
 
 test('结论的状态：只看现在交回的这一版，撤回后重新发卡不算已确认', async t => {
