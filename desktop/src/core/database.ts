@@ -178,6 +178,7 @@ CREATE TABLE confirmations (
   requested_by TEXT NOT NULL REFERENCES users (id),
   requested_at TEXT NOT NULL,
   review_id TEXT REFERENCES run_notes (id), -- 决定时看到的那次复核
+  open_items TEXT CHECK (json_valid(open_items)), -- 决定时卡上还没销掉的事
   decided_by TEXT REFERENCES users (id),
   decided_name TEXT,
   decided_at TEXT,

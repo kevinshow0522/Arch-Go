@@ -3,7 +3,8 @@ import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {conclusionState, describeRef, describeStale, staleRefsOf} from '../basis.ts';
 import type {Ref} from '../basis.ts';
-import {cardRow, cardState, fingerprintOf, itemsOf, mainlineOf, openCards, pointOf, reviewOf, showCard, whyNotReady} from '../cards.ts';
+import {cardRow, cardState, fingerprintOf, itemsOf, mainlineOf, openCards, openItems, pointOf, reviewOf, showCard,
+  whyNotReady} from '../cards.ts';
 import type {CardRow, Point, ReviewItem} from '../cards.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
@@ -199,8 +200,9 @@ export const confirmationMethods: MethodDef[] = [
       }
       if (reasons.length) throw new ApiError('blocked', '现在还不能确认，请先处理列出的问题。', {reasons});
       const at = now.toISOString();
-      db.prepare(`UPDATE confirmations SET status = 'confirmed', decided_by = ?, decided_name = ?, decided_at = ?, review_id = ?
-        WHERE id = ?`).run(actor.user_id, actor.name, at, review_id, card.id);
+      db.prepare(`UPDATE confirmations SET status = 'confirmed', decided_by = ?, decided_name = ?, decided_at = ?, review_id = ?,
+        open_items = ? WHERE id = ?`)
+        .run(actor.user_id, actor.name, at, review_id, JSON.stringify(openItems(ctx, card)), card.id);
 
       const {def} = pointOf(ctx, card.project_id, card.point_id)!;
       const written = Object.entries(mainlineOf(db, def, card.items))
@@ -223,6 +225,7 @@ export const confirmationMethods: MethodDef[] = [
       const {db, actor, now} = ctx;
       const card = cardRow(db, confirmation_id);
       decidable(ctx, card); // 不能确认的卡，照样可以退回
+      const openNow = JSON.stringify(openItems(ctx, card)); // 要在改步骤之前算
       const point = pointOf(ctx, card.project_id, card.point_id)!;
       const unknown = step_ids.filter(id => !point.steps.some(({step}) => step.id === id));
       if (unknown.length) throw new ApiError('invalid', '只能退回这张卡上的步骤。', {step_ids: unknown});
@@ -236,8 +239,8 @@ export const confirmationMethods: MethodDef[] = [
           .run(reason, task.id);
       }
       db.prepare(`UPDATE confirmations SET status = 'returned', decided_by = ?, decided_name = ?, decided_at = ?, reason = ?,
-        review_id = ? WHERE id = ?`)
-        .run(actor.user_id, actor.name, now.toISOString(), reason, reviewOf(db, card).review_id, card.id);
+        review_id = ?, open_items = ? WHERE id = ?`)
+        .run(actor.user_id, actor.name, now.toISOString(), reason, reviewOf(db, card).review_id, openNow, card.id);
       return null;
     },
   },
