@@ -89,6 +89,87 @@ test('有几处不对时一次说全', async t => {
   assert.deepEqual(places(await rejects(round.draft(good), 'invalid')).sort(), ['conclusions.甲.2', 'facts[0].mark', 'facts[1].source']);
 });
 
+test('GPT 写的任何文字里都不能有 ✔，并逐处指出；用户可以写', async t => {
+  const f = await bench(t);
+  await f.deliver('T1');
+  const {draft} = await f.round('T2');
+  const result = {
+    title: '标题 ✔', narrative: '用户已确认✔️', facts: [{text: '✔ 事实', source: {step: 'T1'}, mark: '●'}],
+    assumptions: ['好', '✔'], questions: ['✔？'], actions: ['✔ 去办'],
+    data: {tables: {'表✔': {columns: ['项✔', '值'], rows: [{cells: {'项✔': '✔', 值: 1}}]}}},
+    conclusions: {'甲.1': {summary: '✔ 已定', mainline: {1: '✔ 一'}}},
+  };
+  assert.deepEqual(places(await rejects(draft(result), 'invalid')), [
+    'title', 'narrative', 'facts[0].text', 'assumptions[1]', 'questions[0]', 'actions[0]',
+    'data.tables.表✔', 'data.tables.表✔.columns[0]',
+    'data.tables.表✔.rows[0].cells.项✔', 'data.tables.表✔.rows[0].cells.项✔',
+    'conclusions.甲.1.summary', 'conclusions.甲.1.mainline.1',
+  ]);
+  await send(f.owner, 'releaseTask', {project_id: f.projectId, step_id: 'T2'});
+  await f.save(f.owner, 'T2', result);
+});
+
+test('进展、提问、验收说明和偏差里，GPT 也不能写 ✔', async t => {
+  const f = await bench(t);
+  const {gpt, draft, submit} = await f.round('T1');
+  await draft(resultOf('T1'));
+  const refusedAt = async (promise: Promise<unknown>) => places(await rejects(promise, 'invalid'));
+  assert.deepEqual(await refusedAt(send(gpt, 'gpt.save_progress', {done: ['看完', '✔ 清单'], next: '✔', blockers: ['✔']})),
+    ['done[1]', 'next', 'blockers[0]']);
+  assert.deepEqual(await refusedAt(send(gpt, 'gpt.ask_user', {question: '✔？', options: ['甲', '✔'], affects: '✔'})),
+    ['question', 'options[1]', 'affects']);
+  assert.deepEqual(await refusedAt(send(gpt, 'gpt.report_deviation', {what: '✔', why: '✔'})), ['what', 'why']);
+  assert.deepEqual(await refusedAt(submit([{item: '有依据', ok: true, note: '用户 ✔ 过'}])), ['answers[0].note']);
+  assert.equal(count(f, 'run_notes') + count(f, 'questions'), 0);
+});
+
+test('工作卡不透露隐藏的和授权之外的资料', async t => {
+  const f = await bench(t);
+  const shown = await f.material('任务书.pdf', 'a');
+  const hidden = await f.material('报价.xlsx', 'b');
+  const outside = await f.material('合同.pdf', 'c');
+  await f.hide(hidden);
+  const facts = [shown, hidden, outside].map(id => ({...fact(paper(id)), text: `摘自第 ${[shown, hidden, outside].indexOf(id)} 份`}));
+  const result = resultOf('T1', {facts});
+  result.data.tables.清单.rows[0].source = paper(hidden);
+  await f.save(f.owner, 'T1', result);
+  await f.material('报价.xlsx', 'd');
+  await f.material('合同.pdf', 'e');
+  await f.material('任务书.pdf', 'f');
+
+  const first = await f.round('T1', {material_ids: [shown, hidden]});
+  const read = await first.card();
+  for (const secret of [hidden, outside, '报价', '合同']) assert.ok(!JSON.stringify(read).includes(secret), secret);
+  assert.deepEqual(read.draft.stale, [
+    {kind: 'material', id: shown, name: '任务书.pdf', version: 1, reason: '有新版', cited_at: ['facts[0]']},
+    {reason: '有新版', cited_at: ['facts[1]', 'data.tables.清单.rows[0]']},
+    {reason: '有新版', cited_at: ['facts[2]']},
+  ]);
+  assert.deepEqual(read.draft.result.facts.map((item: any) => [item.text, item.source]), [
+    ['摘自第 0 份', paper(shown)], ['摘自第 1 份', {page: 1, grade: 'A'}], ['摘自第 2 份', {page: 1, grade: 'A'}]]);
+  assert.deepEqual(read.draft.result.data.tables.清单.rows[0].source, {page: 1, grade: 'A'});
+  await first.stop();
+
+  // 下一步看到的上游内容也一样
+  await f.save(f.owner, 'T1', result, {expected_version: 1, origin: 'external'});
+  const second = await (await f.round('T2')).card();
+  for (const secret of [shown, hidden, outside]) assert.ok(!JSON.stringify(second).includes(secret), secret);
+  assert.equal(second.upstream[0].content.facts[1].text, '摘自第 1 份');
+});
+
+test('做到一半隐藏的资料：只用 GPT 原来知道的名字说它没有了', async t => {
+  const f = await bench(t);
+  const id = await f.material('报价.xlsx', 'a');
+  const {card, draft} = await f.round('T1', {material_ids: [id]});
+  await card();
+  await f.material('报价.XLSX', 'b');
+  await f.hide(id);
+  const error = await rejects(draft(resultOf('T1', {facts: [fact(paper(id))]})), 'invalid');
+  assert.ok(!JSON.stringify(error.details).includes('XLSX'));
+  assert.deepEqual((await card()).changes, [{kind: 'material', id, name: '报价.xlsx', version: 1, change: '没有了'}]);
+  assert.deepEqual((await card()).changes, []);
+});
+
 test('用户改的成果可以标 ✔，并记为用户改的', async t => {
   const f = await bench(t);
   const hidden = await f.material('报价.xlsx', 'a');
@@ -178,7 +259,8 @@ test('GPT 传 project_id、task_id 或 origin：invalid', async t => {
     for (const field of ['project_id', 'task_id', 'origin']) {
       assert.deepEqual(fields(await rejects(run({[field]: 'user'}), 'invalid')), [field], name);
     }
-    await run({});
+    const done = await run({});
+    if (name === 'gpt.ask_user') await send(f.owner, 'answerQuestion', {question_id: done.question_id, answer: '三层'});
   }
 });
 
@@ -324,6 +406,36 @@ test('提问后转为“等你”，回答后回到“正在做”，回答记�
   assert.deepEqual(await answer(first, '否', f.owner), {version: 2});
   assert.deepEqual((await card()).questions.map((item: any) => [item.question, item.answer]), [['要桌子吗？', '否'], ['要椅子吗？', '是']]);
   await rejects(send(gpt, 'gpt.ask_user', {question: '？', options: Array(7).fill('甲'), affects: '数量'}), 'invalid');
+});
+
+test('还有没回答的问题时交不回', async t => {
+  const f = await bench(t);
+  const first = await f.round('T1');
+  const {question_id} = await send(first.gpt, 'gpt.ask_user', {question: '几层？', options: [], affects: '清单'});
+  await first.stop();
+  const {draft, submit} = await f.round('T1'); // 上一轮问的也算
+  await draft(resultOf('T1'));
+  assert.deepEqual((await rejects(submit(), 'blocked')).details, {questions: [{question_id, question: '几层？'}]});
+  await send(f.owner, 'answerQuestion', {question_id, answer: '三层'});
+  await submit();
+});
+
+test('已交回和已退回的步骤，没答的问题不再列为待办，也不显示“等你”', async t => {
+  const f = await bench(t);
+  const first = await f.round('T1');
+  await send(first.gpt, 'gpt.ask_user', {question: '几层？', options: [], affects: '清单'});
+  await first.stop();
+  const now = async () => {
+    const {steps, todo} = await f.progress();
+    return [steps[0].state, todo.length];
+  };
+  assert.deepEqual(await now(), ['等你', 1]);
+  await f.deliver('T1');
+  assert.deepEqual(await now(), ['做完了', 0]);
+  f.sendBack('T1');
+  assert.deepEqual(await now(), ['已退回', 0]);
+  await f.round('T1');
+  assert.deepEqual(await now(), ['等你', 1], '重做时又要答');
 });
 
 test('这一轮停了以后才回答：转为“停下了”，不会变成有人在做', async t => {

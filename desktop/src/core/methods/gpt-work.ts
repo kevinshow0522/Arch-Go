@@ -6,7 +6,7 @@ import type {Authorization, Ref, RefChange, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
 import type {ResolvedDef, StepDef} from '../module-definition.ts';
-import {mainlineColumns, resultSchema} from '../result-schema.ts';
+import {checkMarks, hideMaterials, mainlineColumns, resultSchema} from '../result-schema.ts';
 import type {Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {addVersion, basisFor, latestVersion, markSubmitted, questionsOf, refuseAbsent, refuseConfirmed, refuseIncomplete,
@@ -42,7 +42,8 @@ function checkDraft(ctx: Ctx, round: Round, result: Result): Ref[] {
   const now = freezeBasis(ctx, round.task.id, authorization.id);
   const cited = new Set(citations(ctx, project_id, result).flatMap(item => item.keys));
   const changes = changesBetween(round.basis, now).filter(({ref, change}) => {
-    if (change === '新增' && ref.kind === 'answer') return false; // 这一轮里刚回答的，GPT 已经在对话里看到
+    // 这一轮里刚回答的，GPT 已经在对话里看到；后来又改过的不算
+    if (change === '新增' && ref.kind === 'answer' && ref.version === 1) return false;
     return cited.has(refKey(ref)) || (isUpstream(ref) && change !== '新增');
   });
   const changed = () => new ApiError('changed', '这一步用到的内容变了，请先重新读工作卡，再改草稿。',
@@ -56,20 +57,26 @@ function checkDraft(ctx: Ctx, round: Round, result: Result): Ref[] {
   return basisFor(ctx, project_id, result, now.filter(ref => ref.kind === 'answer' || read.has(refKey(ref))));
 }
 
-function upstreamContent(ctx: Ctx, basis: Ref[]): Json {
-  return basis.filter(isUpstream).map(ref => ({
-    ...describeRef(ctx, ref),
-    state: ref.kind === 'result' ? null : conclusionState(ctx, ref.project_id, ref.id),
-    content: submittedContent(ctx, ref)!.content,
-  }));
+function upstreamContent(ctx: Ctx, basis: Ref[], allowed: Set<string>): Json {
+  return basis.filter(isUpstream).map(ref => {
+    const {content} = submittedContent(ctx, ref)!;
+    const whole = ref.kind === 'result';
+    return {
+      ...describeRef(ctx, ref),
+      state: whole ? null : conclusionState(ctx, ref.project_id, ref.id),
+      content: whole ? hideMaterials(content as Result, allowed) : content,
+    };
+  });
 }
 
-function latestDraft(ctx: Ctx, taskId: string): Json {
+// allowed 是这一轮能看的资料；别的只说哪里过期了，不说是哪一份
+function latestDraft(ctx: Ctx, taskId: string, allowed: Set<string>): Json {
   const version = latestVersion(ctx.db, taskId);
   if (!version) return null;
   const row = ctx.db.prepare('SELECT origin, payload FROM result_versions WHERE task_id = ? AND version = ?').get(taskId, version)!;
-  return {version, origin: String(row.origin), result: JSON.parse(String(row.payload)),
-    stale: describeStale(ctx, staleRefsOf(ctx, taskId, version))};
+  const stale = describeStale(ctx, staleRefsOf(ctx, taskId, version)).map(item =>
+    item.kind === 'material' && !allowed.has(item.id) ? {reason: item.reason, cited_at: item.cited_at} : item);
+  return {version, origin: String(row.origin), result: hideMaterials(JSON.parse(String(row.payload)), allowed), stale};
 }
 
 function latestProgress(ctx: Ctx, taskId: string): Json {
@@ -78,7 +85,14 @@ function latestProgress(ctx: Ctx, taskId: string): Json {
   return row ? {...JSON.parse(String(row.payload)), saved_at: String(row.created_at)} : null;
 }
 
+// 成果由 checkDraft 查，别的文字用这个查
+function refuseMarks(input: Json): void {
+  const problems = checkMarks(input);
+  if (problems.length) throw new ApiError('invalid', '只有人能标 ✔，请换个写法。', {problems});
+}
+
 function addNote(ctx: Ctx, kind: 'progress' | 'deviation', payload: Json): null {
+  refuseMarks(payload);
   const {run_id, task} = roundOf(ctx);
   ctx.db.prepare('INSERT INTO run_notes (id, run_id, task_id, kind, payload, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(randomUUID(), run_id, task.id, kind, JSON.stringify(payload), ctx.actor.user_id, ctx.now.toISOString());
@@ -105,7 +119,8 @@ const gptMethod = (def: Pick<MethodDef, 'name' | 'write' | 'input' | 'run'>): Me
 
 export const gptWorkMethods: MethodDef[] = [
   gptMethod({
-    // 会更新这一轮的依据，但不算写方法：读多少次都一样，不需要请求编号
+    // 会把这一轮的依据更新到现状，所以 changes 只在变化后第一次读时有内容，再读就是空的。
+    // 不登记成写方法：重复调用不会出错，不需要请求编号
     name: 'gpt.get_work_card', write: false,
     input: z.strictObject({}),
     run(ctx) {
@@ -113,6 +128,7 @@ export const gptWorkMethods: MethodDef[] = [
       const round = roundOf(ctx);
       const {step, def, task, project_id} = round;
       const basis = freezeBasis(ctx, task.id, round.authorization.id);
+      const allowed = new Set(basis.filter(ref => ref.kind === 'material').map(ref => ref.id));
       db.prepare('UPDATE runs SET basis = ? WHERE id = ?').run(JSON.stringify(basis), round.run_id);
       return {
         project_name: String(db.prepare('SELECT name FROM projects WHERE id = ?').get(project_id)!.name),
@@ -121,8 +137,8 @@ export const gptWorkMethods: MethodDef[] = [
         tables: step.output.tables,
         conclusions: step.concludes.map(id => ({id, mainline: mainlineColumns(def.confirm_points, id)})),
         method: ctx.modules.methodText(step),
-        upstream: upstreamContent(ctx, basis),
-        draft: latestDraft(ctx, task.id),
+        upstream: upstreamContent(ctx, basis, allowed),
+        draft: latestDraft(ctx, task.id, allowed),
         progress: latestProgress(ctx, task.id),
         returned_reason: task.returned_reason,
         // 别的步骤问过、已经回答的也能引用
@@ -164,6 +180,7 @@ export const gptWorkMethods: MethodDef[] = [
     name: 'gpt.ask_user', write: true,
     input: z.strictObject({question: text, options: texts.max(6), affects: text}),
     run(ctx, input) {
+      refuseMarks(input);
       const {run_id, project_id, task} = roundOf(ctx);
       const id = randomUUID();
       ctx.db.prepare('INSERT INTO questions (id, project_id, task_id, run_id, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -176,12 +193,18 @@ export const gptWorkMethods: MethodDef[] = [
     name: 'gpt.submit_package', write: true,
     input: z.strictObject({answers: z.array(z.strictObject({item: z.string(), ok: z.boolean(), note: z.string()}))}),
     run(ctx, {answers}) {
+      refuseMarks({answers: answers.map(({note}: {note: string}) => ({note}))}); // item 要照抄清单原文，不查
       const round = roundOf(ctx);
       const {task, step, def, project_id, run_id} = round;
       const version = latestVersion(ctx.db, task.id);
       const draft = ctx.db.prepare('SELECT payload, basis FROM result_versions WHERE task_id = ? AND version = ? AND run_id = ?')
         .get(task.id, version, run_id);
       if (!draft) throw new ApiError('blocked', '这一轮还没有存过草稿，不能交回。');
+      const open = questionsOf(ctx.db, project_id).filter(item => item.step_id === step.id && item.answer === null);
+      if (open.length) {
+        throw new ApiError('blocked', '还有问题没有回答，等用户回答后才能交回。',
+          {questions: open.map(({question_id, question}) => ({question_id, question}))});
+      }
       const result: Result = JSON.parse(String(draft.payload));
       // 读过新的工作卡，但草稿还是按旧内容写的，也不能交
       const changes = changesBetween(JSON.parse(String(draft.basis)), checkDraft(ctx, round, result));

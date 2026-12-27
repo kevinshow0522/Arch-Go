@@ -1,11 +1,11 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {absentUpstream, availableRefs, citations, conclusionState, currentRef, definitionOf, describeRef, describeStale, isUpstream,
-  refKey, shownVersion, staleRefs, staleRefsOf} from '../basis.ts';
+  outdatedRefs, refKey, shownVersion, staleRefs, staleRefsOf} from '../basis.ts';
 import type {Ref, StaleRef, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {ResolvedDef, StepDef} from '../module-definition.ts';
-import {citedPlaces, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
+import {checkMarks, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
 import type {Problem, Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {endRun, findTask, latestAuthorization, liveClaim} from './runs.ts';
@@ -69,8 +69,7 @@ export function wrongContent(
       reason: 'material_id' in source ? '没有这份资料，或者这一步不能用它'
         : 'question_id' in source ? '没有这个问题，或者还没有回答' : '这一步没有用到这项上游内容',
     })),
-    ...citedPlaces(result).filter(item => ctx.actor.kind === 'gpt' && item.mark === '✔')
-      .map(({at}) => ({at: `${at}.mark`, reason: '只有人能标 ✔'})),
+    ...ctx.actor.kind === 'gpt' ? checkMarks(result) : [],
     ...wrongParts(result, step, def.confirm_points),
   ];
 }
@@ -100,10 +99,10 @@ export function questionsOf(db: DatabaseSync, projectId: string): Question[] {
 type State = '还没做' | '正在做' | '等你' | '停下了' | '做完了' | '需要重看' | '已退回';
 
 function stateOf(task: Task, working: boolean, asking: boolean, stale: StaleRef[]): State {
-  if (asking) return '等你';
-  if (working) return '正在做';
   if (task.status === 'returned') return '已退回';
   if (task.status === 'submitted') return stale.length ? '需要重看' : '做完了';
+  if (asking) return '等你';
+  if (working) return '正在做';
   return task.status === 'todo' ? '还没做' : '停下了';
 }
 
@@ -156,7 +155,11 @@ export const resultMethods: MethodDef[] = [
         ...wrongContent(ctx, project_id, step, def, result, available),
         ...missingParts(result, step, def.confirm_points),
       ]);
-      const version = addVersion(ctx, task.id, origin, result, basisFor(ctx, project_id, result, available));
+      // 改错字不等于看过变化：上一版里已经过期的依据照旧记着，要消掉只能点“看过，不用改”或让 GPT 重做一轮
+      const kept = origin === 'user' ? outdatedRefs(ctx, task.id, latest) : [];
+      const keptKeys = new Set(kept.map(refKey));
+      const basis = basisFor(ctx, project_id, result, available).filter(ref => !keptKeys.has(refKey(ref)));
+      const version = addVersion(ctx, task.id, origin, result, [...kept, ...basis]);
       markSubmitted(ctx, task.id, version);
       return {version};
     },
@@ -191,7 +194,9 @@ export const resultMethods: MethodDef[] = [
     run(ctx, {project_id}) {
       const {db} = ctx;
       const def = definitionOf(db, project_id);
-      const open = questionsOf(db, project_id).filter(item => item.answer === null);
+      // 已交回和已退回的步骤不等这个回答；重做时会再列出来
+      const waiting = (stepId: string) => !['submitted', 'returned'].includes(findTask(db, project_id, stepId).status);
+      const open = questionsOf(db, project_id).filter(item => item.answer === null && waiting(item.step_id));
       const known = new Map<string, StaleRef[]>();
       const steps = def.steps.map(step => {
         const task = findTask(db, project_id, step.id);

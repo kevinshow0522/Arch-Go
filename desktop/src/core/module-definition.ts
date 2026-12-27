@@ -144,7 +144,7 @@ function duplicates(values: string[]): string[] {
 }
 
 // 一个步骤之前必须交回的全部步骤
-function upstream(steps: Map<string, StepDef>, id: string): Set<string> {
+export function upstream(steps: Map<string, StepDef>, id: string): Set<string> {
   const seen = new Set<string>();
   const queue = [...steps.get(id)!.after];
   while (queue.length) {

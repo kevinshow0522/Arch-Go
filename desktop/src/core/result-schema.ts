@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import type {Json} from './errors.ts';
 import type {ConfirmPoint, StepDef} from './module-definition.ts';
 
 export type Source =
@@ -50,7 +51,7 @@ export const resultSchema: z.ZodType<Result> = z.strictObject({
 
 // at 是在成果里的位置，例如 facts[1]
 export type Problem = {at: string; reason: string};
-type Cited = {at: string; source?: Source; mark?: Mark};
+type Cited = {at: string; source?: Source};
 
 const tablesOf = (result: Result) => Object.entries(result.data?.tables ?? {});
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
@@ -59,14 +60,36 @@ const own = <T>(record: Record<string, T> | undefined, key: string): T | undefin
 // 能写来源和可信度的地方：每条事实、每个表格行
 export function citedPlaces(result: Result): Cited[] {
   return [
-    ...(result.facts ?? []).map((item, index) => ({at: `facts[${index}]`, source: item.source, mark: item.mark})),
+    ...(result.facts ?? []).map((item, index) => ({at: `facts[${index}]`, source: item.source})),
     ...tablesOf(result).flatMap(([name, table]) => table.rows.map((row, index) =>
-      ({at: `data.tables.${name}.rows[${index}]`, source: row.source, mark: row.mark}))),
+      ({at: `data.tables.${name}.rows[${index}]`, source: row.source}))),
   ];
 }
 
 export function mainlineColumns(points: ConfirmPoint[], conclusion: string): string[] {
   return own(points.find(point => point.conclusions.includes(conclusion))?.mainline, conclusion) ?? [];
+}
+
+// 只有人能标 ✔。标在哪个字段、写在哪句话里都一样，所以逐个查文字和键名
+export function checkMarks(value: Json, at = ''): Problem[] {
+  const found = (text: string, where: string) => text.includes('✔') ? [{at: where, reason: '只有人能标 ✔'}] : [];
+  if (typeof value === 'string') return found(value, at);
+  if (value === null || typeof value !== 'object') return [];
+  if (Array.isArray(value)) return value.flatMap((item, index) => checkMarks(item, `${at}[${index}]`));
+  return Object.entries(value).flatMap(([key, item]) => {
+    const where = at ? `${at}.${key}` : key;
+    return [...found(key, where), ...checkMarks(item, where)];
+  });
+}
+
+// 去掉不在 allowed 里的资料的编号，文字照留
+export function hideMaterials(result: Result, allowed: Set<string>): Json {
+  const copy = structuredClone(result);
+  for (const {source} of citedPlaces(copy)) {
+    if (!source || !('material_id' in source) || allowed.has(source.material_id)) continue;
+    delete (source as {material_id?: string}).material_id;
+  }
+  return copy;
 }
 
 // 写错的地方，存草稿时就拦住

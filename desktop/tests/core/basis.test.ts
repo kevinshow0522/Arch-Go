@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {Ref} from '../../src/core/basis.ts';
 import type {ApiError} from '../../src/core/errors.ts';
-import {bench, call, fact, rejects, resultOf, seedConfirmation, send} from '../helpers.ts';
+import {bench, call, fact, moduleVariant, rejects, resultOf, seedConfirmation, send} from '../helpers.ts';
 import type {Bench} from '../helpers.ts';
 
 const changes = (value: {changes: any[]}) => value.changes.map(item => [item.kind, item.id, item.name, item.change]);
@@ -325,4 +325,120 @@ test('带下来的上级结论：工作卡里有内容，能引用，上级改�
   const [first] = (await call(f.owner, 'getProgress', {project_id: child})).steps;
   assert.deepEqual(first.stale.map((item: any) => [item.kind, item.id, item.reason, item.cited_at]),
     [['parent', '甲.1', '有新版', ['facts[0]']]]);
+});
+
+test('用到隔了几步的上游的表：算进依据，能引用，表改了要重看', async t => {
+  const f = await bench(t, {modules: moduleVariant(t, step => { step('T3').inputs.tables = ['清单']; })});
+  await f.save(f.owner, 'T2', resultOf('T2'), {origin: 'external'});
+  await f.authorize('T3');
+  const start = () => send(f.owner, 'startRun', {project_id: f.projectId, step_id: 'T3'});
+  assert.deepEqual((await rejects(start(), 'blocked')).details, {missing: [{id: 'T1', reason: '还没交回'}]});
+  await f.authorize('T3', {waived: ['T1']});
+  await send(f.owner, 'stopRun', {run_id: (await start()).run_id, reason: '停'});
+
+  await f.deliver('T1');
+  const {card, draft, submit} = await f.round('T3');
+  const read = await card();
+  assert.deepEqual(read.upstream.map((item: any) => [item.kind, item.id]), [['result', 'T1'], ['conclusion', '甲.1']]);
+  assert.equal(read.upstream[0].content.data.tables.清单.rows.length, 1);
+  await draft(resultOf('T3', {facts: [fact({step: 'T1'})]}));
+  await submit();
+  await f.deliver('T1', {narrative: '改了'});
+  const third = await f.step('T3');
+  assert.deepEqual(third.stale.map((item: any) => [item.reason, item.id, item.cited_at]), [['有新版', 'T1', ['facts[0]']]]);
+
+  f.sendBack('T1');
+  const missingNow = await rejects(f.save(f.owner, 'T3', resultOf('T3'), {expected_version: 1}), 'blocked');
+  assert.deepEqual(missing(missingNow), ['T1']);
+});
+
+test('隔了几步的上游要重看时，用它的表的步骤不能开工', async t => {
+  const f = await bench(t, {modules: moduleVariant(t, step => {
+    step('T2').output = {tables: {测算: ['项']}};
+    step('T3').inputs.conclusions = [];
+    step('T5').inputs.tables = ['测算'];
+  })});
+  await f.deliver('T1');
+  const second = {...resultOf('T2'), data: {tables: {测算: {columns: ['项'], rows: []}}}};
+  await f.save(f.owner, 'T2', second);
+  await f.deliver('T3');
+  seedConfirmation(f.db, f.projectId, 'T3', '甲.2');
+  await f.deliver('T1', {narrative: '改了'});
+  await f.authorize('T5', {waived: ['T3']});
+  const start = send(f.owner, 'startRun', {project_id: f.projectId, step_id: 'T5'});
+  assert.deepEqual((await rejects(start, 'blocked')).details, {missing: [{id: 'T2', reason: '需要重看'}]});
+});
+
+test('没做的按需步骤产出的表，隔了几步也不挡、不记', async t => {
+  const f = await bench(t, {modules: moduleVariant(t, step => {
+    step('T1').required = false;
+    step('T3').inputs.tables = ['清单'];
+  })});
+  await f.save(f.owner, 'T2', resultOf('T2'));
+  const {draft} = await f.round('T3');
+  await draft(resultOf('T3'));
+  assert.deepEqual(basisOf(f, 'T3').map(ref => ref.kind), ['conclusion']);
+});
+
+test('这一轮里的回答又改了：交不回，原样再存也不行，重读工作卡后能存', async t => {
+  const f = await bench(t);
+  const {gpt, draft, submit, card} = await f.round('T1');
+  const {question_id} = await send(gpt, 'gpt.ask_user', {question: '几层？', options: [], affects: '清单'});
+  const result = resultOf('T1', {facts: [fact({question_id})]});
+  const answer = (text: string) => send(f.member, 'answerQuestion', {question_id, answer: text});
+  await answer('三层');
+  await draft(result);
+  await answer('四层');
+  await rejects(submit(), 'changed');
+  assert.deepEqual((await rejects(draft(result), 'changed')).details,
+    {changes: [{kind: 'answer', id: question_id, name: '几层？', version: 2, change: '新增'}]});
+  await card();
+  await draft(result);
+  await submit();
+  assert.deepEqual(basisOf(f, 'T1').map(ref => ref.version), [2]);
+});
+
+test('用户改错字不会消掉“需要重看”；点过“看过”的不再提示；登记外部成果按现状算', async t => {
+  const f = await bench(t);
+  const paper = await f.material('任务书.pdf', 'a');
+  await f.deliver('T1');
+  const facts = [fact({material_id: paper, page: 1, grade: 'A'}), fact({step: 'T1'})];
+  await f.deliver('T2', {facts});
+  await f.deliver('T1', {narrative: '第二稿'});
+  await f.material('任务书.pdf', 'b');
+  const both = [['有新版', 'result', 'T1'], ['有新版', 'material', paper]];
+  assert.deepEqual(await stale(f, 'T2'), both);
+  const before = basisOf(f, 'T2');
+
+  await f.deliver('T2', {facts, title: '改了错字'});
+  assert.deepEqual(basisOf(f, 'T2'), before, '版本和摘要都是原来的');
+  assert.deepEqual(await stale(f, 'T2'), both);
+  await f.deliver('T2', {title: '连引用也删了'});
+  assert.deepEqual(await stale(f, 'T2'), both);
+
+  await f.acknowledge('T2');
+  await f.deliver('T2', {facts, title: '看过以后再改'});
+  assert.deepEqual(await stale(f, 'T2'), []);
+  assert.deepEqual(basisOf(f, 'T2').map(ref => ref.version), [2, 2]);
+
+  await f.deliver('T1', {narrative: '第三稿'});
+  await f.save(f.owner, 'T2', resultOf('T2'), {origin: 'external', expected_version: 4});
+  assert.deepEqual(await stale(f, 'T2'), []);
+});
+
+test('上游改过又撤回确认：用户改错字后，重新确认了仍要重看；GPT 重做一轮才消掉', async t => {
+  const f = await bench(t);
+  await f.deliver('T1');
+  await f.deliver('T2');
+  await f.deliver('T3');
+  await f.deliver('T2', {summary: '第二稿'});
+  seedConfirmation(f.db, f.projectId, 'T2', '甲.1', 'withdrawn');
+  assert.deepEqual(await stale(f, 'T3'), [['已撤回确认', 'conclusion', '甲.1']]);
+  await f.deliver('T3', {title: '改了错字'});
+  seedConfirmation(f.db, f.projectId, 'T2', '甲.1');
+  assert.deepEqual(await stale(f, 'T3'), [['有新版', 'conclusion', '甲.1']]);
+  const {draft, submit} = await f.round('T3');
+  await draft(resultOf('T3'));
+  await submit();
+  assert.deepEqual(await stale(f, 'T3'), []);
 });

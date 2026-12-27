@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import type {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -31,6 +31,16 @@ export function tempDir(t: TestContext): {dir: string; closers: {close(): void}[
   return {dir, closers};
 }
 
+// 在测试模块上改几处，另存成一份模块来加载，这样也经过加载时的检查
+export function moduleVariant(t: TestContext, edit: (step: (id: string) => any) => void): ModuleSet {
+  const root = tempDir(t).dir;
+  const definition = JSON.parse(readFileSync(path.join(fixtures, 'modules', 'k-test', 'module.json'), 'utf8'));
+  edit(id => definition.steps.find((item: {id: string}) => item.id === id));
+  mkdirSync(path.join(root, 'k-test'));
+  writeFileSync(path.join(root, 'k-test', 'module.json'), JSON.stringify(definition));
+  return loadModules({moduleRoots: [root], skillRoots: [skillRoot]});
+}
+
 type Who = 'owner' | 'member' | 'reader' | 'outsider';
 type OpenOptions = {modules?: ModuleSet; now?: () => Date};
 export type Fixture = Record<Who, Client> & {
@@ -41,12 +51,12 @@ export type Fixture = Record<Who, Client> & {
   openDb(): DatabaseSync; // 绕过服务直接读写库，测试结束时自动关
 };
 
-export async function fixture(t: TestContext, options: {typeId?: string | null; now?: () => Date} = {}): Promise<Fixture> {
+export async function fixture(t: TestContext, options: {typeId?: string | null} & OpenOptions = {}): Promise<Fixture> {
   const {dir, closers} = tempDir(t);
   const dbPath = path.join(dir, '数据', '项目 库.db');
 
   const open = (o: OpenOptions = {}) => {
-    const opened = openService({dbPath, modules: o.modules ?? testModules, now: o.now ?? options.now});
+    const opened = openService({dbPath, modules: o.modules ?? options.modules ?? testModules, now: o.now ?? options.now});
     closers.push(opened);
     return opened;
   };
@@ -159,7 +169,7 @@ export function resultOf(step: string, {title = '成果', narrative = '正文', 
 export const fact = (source: Json, mark = '●') => ({text: '一条事实', source, mark});
 
 // 在 fixture 上加：可拨动的时间、开一轮 GPT、直接交一份成果
-export async function bench(t: TestContext, options: {typeId?: string} = {}) {
+export async function bench(t: TestContext, options: {typeId?: string; modules?: ModuleSet} = {}) {
   const at = (minutes: number) => new Date(Date.parse('2026-01-01T00:00:00.000Z') + minutes * 60_000);
   const clock = {now: at(0)};
   const f = await fixture(t, {...options, now: () => clock.now});

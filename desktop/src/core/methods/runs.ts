@@ -133,8 +133,8 @@ function missingUpstream(ctx: Ctx, projectId: string, step: StepDef, waived: str
     if (now === '没有') add(id, '还没交回');
     else if (now === '已撤回确认') add(id, '确认已撤回');
     else if (state === '已确认' && now !== '已确认') add(id, '还没确认');
-    // 紧接着的上一步在前面已经查过，这里只查隔了几步的
-    else if (!step.after.includes(writer) && isStale(taskOf(db, projectId, writer)!)) add(id, '需要重看');
+    // 前面已经查过的步骤不重复说
+    else if (!needed.steps.some(item => item.step.id === writer) && isStale(taskOf(db, projectId, writer)!)) add(id, '需要重看');
   }
   for (const {id, project_id} of needed.parents) {
     const now = conclusionState(ctx, project_id, id);

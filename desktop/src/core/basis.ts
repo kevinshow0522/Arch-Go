@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import type {Json} from './errors.ts';
+import {upstream} from './module-definition.ts';
 import type {ResolvedDef, StepDef} from './module-definition.ts';
 import {citedPlaces} from './result-schema.ts';
 import type {Result, Source} from './result-schema.ts';
@@ -120,12 +121,14 @@ export function neededBy(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef,
   const parents = step.inputs.from_parent
     ? ctx.db.prepare('SELECT conclusion AS id, parent_id FROM project_inputs WHERE project_id = ? ORDER BY rowid').all(projectId)
     : [];
+  const before = upstream(new Map(steps.map(item => [item.id, item])), step.id);
   return {
-    steps: step.after.filter(id => !skipped(id)).map(id => {
-      const upstream = steps.find(item => item.id === id)!;
-      // 列了它的结论，就只用这几条，不算用了整份成果；还用了它的表就算，不然表改了没人知道
-      const usesTable = step.inputs.tables.some(table => Object.hasOwn(upstream.output.tables, table));
-      return {step: upstream, whole: usesTable || !upstream.concludes.some(item => listed.includes(item))};
+    // 紧接着的上一步，和隔了几步、但用到它的表的。
+    // 列了它的结论，就只用这几条，不算用了整份成果；用了它的表就算，不然表改了没人知道
+    steps: steps.filter(item => before.has(item.id) && !skipped(item.id)).flatMap(item => {
+      const usesTable = step.inputs.tables.some(table => Object.hasOwn(item.output.tables, table));
+      if (!usesTable && !step.after.includes(item.id)) return [];
+      return [{step: item, whole: usesTable || !item.concludes.some(id => listed.includes(id))}];
     }),
     conclusions: step.inputs.conclusions
       .map(item => ({...item, writer: steps.find(other => other.concludes.includes(item.id))!.id}))
@@ -252,14 +255,29 @@ export function staleRefs(ctx: Pick<Ctx, 'db'>, taskId: string, known = new Map<
   return stale;
 }
 
+// 内容和当时不同，也没人对现在这一版点过“看过，不用改”
+function isOutdated(ctx: Pick<Ctx, 'db'>, taskId: string, version: number, ref: Ref, current: Ref): boolean {
+  return current.digest !== ref.digest && !ctx.db.prepare(
+    'SELECT 1 FROM basis_acks WHERE task_id = ? AND result_version = ? AND ref_key = ? AND digest = ?')
+    .get(taskId, version, refKey(ref), current.digest);
+}
+
+// 这一版里已经过期的依据。上游改过又撤回确认的也算：等它重新确认，仍然要重看
+export function outdatedRefs(ctx: Pick<Ctx, 'db'>, taskId: string, version: number): Ref[] {
+  const row = ctx.db.prepare('SELECT basis FROM result_versions WHERE task_id = ? AND version = ?').get(taskId, version);
+  const basis: Ref[] = row ? JSON.parse(String(row.basis)) : [];
+  return basis.filter(ref => {
+    const current = currentRef(ctx, ref);
+    return current !== null && isOutdated(ctx, taskId, version, ref, current);
+  });
+}
+
 export function staleRefsOf(ctx: Pick<Ctx, 'db'>, taskId: string, version: number, known = new Map<string, StaleRef[]>()): StaleRef[] {
   const {db} = ctx;
   const row = db.prepare(`
     SELECT r.basis, r.payload, t.project_id FROM result_versions r JOIN tasks t ON t.id = r.task_id
     WHERE r.task_id = ? AND r.version = ?`).get(taskId, version)!;
   const basis: Ref[] = JSON.parse(String(row.basis));
-  const acknowledged = db.prepare(
-    'SELECT 1 FROM basis_acks WHERE task_id = ? AND result_version = ? AND ref_key = ? AND digest = ?');
 
   const reasonFor = (ref: Ref): StaleRef['reason'] | null => {
     const producer = producerOf(db, ref);
@@ -269,7 +287,7 @@ export function staleRefsOf(ctx: Pick<Ctx, 'db'>, taskId: string, version: numbe
     }
     const current = currentRef(ctx, ref);
     if (!current) return '有新版'; // 上游重新交回时去掉了这条结论
-    if (current.digest !== ref.digest && !acknowledged.get(taskId, version, refKey(ref), current.digest)) return '有新版';
+    if (isOutdated(ctx, taskId, version, ref, current)) return '有新版';
     return producer && staleRefs(ctx, producer.id, known).length ? '上游要重看' : null;
   };
 
