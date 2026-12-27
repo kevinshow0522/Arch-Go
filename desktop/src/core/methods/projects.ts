@@ -1,18 +1,16 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, conclusionTrouble, definitionOf, staleRefs} from '../basis.ts';
+import {conclusionState, conclusionTrouble, definitionOf, staleRefs, submittedContent} from '../basis.ts';
 import type {Read, StaleRef} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {ResolvedDef} from '../module-definition.ts';
+import {restsOnConfirmed} from '../needed.ts';
 import type {Ctx, MethodDef, Role} from '../service.ts';
 import {endRun} from './runs.ts';
 
 const text = z.string().trim().min(1);
-const parentInput = z.strictObject({
-  project_id: text,
-  conclusions: z.array(text).min(1).refine(list => new Set(list).size === list.length),
-});
+const parentInput = z.strictObject({project_id: text, conclusions: z.array(text)});
 
 const RANK: Record<Role, number> = {只读: 1, 成员: 2, 负责人: 3};
 
@@ -31,33 +29,54 @@ export function requireRole(db: DatabaseSync, projectId: string | null, userId: 
 
 const NOT_READY = {没有: '还没有交回', 已交回: '还没有确认', 已撤回确认: '的确认已撤回', 需要重看: '需要重看'};
 
-// 只有上级的负责人能转出；带下去的要都已确认、不用重看
+// 这条结论现在不能带给下级的原因；能带是 null
+function whyNotCarried(ctx: Read, projectId: string, id: string): string | null {
+  const trouble = conclusionTrouble(ctx, projectId, id);
+  if (trouble) return NOT_READY[trouble];
+  return restsOnConfirmed(ctx, projectId, id) ? null : '依据的内容还没有确认';
+}
+
+// 只有上级的负责人能转出；带下去的要都已确认、不用重看，依据的内容也都已确认
 function checkCarried(ctx: Ctx, definition: ResolvedDef, {project_id, conclusions}: z.infer<typeof parentInput>): void {
   requireRole(ctx.db, project_id, ctx.actor.user_id, '负责人');
   if (!definition.steps.some(step => step.inputs.from_parent)) {
     throw new ApiError('invalid', '这种项目没有接收上级结论的步骤，不能从上级项目转出。');
   }
+  if (!conclusions.length) throw new ApiError('invalid', '请至少选一条要带给下级项目的结论。');
+  if (new Set(conclusions).size < conclusions.length) throw new ApiError('invalid', '同一条结论选了两次，请每条只选一次。');
   const {steps} = definitionOf(ctx.db, project_id);
-  const unknown = conclusions.filter(id => !steps.some(step => step.concludes.includes(id)));
-  if (unknown.length) throw new ApiError('invalid', '上级项目里没有其中的结论。', {ids: unknown});
+  const unknown: string[] = [];
   const reasons = conclusions.flatMap(id => {
-    const trouble = conclusionTrouble(ctx, project_id, id);
-    return trouble ? [`结论「${id}」${NOT_READY[trouble]}。`] : [];
+    if (!steps.some(step => step.concludes.includes(id))) {
+      unknown.push(id);
+      return [`上级项目里没有结论「${id}」。`];
+    }
+    const why = whyNotCarried(ctx, project_id, id);
+    return why ? [`上级项目的结论「${id}」${why}。`] : [];
   });
+  if (unknown.length) throw new ApiError('invalid', '有些结论上级项目里没有，请重新选。', {ids: unknown, reasons});
   if (reasons.length) throw new ApiError('blocked', '有些结论现在还不能转给下级项目。', {reasons});
 }
 
-// 带下来的结论里有变化的：上级现在不是已确认，或者本项目还有步骤没看过它的变化
-function changedInputs(ctx: Read, projectId: string): string[] {
+// 带下来的结论现在的样子，按带下来的顺序。changed 是其中有变化的：现在不能放心用（开工会被拦下），
+// 或者本项目还有步骤没看过它的变化
+function carriedFrom(ctx: Read, projectId: string) {
   const {db} = ctx;
   const known = new Map<string, StaleRef[]>();
   const stale = new Set(db.prepare('SELECT id FROM tasks WHERE project_id = ?').all(projectId)
     .flatMap(task => staleRefs(ctx, String(task.id), known))
     .filter(({ref}) => ref.kind === 'parent').map(({ref}) => ref.id));
-  return db.prepare('SELECT conclusion, parent_id FROM project_inputs WHERE project_id = ? ORDER BY rowid').all(projectId)
-    .filter(row => stale.has(String(row.conclusion))
-      || conclusionState(ctx, String(row.parent_id), String(row.conclusion)) !== '已确认')
-    .map(row => String(row.conclusion));
+  const inputs = db.prepare('SELECT conclusion, parent_id FROM project_inputs WHERE project_id = ? ORDER BY rowid').all(projectId)
+    .map(row => ({id: String(row.conclusion), parent: String(row.parent_id)}));
+  return {
+    changed: inputs.filter(({id, parent}) => stale.has(id) || conclusionTrouble(ctx, parent, id) !== null).map(({id}) => id),
+    // 只给结论本身，不带资料、来源和任务编号
+    conclusions: inputs.map(({id, parent}) => {
+      const content = submittedContent(ctx, {kind: 'parent', id, project_id: parent})?.content as
+        {summary: string; mainline?: Record<string, string>} | undefined;
+      return {id, state: conclusionState(ctx, parent, id), summary: content?.summary ?? null, mainline: content?.mainline ?? null};
+    }),
+  };
 }
 
 export const projectMethods: MethodDef[] = [
@@ -117,7 +136,7 @@ export const projectMethods: MethodDef[] = [
         definition: JSON.parse(String(project.definition)),
         members,
         parent: project.parent_id === null ? null
-          : {project_id: String(project.parent_id), name: String(project.parent_name), changed: changedInputs(ctx, project_id)},
+          : {project_id: String(project.parent_id), name: String(project.parent_name), ...carriedFrom(ctx, project_id)},
         children: db.prepare('SELECT id, name FROM projects WHERE parent_id = ? ORDER BY rowid').all(project_id)
           .map(row => ({project_id: String(row.id), name: String(row.name)})),
       };

@@ -1,11 +1,12 @@
 import type {DatabaseSync} from 'node:sqlite';
-import {conclusionState, currentRef, currentUpstream, definitionOf, describeStale, digest, neededBy, neverStarted, parentInputs, refKey,
+import {conclusionState, currentRef, currentUpstream, definitionOf, describeStale, digest, neverStarted, parentInputs, refKey,
   staleRefs, taskOf, versionAt} from './basis.ts';
 import type {Read, Ref, Task} from './basis.ts';
 import type {Json} from './errors.ts';
 import {liveClaim} from './methods/runs.ts';
 import {upstream} from './module-definition.ts';
 import type {ConfirmPoint, ResolvedDef, StepDef} from './module-definition.ts';
+import {neededConclusions, restsOnConfirmed} from './needed.ts';
 import {mainlineColumns} from './result-schema.ts';
 
 export type Item = {conclusion: string; step_id: string; task_id: string; version: number};
@@ -63,8 +64,6 @@ export function mainlineOf(db: DatabaseSync, def: ResolvedDef, items: Item[]): R
     [column, {text: contentOf(db, item).mainline![column], conclusion: item.conclusion}])));
 }
 
-type Conclusion = {id: string; project_id: string};
-
 // 卡上的步骤和它们前面全部步骤写明的跳过，不管中间又跳过了谁、后来有没有补做。
 // 一份授权可以管好几步，所以只去掉根本不在那一步前面的，其余一条不漏。
 // 要算进卡片的摘要，所以只看定义和交回的版本，不看有没有确认
@@ -94,56 +93,6 @@ function skipsBehind(db: DatabaseSync, projectId: string, def: ResolvedDef, item
       return listed(step, versionAt(db, task.id, task.submitted_version).waived).map(name => `前面的「${step.title}」跳过了${name}。`);
     }),
   ])];
-}
-
-// 确认这张卡之前，要先确认的结论。卡上的步骤和前面的步骤一样找：排在它前面的、它用了整份成果的、
-// 它列的结论和写这些结论的步骤，还有它用的上级结论。
-// 一步写明跳过的，只在从它往前的路上不找；别的路用到了照样要确认。
-// 没做的按需步骤写的结论不算，它前面的照算
-function neededConclusions(ctx: Read, projectId: string, def: ResolvedDef, items: Item[]): Conclusion[] {
-  const {db} = ctx;
-  const byId = new Map(def.steps.map(step => [step.id, step]));
-  const found = new Map<string, Conclusion>();
-  const add = (item: Conclusion) => found.set(`${item.project_id}:${item.id}`, item);
-
-  const look = (id: string) => {
-    const step = byId.get(id)!;
-    const task = taskOf(db, projectId, id)!;
-    const own = task.submitted_version === null ? [] : versionAt(db, task.id, task.submitted_version).waived;
-    const started = !neverStarted(ctx, task.id, step);
-    const {steps, conclusions, parents} = started ? neededBy(ctx, projectId, step, own) : {steps: [], conclusions: [], parents: []};
-    const behind = [...upstream(byId, id)].map(item => byId.get(item)!);
-    return {
-      own, started, conclusions, parents,
-      concludes: step.concludes,
-      before: new Set([...step.after, ...steps.map(item => item.step.id)]),
-      // 从这一步往前还碰得到的编号
-      ahead: new Set([...behind.flatMap(item => [item.id, ...item.concludes]),
-        ...[step, ...behind].flatMap(item => parentInputs(db, projectId, item).map(parent => parent.id))]),
-    };
-  };
-  const looked = new Map<string, ReturnType<typeof look>>(); // 同一步会从好几条路走到，库只查一次
-  const at = (id: string) => looked.get(id) ?? looked.set(id, look(id)).get(id)!;
-
-  const visited = new Map<string, Set<string>[]>();
-  const visit = (id: string, skippedAfter: Iterable<string>) => {
-    const {own, before, conclusions, parents, ahead} = at(id);
-    // 前面已经碰不到的跳过不用再带，不然每条路都不一样，步骤一多就找不完
-    const waived = new Set([...skippedAfter, ...own].filter(item => ahead.has(item)));
-    const earlier = visited.get(id) ?? [];
-    if (earlier.some(fewer => [...fewer].every(item => waived.has(item)))) return; // 跳过得更少的那次已经找全了
-    visited.set(id, [...earlier, waived]);
-
-    const steps = [...before].filter(item => !waived.has(item));
-    const listed = conclusions.filter(item => !waived.has(item.id) && !waived.has(item.writer));
-    const written = steps.flatMap(item => at(item).started ? at(item).concludes : []).filter(item => !waived.has(item));
-    for (const item of [...listed.map(item => item.id), ...written]) add({id: item, project_id: projectId});
-    parents.filter(item => !waived.has(item.id)).forEach(add);
-    for (const item of new Set([...steps, ...listed.map(item => item.writer)])) visit(item, waived);
-  };
-
-  for (const {step} of versionsOn(db, def, items)) visit(step.id, []);
-  return [...found.values()];
 }
 
 // 卡片上的内容、它的依据、现在要用的上游和跳过了什么合起来的摘要，变了就要重新看。
@@ -176,7 +125,8 @@ export function whyNotReady(ctx: Read, point: Point): string[] {
     const name = `「${step.title}」`;
     if (task.submitted_version === null) return [`${name}还没有交回。`];
     if (task.status !== 'submitted' || liveClaim(ctx, task.id)?.kind === 'work') return [`${name}正在重做，还没有交回新的一版。`];
-    const stale = describeStale(ctx, staleRefs(ctx, task.id)).map(item => `${item.name}（${item.reason}）`);
+    const stale = describeStale(ctx, staleRefs(ctx, task.id)).map(item =>
+      `${item.kind === 'parent' ? `上级项目的结论「${item.name}」` : item.name}（${item.reason}）`);
     return stale.length ? [`${name}需要重看：${stale.join('、')}。`] : [];
   });
 }
@@ -184,10 +134,12 @@ export function whyNotReady(ctx: Read, point: Point): string[] {
 // 前面的都要先确认；同一张卡上的一起确认，不用等
 function unconfirmedUpstream(ctx: Read, point: Point): string[] {
   const items = itemsOf(point);
-  return neededConclusions(ctx, point.project_id, point.def, items).flatMap(({id, project_id}) => {
+  return neededConclusions(ctx, point.project_id, items.map(item => item.step_id)).flatMap(({id, project_id}) => {
     const ours = project_id === point.project_id;
-    if ((ours && items.some(item => item.conclusion === id)) || conclusionState(ctx, project_id, id) === '已确认') return [];
-    return [`${ours ? '前面' : '上级项目'}的结论「${id}」还没有确认。`];
+    if (ours && items.some(item => item.conclusion === id)) return [];
+    if (conclusionState(ctx, project_id, id) !== '已确认') return [`${ours ? '前面' : '上级项目'}的结论「${id}」还没有确认。`];
+    // 更上级的项目，看卡的人未必在里面，只说直接上级的这一条
+    return ours || restsOnConfirmed(ctx, project_id, id) ? [] : [`上级项目的结论「${id}」依据的内容还没有确认。`];
   });
 }
 

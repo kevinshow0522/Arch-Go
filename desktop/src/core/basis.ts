@@ -208,7 +208,7 @@ export function absentUpstream(ctx: Read, projectId: string, step: StepDef, waiv
     const producer = producerOf(ctx.db, key)!;
     const {required} = definitionOf(ctx.db, producer.project_id).steps.find(item => item.id === producer.step_id)!;
     if (!required && producer.returned_reason === null) return [];
-    return [{id: key.kind === 'result' ? producer.step_id : key.id, reason: '还没交回'}];
+    return [{id: key.kind === 'result' ? producer.step_id : key.id, reason: key.kind === 'parent' ? '上级项目还没交回' : '还没交回'}];
   });
 }
 
