@@ -1,0 +1,275 @@
+{
+  "format": 1,
+  "id": "k-test",
+  "name": "测试模块",
+  "kind": "流程",
+  "chapters": [
+    {
+      "id": "甲",
+      "title": "甲章"
+    },
+    {
+      "id": "乙",
+      "title": "乙章"
+    }
+  ],
+  "steps": [
+    {
+      "id": "T1",
+      "title": "收集",
+      "segment": "甲",
+      "chapter": "甲",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "inputs": {
+        "from_parent": true
+      },
+      "checklist": [
+        "有依据"
+      ],
+      "output": {
+        "tables": {
+          "清单": [
+            "名称",
+            "数量"
+          ]
+        }
+      },
+      "method": [
+        {
+          "skill": "test-skill",
+          "headings": [
+            "收集"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "判断",
+      "segment": "甲",
+      "chapter": "甲",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "after": [
+        "T1"
+      ],
+      "inputs": {
+        "tables": [
+          "清单"
+        ]
+      },
+      "concludes": [
+        "甲.1"
+      ],
+      "checklist": [
+        "有依据"
+      ],
+      "output": {},
+      "method": [
+        {
+          "skill": "test-skill",
+          "headings": [
+            "判断"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "任务",
+      "segment": "甲",
+      "chapter": "甲",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "after": [
+        "T2"
+      ],
+      "inputs": {
+        "conclusions": [
+          {
+            "id": "甲.1",
+            "state": "已交回"
+          }
+        ]
+      },
+      "concludes": [
+        "甲.2"
+      ],
+      "checklist": [
+        "有依据"
+      ],
+      "output": {},
+      "method": [
+        {
+          "skill": "test-skill",
+          "headings": [
+            "判断"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "补充",
+      "segment": "乙",
+      "chapter": "乙",
+      "required": false,
+      "tier": "常规",
+      "online": false,
+      "after": [
+        "T3"
+      ],
+      "inputs": {
+        "conclusions": [
+          {
+            "id": "甲.2",
+            "state": "已确认"
+          }
+        ]
+      },
+      "checklist": [
+        "有依据"
+      ],
+      "output": {},
+      "method": [
+        {
+          "skill": "test-skill",
+          "headings": [
+            "收尾"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "收尾",
+      "segment": "乙",
+      "chapter": "乙",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "after": [
+        "T3",
+        "T4"
+      ],
+      "inputs": {
+        "conclusions": [
+          {
+            "id": "甲.2",
+            "state": "已确认"
+          }
+        ]
+      },
+      "concludes": [
+        "乙.1"
+      ],
+      "checklist": [
+        "有依据"
+      ],
+      "output": {},
+      "method": [
+        {
+          "skill": "test-skill",
+          "headings": [
+            "收尾"
+          ]
+        }
+      ]
+    }
+  ],
+  "confirm_points": [
+    {
+      "id": "P1",
+      "title": "确认判断",
+      "conclusions": [
+        "甲.1"
+      ],
+      "mainline": {
+        "甲.1": [
+          "1"
+        ]
+      }
+    },
+    {
+      "id": "P2",
+      "title": "确认任务",
+      "conclusions": [
+        "甲.2"
+      ],
+      "mainline": {
+        "甲.2": [
+          "2"
+        ]
+      }
+    },
+    {
+      "id": "P3",
+      "title": "确认收尾",
+      "conclusions": [
+        "乙.1"
+      ]
+    }
+  ],
+  "types": [
+    {
+      "id": "改造",
+      "name": "改造项目",
+      "add_steps": [
+        {
+          "id": "T1x",
+          "title": "现状评估",
+          "segment": "甲",
+          "chapter": "甲",
+          "required": true,
+          "tier": "常规",
+          "online": false,
+          "after": [
+            "T1"
+          ],
+          "concludes": [
+            "甲.0"
+          ],
+          "checklist": [
+            "有依据"
+          ],
+          "output": {},
+          "method": [
+            {
+              "skill": "test-skill",
+              "headings": [
+                "判断"
+              ]
+            }
+          ],
+          "place_after": "T1"
+        }
+      ],
+      "remove_steps": [
+        "T5"
+      ],
+      "change_steps": {
+        "T2": {
+          "after_add": [
+            "T1x"
+          ]
+        },
+        "T4": {
+          "required": true
+        }
+      },
+      "add_confirm_points": [
+        {
+          "id": "P0",
+          "title": "确认现状",
+          "conclusions": [
+            "甲.0"
+          ]
+        }
+      ]
+    }
+  ]
+}

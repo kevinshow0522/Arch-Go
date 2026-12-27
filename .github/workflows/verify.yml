@@ -53,6 +53,7 @@ jobs:
         run: |
           (cd workflow/kigaga-workflow-v0.3 && npm audit --audit-level=high)
           (cd workflow/sites/ki-workbench && npm audit --audit-level=high)
+          (cd desktop && npm audit --audit-level=high)
 
   # 项目服务最终在 Windows 上运行，PowerShell 脚本和中文路径只有这里测得到。
   windows:
@@ -104,6 +105,30 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: desktop/spike
         run: npm run electron-check
+
+  # 桌面应用的项目服务：要在 Windows 上用，所以两个系统都测。
+  desktop-core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # 对照旧服务的测试要用到它的依赖
+      - name: 安装项目服务依赖
+        working-directory: workflow/kigaga-workflow-v0.3
+        run: npm ci
+      - name: 桌面应用类型检查与测试
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
 
   python:
     strategy:
