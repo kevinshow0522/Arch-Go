@@ -155,8 +155,10 @@ export const resultMethods: MethodDef[] = [
         ...wrongContent(ctx, project_id, step, def, result, available),
         ...missingParts(result, step, def.confirm_points),
       ]);
-      // 改错字不等于看过变化：上一版里已经过期的依据照旧记着，要消掉只能点“看过，不用改”或让 GPT 重做一轮
-      const kept = origin === 'user' ? outdatedRefs(ctx, task.id, latest) : [];
+      // 改错字不等于看过变化：已经过期的依据照旧记着，要消掉只能点“看过，不用改”或让 GPT 重做一轮并交回。
+      // 和“看过，不用改”一样，看的是显示给用户的那一版，不是没交回的新草稿
+      const shown = shownVersion(ctx, task.id);
+      const kept = origin === 'user' && shown !== null ? outdatedRefs(ctx, task.id, shown) : [];
       const keptKeys = new Set(kept.map(refKey));
       const basis = basisFor(ctx, project_id, result, available).filter(ref => !keptKeys.has(refKey(ref)));
       const version = addVersion(ctx, task.id, origin, result, [...kept, ...basis]);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type {TestContext} from 'node:test';
 import type {Ref} from '../../src/core/basis.ts';
 import type {ApiError} from '../../src/core/errors.ts';
 import {bench, call, fact, moduleVariant, rejects, resultOf, seedConfirmation, send} from '../helpers.ts';
@@ -441,4 +442,32 @@ test('上游改过又撤回确认：用户改错字后，重新确认了仍要�
   await draft(resultOf('T3'));
   await submit();
   assert.deepEqual(await stale(f, 'T3'), []);
+});
+
+// T2 已交回、需要重看；GPT 重做了一轮，存了草稿就停下
+async function redoneHalfway(t: TestContext) {
+  const f = await bench(t);
+  await f.deliver('T1');
+  await f.deliver('T2');
+  await f.deliver('T1', {narrative: '第二稿'});
+  const {draft, stop} = await f.round('T2');
+  await draft(resultOf('T2', {summary: 'GPT 的草稿'}));
+  await stop();
+  const {version, latest_version} = await f.step('T2');
+  assert.deepEqual([version, latest_version], [1, 2]);
+  return f;
+}
+
+test('GPT 的新草稿没交回，用户改的是原来那版：需要重看还在', async t => {
+  const f = await redoneHalfway(t);
+  await f.save(f.owner, 'T2', resultOf('T2', {title: '改了错字'}), {expected_version: 2});
+  assert.equal((await f.step('T2')).state, '需要重看');
+  assert.deepEqual(await stale(f, 'T2'), [['有新版', 'result', 'T1']]);
+});
+
+test('有没交回的草稿时点过“看过，不用改”，再改错字也不会又提示', async t => {
+  const f = await redoneHalfway(t);
+  await f.acknowledge('T2');
+  await f.save(f.owner, 'T2', resultOf('T2', {title: '改了错字'}), {expected_version: 2});
+  assert.deepEqual([(await f.step('T2')).state, await stale(f, 'T2')], ['做完了', []]);
 });

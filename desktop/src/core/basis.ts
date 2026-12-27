@@ -264,8 +264,8 @@ function isOutdated(ctx: Pick<Ctx, 'db'>, taskId: string, version: number, ref: 
 
 // 这一版里已经过期的依据。上游改过又撤回确认的也算：等它重新确认，仍然要重看
 export function outdatedRefs(ctx: Pick<Ctx, 'db'>, taskId: string, version: number): Ref[] {
-  const row = ctx.db.prepare('SELECT basis FROM result_versions WHERE task_id = ? AND version = ?').get(taskId, version);
-  const basis: Ref[] = row ? JSON.parse(String(row.basis)) : [];
+  const row = ctx.db.prepare('SELECT basis FROM result_versions WHERE task_id = ? AND version = ?').get(taskId, version)!;
+  const basis: Ref[] = JSON.parse(String(row.basis));
   return basis.filter(ref => {
     const current = currentRef(ctx, ref);
     return current !== null && isOutdated(ctx, taskId, version, ref, current);
