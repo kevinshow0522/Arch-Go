@@ -128,9 +128,15 @@ function sections(markdown: string, heading: string): string[] {
   });
 }
 
-function findSections(skillRoots: string[], skill: string, file: string, heading: string): string[] | null {
+// 读不到时返回原因，不让带本机路径的系统报错漏出去
+function findSections(skillRoots: string[], skill: string, file: string, heading: string): string[] | '找不到' | '读不了' {
   const root = skillRoots.find(dir => existsSync(path.join(dir, skill, file)));
-  return root === undefined ? null : sections(readText(path.join(root, skill, file)), heading);
+  if (root === undefined) return '找不到';
+  try {
+    return sections(readText(path.join(root, skill, file)), heading);
+  } catch {
+    return '读不了';
+  }
 }
 
 function duplicates(values: string[]): string[] {
@@ -205,7 +211,7 @@ function check(def: ResolvedDef, skillRoots: string[]): string[] {
     for (const {skill, file, headings} of step.method) {
       for (const heading of headings) {
         const found = findSections(skillRoots, skill, file, heading);
-        if (found === null) problems.push(`${where}：找不到 Skill「${skill}」的 ${file}（标题「${heading}」）`);
+        if (typeof found === 'string') problems.push(`${where}：${found} Skill「${skill}」的 ${file}（标题「${heading}」）`);
         else if (found.length === 0) problems.push(`${where}：Skill「${skill}」的 ${file} 里找不到标题「${heading}」`);
         else if (found.length > 1) problems.push(`${where}：Skill「${skill}」的 ${file} 里标题「${heading}」出现了不止一次`);
       }
@@ -261,15 +267,25 @@ function applyType(module: ModuleDef, type: TypeDef | null): {def: ResolvedDef; 
   }
   const removed = def.steps.filter(s => change.remove_steps.includes(s.id));
   def.steps = def.steps.filter(s => !change.remove_steps.includes(s.id));
-  for (const step of def.steps) step.after = step.after.filter(id => !change.remove_steps.includes(id));
+  // 去掉的步骤换成它自己要等的步骤，连着去掉几步也一直接上去
+  const gap = new Map(removed.map(s => [s.id, s.after]));
+  const bridge = (ids: string[], seen: Set<string>): string[] => ids.flatMap(id => {
+    if (!gap.has(id)) return [id];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return bridge(gap.get(id)!, seen);
+  });
+  for (const step of def.steps) step.after = [...new Set(bridge(step.after, new Set()))];
 
   const kept = new Set(def.steps.flatMap(s => s.concludes));
   const gone = new Set(removed.flatMap(s => s.concludes).filter(id => !kept.has(id)));
-  def.confirm_points = [...def.confirm_points, ...change.add_confirm_points].flatMap(point => {
+  // 只修剪原有的确认点；新增的确认点引用了去掉的结论，由整体检查报出来
+  def.confirm_points = def.confirm_points.flatMap(point => {
     const conclusions = point.conclusions.filter(id => !gone.has(id));
     const mainline = Object.fromEntries(Object.entries(point.mainline).filter(([id]) => !gone.has(id)));
     return conclusions.length ? [{...point, conclusions, mainline}] : [];
   });
+  def.confirm_points.push(...change.add_confirm_points);
   return {def, problems};
 }
 
@@ -355,10 +371,16 @@ export function loadModules(options: {moduleRoots: string[]; skillRoots: string[
       problems.push(`找不到模块目录「${path.basename(root)}」`);
       continue;
     }
-    const folders = readdirSync(root, {withFileTypes: true})
-      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
-      .map(entry => entry.name)
-      .sort();
+    let folders: string[];
+    try {
+      folders = readdirSync(root, {withFileTypes: true})
+        .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+        .map(entry => entry.name)
+        .sort();
+    } catch {
+      problems.push(`读不了模块目录「${path.basename(root)}」`);
+      continue;
+    }
     for (const folder of folders) {
       const loaded = loadOne(path.join(root, folder, 'module.json'), folder, skillRoots);
       problems.push(...loaded.problems);
@@ -388,7 +410,7 @@ export function loadModules(options: {moduleRoots: string[]; skillRoots: string[
     // 按需现读：老项目存着建项目时的步骤，段落可能已经改名
     methodText: step => step.method.flatMap(({skill, file, headings}) => headings.map(heading => {
       const found = findSections(skillRoots, skill, file, heading);
-      if (!found?.length) {
+      if (typeof found === 'string' || !found.length) {
         throw new ApiError('not_found', '找不到这一步的方法段落。', {step_id: step.id, skill, file, heading});
       }
       return {skill, heading, text: found[0]};

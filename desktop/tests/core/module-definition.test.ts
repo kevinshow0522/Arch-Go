@@ -124,6 +124,83 @@ test('存下来的旧步骤引用的标题没有了：明确报错', () => {
   assert.throws(() => modules.methodText(step), (error: unknown) => error instanceof ApiError && error.code === 'not_found');
 });
 
+function loaded(patch: (d: any) => void) {
+  const d = definition();
+  patch(d);
+  return loadModules({moduleRoots: [moduleDir(JSON.stringify(d))], skillRoots: [skillRoot]});
+}
+
+// T2 不写结论、T3 只要 T1 的表，这样去掉中间步骤后仍然说得通
+const chain = (remove: string[]) => (d: any) => {
+  d.steps[1].concludes = [];
+  d.steps[2].inputs = {tables: ['清单']};
+  d.confirm_points.shift();
+  d.types = [{id: '简', name: '简化项目', remove_steps: remove}];
+};
+
+test('去掉一个步骤，后面的步骤接上它原来的先后顺序', () => {
+  const r = loaded(chain(['T2'])).resolve('k-test', '简');
+  assert.deepEqual(byId(r, 'T3').after, ['T1']);
+});
+
+test('连着去掉两个步骤，顺序一直接到还在的步骤上，不重复', () => {
+  const r = loaded(d => {
+    chain(['T2', 'T3'])(d);
+    d.steps[2].concludes = [];
+    d.steps[3].inputs = {};
+    d.steps[4].inputs = {};
+    d.confirm_points.shift();
+  }).resolve('k-test', '简');
+  assert.deepEqual(byId(r, 'T4').after, ['T1']);
+  assert.deepEqual(byId(r, 'T5').after, ['T1', 'T4']);
+});
+
+test('新增的步骤排在被去掉的步骤后面，同样接上顺序', () => {
+  const r = loaded(d => {
+    chain(['T2'])(d);
+    d.types[0].add_steps = [{...d.steps[2], id: 'T3x', concludes: [], after: ['T2'], place_after: 'T2'}];
+  }).resolve('k-test', '简');
+  assert.deepEqual(byId(r, 'T3x').after, ['T1']);
+});
+
+test('要用的表隔着被去掉的步骤，照样能加载', () => {
+  const modules = loaded(chain(['T2']));
+  assert.deepEqual(byId(modules.resolve('k-test', '简'), 'T3').inputs.tables, ['清单']);
+});
+
+test('确认点只少掉一部分结论时，其余的和主线卡栏目保留', () => {
+  const r = loaded(d => {
+    d.confirm_points.pop();
+    d.confirm_points[1].conclusions.push('乙.1');
+    d.confirm_points[1].mainline['乙.1'] = ['3'];
+  }).resolve('k-test', '改造');
+  const point = r.confirm_points.find(p => p.id === 'P2')!;
+  assert.deepEqual(point.conclusions, ['甲.2']);
+  assert.deepEqual(point.mainline, {'甲.2': ['2']});
+});
+
+test('方法文件读不了：列成问题，其他问题照样报', () => {
+  const skills = temp();
+  cpSync(skillRoot, skills, {recursive: true});
+  mkdirSync(path.join(skills, 'test-skill', '目录.md'));
+  const d = definition();
+  d.steps[0].method[0].file = '目录.md';
+  d.steps[1].after = ['T9'];
+  const error = refusal(JSON.stringify(d), skills);
+  assert.match(error.message, /步骤 T1.*读不了.*目录\.md/);
+  assert.match(error.message, /T9/);
+  assert.ok(!(error.message + JSON.stringify(error.details)).includes(skills), '报错里不能有本机路径');
+  assert.doesNotMatch(error.message, /EISDIR/);
+});
+
+test('模块目录读不了：明确报错，不带本机路径', () => {
+  const root = temp();
+  const file = path.join(root, '不是目录');
+  writeFileSync(file, '');
+  assert.throws(() => loadModules({moduleRoots: [file], skillRoots: [skillRoot]}), (error: unknown) =>
+    error instanceof ApiError && /读不了模块目录/.test(error.message) && !error.message.includes(root));
+});
+
 // 每一行改坏一处，加载都要拒绝，并在报错里写出模块、步骤和原因
 const cases: [string, (d: any) => void, RegExp[]][] = [
   ['自动确认', d => { d.confirm_points[0].auto_confirm = true; }, [/auto_confirm/, /P1/]],
@@ -146,6 +223,9 @@ const cases: [string, (d: any) => void, RegExp[]][] = [
   ['确认点要确认没人写的结论', d => { d.confirm_points[0].conclusions.push('丙.1'); }, [/丙\.1/]],
   ['步骤编号重复', d => { d.steps[4].id = 'T4'; }, [/T4/, /重复/]],
   ['章节不存在', d => { d.steps[0].chapter = '丙'; }, [/丙/, /T1/]],
+  ['项目类型新增的确认点要确认被去掉的结论', d => { d.types[0].add_confirm_points[0].conclusions.push('乙.1'); }, [/改造/, /P0/, /乙\.1/]],
+  ['项目类型新增的步骤给了不能用的工具', d => { d.types[0].add_steps[0].tools = ['confirm']; }, [/改造/, /T1x/, /confirm/]],
+  ['项目类型新增的步骤多了字段', d => { d.types[0].add_steps[0].source_check = false; }, [/改造/, /T1x/, /source_check/]],
 ];
 for (const [name, patch, messages] of cases) {
   test(`拒绝加载：${name}`, () => {
