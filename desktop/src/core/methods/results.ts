@@ -123,6 +123,9 @@ function stateOf(status: Task['status'], asking: boolean, stale: StaleRef[]): St
   return status === 'todo' ? '还没做' : '停下了';
 }
 
+// “看过，不用改”认的一条变化
+type Seen = Pick<Ref, 'kind' | 'id'> & {current_version: number | null};
+
 const showClaim = ({run_id, user_id, name, expires_at}: Claim) => ({run_id, user_id, name, expires_at});
 
 export const resultMethods: MethodDef[] = [
@@ -277,21 +280,29 @@ export const resultMethods: MethodDef[] = [
   },
   {
     name: 'acknowledgeChanges', who: 'user', write: true, minRole: '成员',
-    input: z.strictObject({...stepInput, note: text}),
+    // seen 照抄显示的“有新版”那几条，说明看的是哪一版
+    input: z.strictObject({...stepInput, note: text, seen: z.array(z.strictObject({
+      kind: z.enum(['material', 'result', 'conclusion', 'answer', 'parent']), id: text,
+      current_version: z.int().positive().nullable()}))}),
     projectOf: (_, input) => input.project_id,
-    run(ctx, {project_id, step_id, note}) {
+    run(ctx, {project_id, step_id, note, seen}: {project_id: string; step_id: string; note: string; seen: Seen[]}) {
       const {db, actor, now, role} = ctx;
       const task = findTask(db, project_id, step_id);
       if (role !== '负责人' && isConfirmed(ctx, project_id, stepOf(definitionOf(db, project_id), step_id))) {
         throw new ApiError('forbidden', '这一步的结论已经确认，只有负责人能决定不用改。');
       }
-      const updated = staleRefs(ctx, task.id).filter(item => item.reason === '有新版')
-        .map(item => currentRef(ctx, item.ref)).filter(ref => ref !== null);
-      if (!updated.length) throw new ApiError('blocked', '没有可以点“看过，不用改”的变化。');
+      const stale = staleRefs(ctx, task.id);
+      const updated = stale.filter(item => item.reason === '有新版');
+      const current = updated.map(item => currentRef(ctx, item.ref)).filter(ref => ref !== null);
+      if (!current.length) throw new ApiError('blocked', '没有可以点“看过，不用改”的变化。');
+      const present = describeStale(ctx, updated) as Seen[];
+      const same = seen.length === present.length && present.every(item => seen.some(other =>
+        other.kind === item.kind && other.id === item.id && other.current_version === item.current_version));
+      if (!same) throw new ApiError('changed', '你看过以后，用到的内容又变了，请看过现在的变化再点。', {stale: describeStale(ctx, stale)});
       const add = db.prepare(`INSERT INTO basis_acks (task_id, result_version, ref_key, digest, note, created_by, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`);
       const version = shownVersion(ctx, task.id);
-      for (const ref of updated) add.run(task.id, version, refKey(ref), ref.digest, note, actor.user_id, now.toISOString());
+      for (const ref of current) add.run(task.id, version, refKey(ref), ref.digest, note, actor.user_id, now.toISOString());
       return null;
     },
   },

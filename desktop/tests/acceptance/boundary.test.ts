@@ -7,7 +7,7 @@ import type {Json} from '../../src/core/errors.ts';
 import {GPT_TOOLS} from '../../src/core/module-definition.ts';
 import {METHODS} from '../../src/core/service.ts';
 import type {Client, MethodDef} from '../../src/core/service.ts';
-import {bench, call, fact, rejects, resultOf, send} from '../helpers.ts';
+import {bench, call, fact, rejects, resultOf, seenIn, send} from '../helpers.ts';
 import type {Bench} from '../helpers.ts';
 
 type Input = {[key: string]: Json};
@@ -60,7 +60,7 @@ async function stage(t: TestContext) {
     readResult: {project_id, step_id: 'T2'},
     getProgress: {project_id},
     dropStep: {project_id, step_id: 'T4', reason: '不用做'},
-    acknowledgeChanges: {project_id, step_id: 'T5', note: '看过'},
+    acknowledgeChanges: {project_id, step_id: 'T5', note: '看过', seen: seenIn((await f.step('T5')).stale)},
     startReview: {project_id, point_id: 'P1'},
     requestConfirmation: {project_id, point_id: 'P2'},
     getConfirmation: {confirmation_id: open},

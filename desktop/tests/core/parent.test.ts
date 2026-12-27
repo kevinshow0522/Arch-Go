@@ -4,7 +4,7 @@ import test from 'node:test';
 import type {TestContext} from 'node:test';
 import type {Json} from '../../src/core/errors.ts';
 import type {Client} from '../../src/core/service.ts';
-import {bench, call, fact, moduleVariant, rejects, resultOf, send} from '../helpers.ts';
+import {bench, call, fact, moduleVariant, rejects, resultOf, seenIn, send} from '../helpers.ts';
 import type {Bench} from '../helpers.ts';
 
 // bench 自带的项目当上级项目
@@ -39,7 +39,8 @@ function on(f: Bench, project_id: string) {
       return String(confirmation_id);
     },
     withdraw: (confirmation_id: string) => send(f.owner, 'withdrawConfirmation', {confirmation_id, reason: '要改'}),
-    acknowledge: (step_id: string) => send(f.owner, 'acknowledgeChanges', {project_id, step_id, note: '看过'}),
+    acknowledge: async (step_id: string) =>
+      send(f.owner, 'acknowledgeChanges', {project_id, step_id, note: '看过', seen: seenIn((await step(step_id)).stale)}),
     async round(step_id: string, client: Client = f.owner) {
       await authorize(step_id);
       const {run_id} = await start(step_id, client);

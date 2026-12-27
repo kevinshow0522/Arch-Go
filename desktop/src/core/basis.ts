@@ -386,9 +386,10 @@ export function staleRefsOf(ctx: Read, taskId: string, version: number, known = 
     ({ref, reason, cited_at: cited.filter(item => item.keys.includes(refKey(ref))).map(item => item.at)}));
 }
 
+// version 是成果当时用的那一版，current_version 是现在的，现在没有就是 null。
 // 给 GPT 看时传 allowed，是它能看的资料；别的只说哪里过期了，不说是哪一份
 export const describeStale = (ctx: Read, stale: StaleRef[], allowed?: Set<string>) =>
   stale.map(({ref, reason, cited_at}) => {
     const hidden = allowed !== undefined && ref.kind === 'material' && !allowed.has(ref.id);
-    return {...hidden ? {} : describeRef(ctx, ref), reason, cited_at};
+    return {...hidden ? {} : {...describeRef(ctx, ref), current_version: currentRef(ctx, ref)?.version ?? null}, reason, cited_at};
   });

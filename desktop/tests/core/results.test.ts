@@ -141,7 +141,7 @@ test('工作卡不透露隐藏的和授权之外的资料', async t => {
   const read = await first.card();
   for (const secret of [hidden, outside, '报价', '合同']) assert.ok(!JSON.stringify(read).includes(secret), secret);
   assert.deepEqual(read.draft.stale, [
-    {kind: 'material', id: shown, name: '任务书.pdf', version: 1, reason: '有新版', cited_at: ['facts[0]']},
+    {kind: 'material', id: shown, name: '任务书.pdf', version: 1, current_version: 2, reason: '有新版', cited_at: ['facts[0]']},
     {reason: '有新版', cited_at: ['facts[1]', 'data.tables.清单.rows[0]']},
     {reason: '有新版', cited_at: ['facts[2]']},
   ]);

@@ -240,10 +240,15 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
       const gpt = f.service.connect((await call(client, 'openRunToken', {run_id})).token);
       return {run_id, expires_at, gpt, save: (items: Json = []) => send(gpt, 'gpt.save_review', {items})};
     },
-    acknowledge: (step_id: string, client: Client = f.owner) =>
-      send(client, 'acknowledgeChanges', {project_id, step_id, note: '看过'}),
+    // 不写 seen 就是照现在显示的点
+    acknowledge: async (step_id: string, client: Client = f.owner, seen?: Json) =>
+      send(client, 'acknowledgeChanges', {project_id, step_id, note: '看过', seen: seen ?? seenIn((await step(step_id)).stale)}),
   };
 }
+// 点“看过，不用改”时交回的内容：显示的变化里“有新版”的那几条
+export const seenIn = (stale: any[]): any[] => stale.filter(item => item.reason === '有新版')
+  .map(({kind, id, current_version}) => ({kind, id, current_version}));
+
 export type Bench = Awaited<ReturnType<typeof bench>>;
 
 // 报错里指出的位置

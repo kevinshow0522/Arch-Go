@@ -738,7 +738,8 @@ test('先登记了成果、上游后来才交回：需要重看，打开的卡�
   await f.deliver('T1');
   assert.deepEqual(await staleOf(f, 'T3'), []);
   await f.deliver('T2');
-  assert.deepEqual((await f.step('T3')).stale, [{kind: 'conclusion', id: '甲.1', name: '甲.1', version: 1, reason: '有新版', cited_at: []}]);
+  assert.deepEqual((await f.step('T3')).stale, [{kind: 'conclusion', id: '甲.1', name: '甲.1', version: 1, current_version: 1, reason: '有新版',
+    cited_at: []}]);
   assert.equal((await f.step('T3')).state, '需要重看');
   assert.equal((await f.showCard(card)).status, 'outdated');
   await rejects(f.confirm(card), 'changed');

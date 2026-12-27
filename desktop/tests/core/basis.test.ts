@@ -3,7 +3,7 @@ import test from 'node:test';
 import type {TestContext} from 'node:test';
 import type {Ref} from '../../src/core/basis.ts';
 import type {ApiError} from '../../src/core/errors.ts';
-import {bench, call, fact, moduleVariant, rejects, resultOf, seedConfirmation, send} from '../helpers.ts';
+import {bench, call, fact, moduleVariant, rejects, resultOf, seedConfirmation, seedResult, seenIn, send} from '../helpers.ts';
 import type {Bench} from '../helpers.ts';
 
 const changes = (value: {changes: any[]}) => value.changes.map(item => [item.kind, item.id, item.name, item.change]);
@@ -227,6 +227,49 @@ test('点“看过，不用改”后不再提示；再改一次又会提示', as
   assert.deepEqual(await stale(f, 'T2'), [['有新版', 'result', 'T1']]);
   await f.acknowledge('T2');
   assert.equal(f.db.prepare('SELECT count(*) AS n FROM basis_acks').get()!.n, 2);
+});
+
+test('“看过，不用改”只认看到的那一版：点之前又变了，要重新看', async t => {
+  const f = await bench(t);
+  const paper = await f.material('规划条件.pdf', 'a');
+  await f.deliver('T1');
+  await f.deliver('T2', {facts: [fact({material_id: paper, page: 1, grade: 'A'})]});
+  await f.confirm(await f.request('P1'));
+  await f.material('规划条件.pdf', 'b');
+  const shown = (await f.step('T2')).stale;
+  assert.deepEqual(shown, [{kind: 'material', id: paper, name: '规划条件.pdf', version: 1, current_version: 2,
+    reason: '有新版', cited_at: ['facts[0]']}]);
+  assert.deepEqual((await call(f.reader, 'readResult', {project_id: f.projectId, step_id: 'T2'})).stale, shown);
+
+  // 点之前别人又改了资料和上游
+  await f.material('规划条件.pdf', 'c');
+  await f.deliver('T1', {narrative: '清单大改'});
+  const now = (await f.step('T2')).stale;
+  assert.deepEqual(now.map((item: any) => [item.id, item.version, item.current_version]), [['T1', 1, 2], [paper, 1, 3]]);
+  const [upstream, material] = seenIn(now);
+  for (const seen of [seenIn(shown), [], [material], [upstream, {...material, current_version: 2}], [upstream, material, {...upstream, id: 'T9'}]]) {
+    assert.deepEqual((await rejects(f.acknowledge('T2', f.owner, seen), 'changed')).details, {stale: now});
+  }
+  await rejects(f.acknowledge('T2', f.owner, [{kind: 'material', id: paper}]), 'invalid');
+  assert.equal(f.count('basis_acks'), 0);
+  assert.equal((await f.step('T2')).state, '需要重看');
+  await f.acknowledge('T2', f.owner, [material, upstream]);
+  assert.equal((await f.step('T2')).state, '做完了');
+});
+
+test('上游去掉了用到的结论：显示现在没有，点掉别的变化时它还留着', async t => {
+  const f = await bench(t);
+  const paper = await f.material('规划条件.pdf', 'a');
+  await f.deliver('T1');
+  await f.deliver('T2');
+  await f.deliver('T3', {facts: [fact({material_id: paper, page: 1, grade: 'A'})]});
+  seedResult(f.db, f.projectId, 'T2');
+  const shown = async () => (await f.step('T3')).stale.map((item: any) => [item.id, item.reason, item.current_version]);
+  assert.deepEqual(await shown(), [['甲.1', '有新版', null]]);
+  await rejects(f.acknowledge('T3'), 'blocked');
+  await f.material('规划条件.pdf', 'b');
+  await f.acknowledge('T3');
+  assert.deepEqual(await shown(), [['甲.1', '有新版', null]]);
 });
 
 test('只有“有新版”能点掉；退回、撤回确认和上游要重看都留着', async t => {
