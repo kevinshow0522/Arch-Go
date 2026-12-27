@@ -120,7 +120,7 @@ test('卡片照原样显示结论、要写进主线卡的文字和待确认事�
     mainline: {1: '判断：值得做'},
     review: null, review_id: null,
     open_items: ['规划条件待取得正式文件'],
-    can_confirm: true, blockers: [],
+    replaces: [], can_confirm: true, blockers: [],
     ...undecided, requested_at: f.at(0).toISOString(),
   });
 });
@@ -162,6 +162,33 @@ test('确认记录：每张卡都列出来，最近的在前，写明谁在什�
   await f.deliver('T3', {summary: '第二稿'});
   assert.equal((await list())[0].status, 'outdated', '还没换新卡，但内容已经变了');
   await rejects(list(f.outsider), 'not_found');
+});
+
+test('两个确认点写主线卡的同一栏：卡上说明会替换谁写的，先确认前一张不让后一张作废', async t => {
+  const f = await bench(t, {modules: moduleVariant(t, (_, definition) => { definition.confirm_points[1].mainline = {'甲.2': ['1', '2']}; })});
+  await f.deliver('T1');
+  await f.deliver('T2');
+  const both = (summary: string) => ({...resultOf('T3'), conclusions: {'甲.2': {summary, mainline: {1: `一：${summary}`, 2: '二'}}}});
+  await f.save(f.owner, 'T3', both('初稿'));
+  const [first, second] = [await f.request('P1'), await f.request('P2')];
+  const replaces = async (id: string) => (await f.showCard(id)).replaces;
+  assert.deepEqual([await replaces(first), await replaces(second)], [[], []], '还没有已确认的文字');
+  await f.confirm(first);
+  assert.deepEqual([(await f.showCard(second)).status, await replaces(second)], ['open', ['会替换「确认判断」写的「第 1 栏」']]);
+  await f.confirm(second);
+  assert.deepEqual(await replaces(second), [], '已经确认的卡不再说会替换');
+
+  // 换自己以前写的，不用说；对方撤回以后，也没有已确认的文字可替换
+  await f.withdraw(second);
+  const again = await f.request('P2');
+  assert.deepEqual(await replaces(again), []);
+  await f.withdraw(first);
+  const back = await f.request('P1');
+  assert.deepEqual(await replaces(back), [], 'P2 写的已经撤回');
+  await f.confirm(back);
+  await f.confirm(again);
+  await f.withdraw(back);
+  assert.deepEqual(await replaces(await f.request('P1')), ['会替换「确认任务」写的「第 1 栏」']);
 });
 
 test('不写主线卡的确认，重开服务以后也找得到、撤得回', async t => {

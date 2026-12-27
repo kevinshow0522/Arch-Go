@@ -16,6 +16,7 @@ export type Card = {
   title: string;
   items: {conclusion: string; step_id: string; version: number; summary: string}[];
   mainline: Record<string, string>; // 栏 → 原样要写入的文字
+  replaces: string[]; // 确认后会替换掉别的确认点写的哪几栏，写成句子
   review: ReviewItem[] | null; // null 是还没复核，空的是复核过、没有意见
   review_id: string | null; // 确认时交回来，说明看的是哪一次复核
   open_items: string[];
@@ -35,7 +36,7 @@ export type Point = {project_id: string; def: ResolvedDef; point: ConfirmPoint;
 // 从没开始过的按需步骤不算在内
 export function pointOf(ctx: Read, projectId: string, pointId: string): Point | null {
   const {db} = ctx;
-  const def = definitionOf(db, projectId);
+  const def = definitionOf(ctx, projectId);
   const point = def.confirm_points.find(item => item.id === pointId);
   if (!point) return null;
   const steps = def.steps.flatMap(step => {
@@ -63,6 +64,27 @@ const versionsOn = (db: DatabaseSync, def: ResolvedDef, items: Item[]) =>
 export function mainlineOf(db: DatabaseSync, def: ResolvedDef, items: Item[]): Record<string, {text: string; conclusion: string}> {
   return Object.fromEntries(items.flatMap(item => mainlineColumns(def.confirm_points, item.conclusion).map(column =>
     [column, {text: contentOf(db, item).mainline![column], conclusion: item.conclusion}])));
+}
+
+// 主线卡的一栏，和它是哪张卡写进来的
+export type Column = {text: string; conclusion: string; confirmation_id: string};
+
+export function latestMainline(db: DatabaseSync, projectId: string): {version: number; columns: Record<string, Column>} {
+  const row = db.prepare('SELECT version, columns FROM mainline_versions WHERE project_id = ? ORDER BY version DESC LIMIT 1')
+    .get(projectId);
+  return row ? {version: Number(row.version), columns: JSON.parse(String(row.columns))} : {version: 0, columns: {}};
+}
+
+// 确认这张卡会替换掉别的确认点写的哪些已确认的文字。
+// 只给人看，不算进卡片的摘要：两张卡同时打开时，确认前一张不能让后一张作废
+function replacedBy(db: DatabaseSync, def: ResolvedDef, card: CardRow): string[] {
+  const {columns} = latestMainline(db, card.project_id);
+  return Object.keys(mainlineOf(db, def, card.items)).filter(column => Object.hasOwn(columns, column)).flatMap(column => {
+    const {conclusion, confirmation_id} = columns[column];
+    const writer = def.confirm_points.find(point => point.conclusions.includes(conclusion))!;
+    if (writer.id === card.point_id || cardRow(db, confirmation_id).status !== 'confirmed') return [];
+    return [`会替换「${writer.title}」写的「${/^\d+$/.test(column) ? `第 ${column} 栏` : column}」`];
+  });
 }
 
 // 卡上的步骤和它们前面全部步骤写明的跳过，不管中间又跳过了谁、后来有没有补做。
@@ -182,7 +204,7 @@ export function cardState(ctx: Read, card: CardRow, known = new Map<string, bool
 // 还没销掉的事。决定以后只认决定时存下的：上游后来重新交回，不能改写已经确认过的卡
 export function openItems(ctx: Read, card: CardRow): string[] {
   if (card.open_items) return card.open_items;
-  const def = definitionOf(ctx.db, card.project_id);
+  const def = definitionOf(ctx, card.project_id);
   const questions = versionsOn(ctx.db, def, card.items).flatMap(({result}) => result.questions);
   return [...questions, ...skipsBehind(ctx.db, card.project_id, def, card.items)];
 }
@@ -200,7 +222,7 @@ export function reviewOf(db: DatabaseSync, card: CardRow): {review: ReviewItem[]
 // 内容一律按卡片上记的版本读，所以旧卡照样看得到当时的样子
 export function showCard(ctx: Read, card: CardRow): Card {
   const {db} = ctx;
-  const def = definitionOf(db, card.project_id);
+  const def = definitionOf(ctx, card.project_id);
   const {status, blockers} = cardState(ctx, card);
   return {
     confirmation_id: card.id,
@@ -209,6 +231,7 @@ export function showCard(ctx: Read, card: CardRow): Card {
     items: card.items.map(item => ({conclusion: item.conclusion, step_id: item.step_id, version: item.version,
       summary: contentOf(db, item).summary})),
     mainline: Object.fromEntries(Object.entries(mainlineOf(db, def, card.items)).map(([column, {text}]) => [column, text])),
+    replaces: status === 'open' ? replacedBy(db, def, card) : [],
     ...reviewOf(db, card),
     open_items: openItems(ctx, card),
     can_confirm: blockers.length === 0,

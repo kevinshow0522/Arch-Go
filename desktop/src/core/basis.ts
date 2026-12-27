@@ -9,7 +9,7 @@ import type {Result, Source} from './result-schema.ts';
 import type {Ctx} from './service.ts';
 
 // 有没有人在做要看时间，所以现状都按 now 来算
-export type Read = Pick<Ctx, 'db' | 'now'>;
+export type Read = Pick<Ctx, 'db' | 'now' | 'definitions'>;
 export type Ref = {
   kind: 'material' | 'result' | 'conclusion' | 'answer' | 'parent';
   id: string; // 资料、任务、问题的编号；结论和上级结论用结论编号
@@ -36,8 +36,13 @@ export function digest(value: Json): string {
   return createHash('sha256').update(canonical(value)).digest('hex');
 }
 
-export function definitionOf(db: DatabaseSync, projectId: string): ResolvedDef {
-  return JSON.parse(String(db.prepare('SELECT definition FROM projects WHERE id = ?').get(projectId)!.definition));
+// 查一次进度要用几十遍，所以同一次调用里只读一遍
+export function definitionOf({db, definitions}: Pick<Ctx, 'db' | 'definitions'>, projectId: string): ResolvedDef {
+  const known = definitions?.get(projectId);
+  if (known) return known;
+  const definition = JSON.parse(String(db.prepare('SELECT definition FROM projects WHERE id = ?').get(projectId)!.definition));
+  definitions?.set(projectId, definition);
+  return definition;
 }
 
 const TASK = 'SELECT id, project_id, step_id, status, submitted_version, returned_reason FROM tasks';
@@ -46,15 +51,15 @@ export function taskOf(db: DatabaseSync, projectId: string, stepId: string): Tas
   return (db.prepare(`${TASK} WHERE project_id = ? AND step_id = ?`).get(projectId, stepId) ?? null) as Task | null;
 }
 
-function writerOf(db: DatabaseSync, projectId: string, conclusion: string): Task | null {
-  const step = definitionOf(db, projectId).steps.find(item => item.concludes.includes(conclusion));
-  return step ? taskOf(db, projectId, step.id) : null;
+function writerOf(ctx: Read, projectId: string, conclusion: string): Task | null {
+  const step = definitionOf(ctx, projectId).steps.find(item => item.concludes.includes(conclusion));
+  return step ? taskOf(ctx.db, projectId, step.id) : null;
 }
 
 // 这条依据是哪个任务做出来的；资料和回答不是任务做的
-function producerOf(db: DatabaseSync, ref: RefKey): Task | null {
-  if (ref.kind === 'result') return (db.prepare(`${TASK} WHERE id = ?`).get(ref.id) ?? null) as Task | null;
-  if (ref.kind === 'conclusion' || ref.kind === 'parent') return writerOf(db, ref.project_id, ref.id);
+function producerOf(ctx: Read, ref: RefKey): Task | null {
+  if (ref.kind === 'result') return (ctx.db.prepare(`${TASK} WHERE id = ?`).get(ref.id) ?? null) as Task | null;
+  if (ref.kind === 'conclusion' || ref.kind === 'parent') return writerOf(ctx, ref.project_id, ref.id);
   return null;
 }
 
@@ -74,7 +79,7 @@ const conclusionIn = (payload: any, id: string): Json =>
 
 // 上游的成果或结论现在交回的内容；资料和回答不归这里管
 export function submittedContent(ctx: Read, ref: RefKey): {version: number; content: Json} | null {
-  const task = producerOf(ctx.db, ref);
+  const task = producerOf(ctx, ref);
   const payload = task && submittedPayload(ctx.db, task);
   const content = ref.kind === 'result' ? payload : conclusionIn(payload, ref.id);
   return content === null ? null : {version: task!.submitted_version!, content};
@@ -104,7 +109,7 @@ export function currentRef(ctx: Read, ref: RefKey): Ref | null {
 
 export function conclusionState(ctx: Read, projectId: string, id: string): ConclusionState {
   const {db} = ctx;
-  const task = writerOf(db, projectId, id);
+  const task = writerOf(ctx, projectId, id);
   if (!task || conclusionIn(submittedPayload(db, task), id) === null) return '没有';
   // 只看有了决定的：撤回后又发了新卡、还没点确认，仍然是已撤回
   const decided = db.prepare(`
@@ -120,7 +125,7 @@ export function conclusionState(ctx: Read, projectId: string, id: string): Concl
 export function conclusionTrouble(ctx: Read, projectId: string, id: string): Exclude<ConclusionState, '已确认'> | '需要重看' | null {
   const state = conclusionState(ctx, projectId, id);
   if (state !== '已确认') return state;
-  return staleRefs(ctx, writerOf(ctx.db, projectId, id)!.id).length ? '需要重看' : null;
+  return staleRefs(ctx, writerOf(ctx, projectId, id)!.id).length ? '需要重看' : null;
 }
 
 export type Authorization = {id: string; material_ids: string[]; waived: string[]};
@@ -154,7 +159,7 @@ export function dropOf(ctx: Read, task: Task): Drop | null {
     SELECT d.created_by AS user_id, u.name, d.created_at AS at, d.reason FROM step_drops d JOIN users u ON u.id = d.created_by
     WHERE d.task_id = ? ORDER BY d.rowid DESC LIMIT 1`).get(task.id);
   if (!row) return null;
-  const step = definitionOf(ctx.db, task.project_id).steps.find(item => item.id === task.step_id)!;
+  const step = definitionOf(ctx, task.project_id).steps.find(item => item.id === task.step_id)!;
   return neverStarted(ctx, task.id, step) ? {...row} as Drop : null;
 }
 
@@ -163,7 +168,7 @@ export function idleStatus(ctx: Read, taskId: string): Task['status'] {
   const {db} = ctx;
   const {project_id, step_id, submitted_version} = db.prepare(`${TASK} WHERE id = ?`).get(taskId) as Task;
   if (submitted_version !== null && submitted_version === latestVersion(db, taskId)) return 'submitted';
-  const step = definitionOf(db, project_id).steps.find(item => item.id === step_id)!;
+  const step = definitionOf(ctx, project_id).steps.find(item => item.id === step_id)!;
   if (neverStarted(ctx, taskId, step)) return 'todo';
   return hasOpenQuestion(db, taskId) ? 'waiting' : 'paused';
 }
@@ -182,7 +187,7 @@ export function parentInputs(db: DatabaseSync, projectId: string, step: StepDef)
 
 // 这一步要用的上游，去掉写明跳过的和没做的按需步骤。去掉一步，它写的结论也一起去掉
 export function neededBy(ctx: Read, projectId: string, step: StepDef, waived: string[]) {
-  const {steps} = definitionOf(ctx.db, projectId);
+  const {steps} = definitionOf(ctx, projectId);
   const skipped = (id: string) => waived.includes(id)
     || neverStarted(ctx, taskOf(ctx.db, projectId, id)!.id, steps.find(item => item.id === id)!);
   const listed = step.inputs.conclusions.map(item => item.id);
@@ -234,19 +239,22 @@ export function availableRefs(ctx: Read, projectId: string, step: StepDef, waive
 export function freezeBasis(ctx: Read, taskId: string, authorizationId: string): Ref[] {
   const {db} = ctx;
   const {project_id, step_id} = db.prepare(`${TASK} WHERE id = ?`).get(taskId) as Task;
-  const step = definitionOf(db, project_id).steps.find(item => item.id === step_id)!;
+  const step = definitionOf(ctx, project_id).steps.find(item => item.id === step_id)!;
   const {material_ids, waived} = readAuthorization(db.prepare('SELECT * FROM authorizations WHERE id = ?').get(authorizationId)!);
   const visible = db.prepare('SELECT 1 FROM materials WHERE id = ? AND hidden = 0');
   return availableRefs(ctx, project_id, step, waived, material_ids.filter(id => visible.get(id)));
 }
 
+// conclusionTrouble 的几种情况怎么说，前面接“上级项目里”或“上级项目的结论「…」”
+export const TROUBLE = {没有: '还没有交回', 已交回: '还没有确认', 已撤回确认: '确认已撤回', 需要重看: '需要重看'};
+
 // 做到一半时还缺的上游。从没交回过的按需步骤不算：中途有人开做，不该拦住正在做的
 export function absentUpstream(ctx: Read, projectId: string, step: StepDef, waived: string[]) {
   return upstreamKeys(ctx, projectId, step, waived).filter(key => !currentRef(ctx, key)).flatMap(key => {
-    const producer = producerOf(ctx.db, key)!;
-    const {required} = definitionOf(ctx.db, producer.project_id).steps.find(item => item.id === producer.step_id)!;
+    const producer = producerOf(ctx, key)!;
+    const {required} = definitionOf(ctx, producer.project_id).steps.find(item => item.id === producer.step_id)!;
     if (!required && producer.returned_reason === null) return [];
-    return [{id: key.kind === 'result' ? producer.step_id : key.id, reason: key.kind === 'parent' ? '上级项目还没交回' : '还没交回'}];
+    return [{id: key.kind === 'result' ? producer.step_id : key.id, reason: key.kind === 'parent' ? `上级项目里${TROUBLE.没有}` : '还没交回'}];
   });
 }
 
@@ -278,8 +286,8 @@ export function describeRef(ctx: Read, ref: Ref): {kind: Ref['kind']; id: string
     return {kind, id, name: String(row.name), version};
   }
   if (kind !== 'result') return {kind, id, name: id, version};
-  const {project_id, step_id} = producerOf(db, ref)!;
-  const {title} = definitionOf(db, project_id).steps.find(step => step.id === step_id)!;
+  const {project_id, step_id} = producerOf(ctx, ref)!;
+  const {title} = definitionOf(ctx, project_id).steps.find(step => step.id === step_id)!;
   return {kind, id: step_id, name: title, version};
 }
 
@@ -301,7 +309,7 @@ export function citations(ctx: Read, projectId: string, result: Result): {at: st
 // 用了整份成果，其中任何一条结论被撤回都算
 function withdrawn(ctx: Read, ref: Ref, producer: Task): boolean {
   const ids = ref.kind !== 'result' ? [ref.id]
-    : definitionOf(ctx.db, producer.project_id).steps.find(step => step.id === producer.step_id)!.concludes;
+    : definitionOf(ctx, producer.project_id).steps.find(step => step.id === producer.step_id)!.concludes;
   return ids.some(id => conclusionState(ctx, producer.project_id, id) === '已撤回确认');
 }
 
@@ -336,7 +344,7 @@ const isAcknowledged = (ctx: Read, taskId: string, version: number, current: Ref
 // 要用的上游在这一版存好以后才交回，所以没记进依据
 function lateUpstream(ctx: Read, taskId: string, version: number): Ref[] {
   const {project_id, step_id} = ctx.db.prepare(`${TASK} WHERE id = ?`).get(taskId) as Task;
-  const step = definitionOf(ctx.db, project_id).steps.find(item => item.id === step_id)!;
+  const step = definitionOf(ctx, project_id).steps.find(item => item.id === step_id)!;
   const {basis, waived} = versionAt(ctx.db, taskId, version);
   const recorded = new Set(basis.map(refKey));
   return currentUpstream(ctx, project_id, step, waived).filter(ref => !recorded.has(refKey(ref)));
@@ -346,11 +354,11 @@ function lateUpstream(ctx: Read, taskId: string, version: number): Ref[] {
 export const unseenUpstream = (ctx: Read, taskId: string, version: number): Ref[] =>
   lateUpstream(ctx, taskId, version).filter(ref => !isAcknowledged(ctx, taskId, version, ref));
 
-// 这一版里已经过期的依据。上游改过又撤回确认的也算：等它重新确认，仍然要重看
-export function outdatedRefs(ctx: Read, taskId: string, version: number): Ref[] {
+// 这一版里已经过期的依据，去掉在 seenOn 那一版上点过“看过，不用改”的。上游改过又撤回确认的也算：等它重新确认，仍然要重看
+export function outdatedRefs(ctx: Read, taskId: string, version: number, seenOn = version): Ref[] {
   return versionAt(ctx.db, taskId, version).basis.filter(ref => {
     const current = currentRef(ctx, ref);
-    return current !== null && current.digest !== ref.digest && !isAcknowledged(ctx, taskId, version, current);
+    return current !== null && current.digest !== ref.digest && !isAcknowledged(ctx, taskId, seenOn, current);
   });
 }
 
@@ -360,7 +368,7 @@ export function staleRefsOf(ctx: Read, taskId: string, version: number, known = 
   const late = lateUpstream(ctx, taskId, version);
 
   const reasonFor = (ref: Ref): StaleRef['reason'] | null => {
-    const producer = producerOf(db, ref);
+    const producer = producerOf(ctx, ref);
     if (producer) {
       if (producer.submitted_version === null) {
         if (producer.returned_reason !== null) return '上游已退回';

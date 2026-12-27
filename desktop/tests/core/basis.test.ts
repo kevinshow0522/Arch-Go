@@ -508,6 +508,36 @@ test('GPT 的新草稿没交回，用户改的是原来那版：需要重看还�
   assert.deepEqual(await stale(f, 'T2'), [['有新版', 'result', 'T1']]);
 });
 
+test('用户照着 GPT 的草稿改：只有草稿引用过的资料出了新版，也要重看', async t => {
+  const f = await bench(t);
+  const paper = await f.material('规划条件.pdf', 'a');
+  await f.deliver('T1');
+  const {draft, stop} = await f.round('T1', {material_ids: [paper]});
+  const drafted = resultOf('T1', {facts: [fact({material_id: paper, page: 1, grade: 'A'})]});
+  await draft(drafted);
+  await stop();
+  await f.material('规划条件.pdf', 'b');
+  await f.save(f.owner, 'T1', drafted, {expected_version: 2});
+  assert.deepEqual([(await f.step('T1')).state, await stale(f, 'T1')], ['需要重看', [['有新版', 'material', paper]]]);
+  await f.acknowledge('T1');
+  await f.save(f.owner, 'T1', drafted, {expected_version: 3});
+  assert.deepEqual(await stale(f, 'T1'), [], '点过的不再提示');
+});
+
+test('交回的那版和草稿都用过同一份旧资料：只提示一次，按交回的那版算', async t => {
+  const f = await bench(t);
+  const paper = await f.material('规划条件.pdf', 'a');
+  const cited = resultOf('T1', {facts: [fact({material_id: paper, page: 1, grade: 'A'})]});
+  await f.save(f.owner, 'T1', cited);
+  await f.material('规划条件.pdf', 'b');
+  const {draft, stop} = await f.round('T1', {material_ids: [paper]});
+  await draft(cited);
+  await stop();
+  await f.material('规划条件.pdf', 'c');
+  await f.save(f.owner, 'T1', cited, {expected_version: 2});
+  assert.deepEqual((await f.step('T1')).stale.map((item: any) => [item.id, item.version, item.current_version]), [[paper, 1, 3]]);
+});
+
 test('有没交回的草稿时点过“看过，不用改”，再改错字也不会又提示', async t => {
   const f = await redoneHalfway(t);
   await f.acknowledge('T2');

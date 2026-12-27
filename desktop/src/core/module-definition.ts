@@ -220,10 +220,13 @@ function check(def: ResolvedDef, skillRoots: string[]): string[] {
         problems.push(`${where}：要用的表「${table}」上游步骤都不产出`);
       }
     }
-    for (const {id} of step.inputs.conclusions) {
+    for (const {id, state} of step.inputs.conclusions) {
       const writer = writers.get(id);
+      const own = points.find(point => point.conclusions.includes(id) && step.concludes.some(mine => point.conclusions.includes(mine)));
       if (writer === undefined || !before.has(writer)) {
         problems.push(`${where}：要用结论「${id}」，但上游步骤都不写它`);
+      } else if (state === '已确认' && own) {
+        problems.push(`${where}：要等结论「${id}」先确认，可它自己写的结论也在确认点 ${own.id} 里，永远等不到`);
       }
     }
     for (const tool of step.tools) {

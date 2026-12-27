@@ -3,9 +3,9 @@ import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {conclusionState, definitionOf, describeRef, describeStale, staleRefsOf, statusOf} from '../basis.ts';
 import type {Ref} from '../basis.ts';
-import {allCards, cardRow, cardState, decisionOf, fingerprintOf, itemsOf, mainlineOf, openCards, openItems, pointOf, reviewOf,
-  showCard, titleOf, whyNotReady} from '../cards.ts';
-import type {CardRow, Point, ReviewItem} from '../cards.ts';
+import {allCards, cardRow, cardState, decisionOf, fingerprintOf, itemsOf, latestMainline, mainlineOf, openCards, openItems,
+  pointOf, reviewOf, showCard, titleOf, whyNotReady} from '../cards.ts';
+import type {CardRow, Column, Point, ReviewItem} from '../cards.ts';
 import {liveClaim} from '../claims.ts';
 import type {Claim} from '../claims.ts';
 import {ApiError} from '../errors.ts';
@@ -44,12 +44,6 @@ function decidable(ctx: Ctx, card: CardRow): string[] {
   const {status, blockers} = cardState(ctx, card);
   if (status === 'outdated') throw new ApiError('changed', '卡片发出后，内容或依据又变了，请重新看过再决定。');
   return blockers;
-}
-
-function latestMainline(db: DatabaseSync, projectId: string): {version: number; columns: Record<string, Json>} {
-  const row = db.prepare('SELECT version, columns FROM mainline_versions WHERE project_id = ? ORDER BY version DESC LIMIT 1')
-    .get(projectId);
-  return row ? {version: Number(row.version), columns: JSON.parse(String(row.columns))} : {version: 0, columns: {}};
 }
 
 // 复核的轮次绑的是确认点。已经退回的步骤没有交回的内容，不用复核
@@ -192,7 +186,7 @@ export const confirmationMethods: MethodDef[] = [
     input: z.strictObject({project_id: text}),
     projectOf: projectOfInput,
     run(ctx, {project_id}) {
-      const def = definitionOf(ctx.db, project_id);
+      const def = definitionOf(ctx, project_id);
       const known = new Map<string, boolean>();
       return allCards(ctx.db, project_id).map(card => ({
         confirmation_id: card.id, point_id: card.point_id, title: titleOf(def, card), status: cardState(ctx, card, known).status,
@@ -286,7 +280,7 @@ export const confirmationMethods: MethodDef[] = [
       if (wanted === 0) return {version: null, columns: {}};
       const row = db.prepare('SELECT columns FROM mainline_versions WHERE project_id = ? AND version = ?').get(project_id, wanted);
       if (!row) throw new ApiError('not_found', '没有这一版主线卡。');
-      const columns: Record<string, {text: string; conclusion: string; confirmation_id: string}> = JSON.parse(String(row.columns));
+      const columns: Record<string, Column> = JSON.parse(String(row.columns));
       const statusOf = (id: string) => db.prepare('SELECT status FROM confirmations WHERE id = ?').get(id)!.status;
       return {version: wanted, columns: Object.fromEntries(Object.entries(columns).map(([column, value]) =>
         [column, {...value, withdrawn: statusOf(value.confirmation_id) === 'withdrawn'}]))};

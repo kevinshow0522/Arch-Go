@@ -82,6 +82,42 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
+// 复制时先用的临时名字，里面写着时间。做到一半被关掉就会留下来
+const TEMP = /^导入中-(\d+)-[0-9a-f-]{36}\.tmp$/;
+const tempName = () => `导入中-${Date.now()}-${randomUUID()}.tmp`;
+const LEFTOVER_MS = 24 * 60 * 60_000;
+
+function removeQuietly(file: string): void {
+  try {
+    rmSync(file, {force: true});
+  } catch {
+    // 正被别的程序占着，下次导入再清
+  }
+}
+
+// 不到一天的可能是另一个程序正在导入，不动
+async function clearLeftovers(area: string): Promise<void> {
+  for (const name of await fs.readdir(area)) {
+    const made = TEMP.exec(name)?.[1];
+    if (made && Date.now() - Number(made) > LEFTOVER_MS) removeQuietly(path.join(area, name));
+  }
+}
+
+// 改成正式的名字，已经有同名的就不动它，返回 false。
+// 直接改名会盖掉同名文件，所以先用硬链接：有同名的一定会失败
+async function place(temp: string, file: string): Promise<boolean> {
+  try {
+    await fs.link(temp, file);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+  }
+  // 移动硬盘常用的格式没有硬链接，只能先看再改名
+  if (statOrNull(file)) return false;
+  await fs.rename(temp, file);
+  return true;
+}
+
 // 资料区里同名（含“名字 (2)”这种）且内容一样的文件直接用；否则复制一份，起一个没人用的名字
 async function copyIn(area: string, source: string, name: string, sha256: string, size: number): Promise<string> {
   const {name: stem, ext} = path.parse(name);
@@ -97,24 +133,18 @@ async function copyIn(area: string, source: string, name: string, sha256: string
     if (stat?.isFile() && stat.size === size && (await hashFile(file)).sha256 === sha256) return other;
   }
   const taken = new Set(existing.map(sameName));
-  for (let n = 1; ; n++) {
-    const target = numbered(n);
-    if (taken.has(sameName(target))) continue;
-    const file = path.join(area, target);
-    try {
-      await fs.copyFile(source, file, constants.COPYFILE_EXCL);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
-      throw error;
+  const temp = path.join(area, tempName());
+  try {
+    await fs.copyFile(source, temp, constants.COPYFILE_EXCL);
+    if ((await hashFile(temp)).sha256 !== sha256) {
+      throw new ApiError('changed', '复制出来的文件和原文件不一样，没有导入。请再试一次。');
     }
-    let copied = null;
-    try {
-      copied = await hashFile(file);
-    } finally {
-      if (copied?.sha256 !== sha256) rmSync(file, {force: true});
+    for (let n = 1; ; n++) {
+      const target = numbered(n);
+      if (!taken.has(sameName(target)) && await place(temp, path.join(area, target))) return target;
     }
-    if (copied.sha256 !== sha256) throw new ApiError('changed', '复制出来的文件和原文件不一样，没有导入。请再试一次。');
-    return target;
+  } finally {
+    removeQuietly(temp);
   }
 }
 
@@ -233,6 +263,8 @@ export function openWorkspace(dataDir: string): Workspace {
       if (!areaStat.isDirectory()) {
         throw new ApiError('invalid', '“项目资料”被换成了链接或文件，没有导入。请换回普通文件夹。');
       }
+      if (TEMP.test(name)) throw new ApiError('invalid', '这是上次没有导完留下的临时文件，请重新选原来的那份。');
+      await clearLeftovers(area);
       const {sha256, size} = await hashFile(source);
       const realArea = realpathSync(area);
       const realSource = realpathSync(source);

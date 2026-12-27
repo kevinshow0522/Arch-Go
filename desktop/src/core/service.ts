@@ -30,7 +30,8 @@ export type Actor =
     token_no: number}; // 和 runs.token_no 相同的才是最新发的那个
 type GptActor = Extract<Actor, {kind: 'gpt'}>;
 export type TokenStore = {issue(actor: Actor): string; verify(token: string): Actor | null};
-export type Ctx = {db: DatabaseSync; actor: Actor; now: Date; modules: ModuleSet; tokens: TokenStore; role: Role | null};
+export type Ctx = {db: DatabaseSync; actor: Actor; now: Date; modules: ModuleSet; tokens: TokenStore; role: Role | null;
+  definitions?: Map<string, ResolvedDef>}; // 这一次调用里读过的流程定义，调用完就丢，见 definitionOf
 export type MethodDef = {
   name: string;
   who: 'user' | 'gpt';
@@ -170,12 +171,12 @@ export function openService(options: {dbPath: string; modules: ModuleSet; now?: 
     const def = findMethod(db, actor, name);
     const {requestId, raw, input} = readInput(def, value);
     const text = transaction(db, () => {
-      const ctx: Ctx = {db, actor, now: now(), modules, tokens, role: null};
+      const ctx: Ctx = {db, actor, now: now(), modules, tokens, role: null, definitions: new Map()};
       // 等锁的时候，这一轮可能刚被结束，拿到锁后再查一次
       if (actor.kind === 'gpt') checkRun(db, actor, ctx.now);
       ctx.role = checkRole(ctx, def, input);
       const response = requestId === null ? JSON.stringify(def.run(ctx, input)) : runOnce(ctx, def, requestId, raw, input);
-      if (actor.kind === 'gpt' && def.write) renewClaims(ctx, actor.run_id);
+      if (actor.kind === 'gpt') renewClaims(ctx, actor.run_id); // 只是读也算有动静
       return response;
     });
     return JSON.parse(text);

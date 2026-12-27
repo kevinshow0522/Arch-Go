@@ -49,6 +49,20 @@ const broken = (patch: (d: any) => void) => {
   return refusal(JSON.stringify(d));
 };
 
+test('一步要等的结论不能和它自己写的在同一个确认点里：永远等不到', () => {
+  const together = (state: string) => (d: any) => {
+    d.steps[2].inputs.conclusions[0].state = state;
+    d.confirm_points[0].conclusions.push('甲.2');
+    d.confirm_points.splice(1, 1);
+  };
+  const {problems} = broken(together('已确认')).details as {problems: string[]};
+  assert.deepEqual(problems.filter(problem => !problem.includes(' 类型 ')),
+    ['模块 k-test 步骤 T3：要等结论「甲.1」先确认，可它自己写的结论也在确认点 P1 里，永远等不到']);
+  const d = definition();
+  together('已交回')(d);
+  loadModules({moduleRoots: [moduleDir(JSON.stringify(d))], skillRoots: [skillRoot]});
+});
+
 test('读出步骤、章节和确认点', () => {
   assert.deepEqual(resolve('k-test', null).steps.map(s => s.id), ['T1', 'T2', 'T3', 'T4', 'T5']);
   const r = resolve('k-test', null);
@@ -173,6 +187,7 @@ test('确认点只少掉一部分结论时，其余的和主线卡栏目保留',
     d.confirm_points.pop();
     d.confirm_points[1].conclusions.push('乙.1');
     d.confirm_points[1].mainline['乙.1'] = ['3'];
+    d.steps[4].inputs.conclusions[0].state = '已交回'; // 和自己写的在同一个确认点里，不能等它先确认
   }).resolve('k-test', '改造');
   const point = r.confirm_points.find(p => p.id === 'P2')!;
   assert.deepEqual(point.conclusions, ['甲.2']);

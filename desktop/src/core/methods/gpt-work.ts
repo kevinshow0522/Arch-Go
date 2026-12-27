@@ -29,12 +29,16 @@ function roundOf(ctx: Ctx): Round {
   const {step_id} = db.prepare('SELECT step_id FROM tasks WHERE id = ?').get(task_id)!;
   const row = db.prepare(`
     SELECT r.basis, a.* FROM runs r JOIN authorizations a ON a.id = r.authorization_id WHERE r.id = ?`).get(run_id)!;
-  const def = definitionOf(db, project_id);
+  const def = definitionOf(ctx, project_id);
   return {run_id, project_id, task: taskOf(db, project_id, String(step_id))!, def, step: stepOf(def, String(step_id)),
     authorization: readAuthorization(row), basis: JSON.parse(String(row.basis))};
 }
 
-const describeChanges = (ctx: Ctx, changes: RefChange[]) => changes.map(({ref, change}) => ({...describeRef(ctx, ref), change}));
+// now 是这一轮现在能用的依据。不在里面的资料可能是隐藏了的，不说是哪一份
+const describeChanges = (ctx: Ctx, changes: RefChange[], now: Ref[]) => changes.map(({ref, change}) => {
+  const usable = ref.kind !== 'material' || now.some(item => refKey(item) === refKey(ref));
+  return {...usable ? describeRef(ctx, ref) : {kind: ref.kind}, change};
+});
 
 // 只看这份成果用到的：全部上游，加上引用到的资料和回答。新交回的上游也要先读过
 // 通过后返回成果该记的依据
@@ -48,7 +52,7 @@ function checkDraft(ctx: Ctx, round: Round, result: Result): Ref[] {
     return cited.has(refKey(ref)) || isUpstream(ref);
   });
   const changed = () => new ApiError('changed', '这一步用到的内容变了，请先重新读工作卡，再改草稿。',
-    {changes: describeChanges(ctx, changes)});
+    {changes: describeChanges(ctx, changes, now)});
 
   if (changes.some(({ref}) => isUpstream(ref))) throw changed();
   refuseAbsent(ctx, project_id, step, authorization.waived);
@@ -136,7 +140,7 @@ export const gptWorkMethods: MethodDef[] = [
         returned_reason: task.returned_reason,
         // 别的步骤问过、已经回答的也能引用
         questions: questionsOf(db, project_id).filter(item => item.step_id === step.id || item.answer !== null),
-        changes: describeChanges(ctx, changesBetween(round.basis, basis)),
+        changes: describeChanges(ctx, changesBetween(round.basis, basis), basis),
       };
     },
   }),
@@ -210,10 +214,11 @@ export const gptWorkMethods: MethodDef[] = [
         throw new ApiError('changed', '草稿存好以后，写明跳过的内容变了。请重新读工作卡，再存一次草稿。');
       }
       // 读过新的工作卡，但草稿还是按旧内容写的，也不能交
-      const changes = changesBetween(basis, checkDraft(ctx, round, result));
+      const now = checkDraft(ctx, round, result);
+      const changes = changesBetween(basis, now);
       if (changes.length) {
         throw new ApiError('changed', '草稿存好以后，用到的内容又变了。请按现在的内容改好，再存一次草稿。',
-          {changes: describeChanges(ctx, changes)});
+          {changes: describeChanges(ctx, changes, now)});
       }
       refuseIncomplete(result, step, def);
       checkAnswers(step.checklist, answers);

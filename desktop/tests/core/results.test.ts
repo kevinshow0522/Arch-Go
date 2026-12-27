@@ -123,6 +123,16 @@ test('进展、提问、验收说明和偏差里，GPT 也不能写 ✔', async 
   assert.equal(count(f, 'run_notes') + count(f, 'questions'), 0);
 });
 
+test('和 ✔ 长得像的符号，GPT 也不能写', async t => {
+  const f = await bench(t);
+  const {gpt, draft} = await f.round('T1');
+  for (const mark of ['✓', '✅', '☑', '☑️', '🗸']) {
+    assert.deepEqual(places(await rejects(draft(resultOf('T1', {narrative: `用户${mark}过`})), 'invalid')), ['narrative'], mark);
+    assert.deepEqual(places(await rejects(send(gpt, 'gpt.report_deviation', {what: mark, why: '无'}), 'invalid')), ['what'], mark);
+  }
+  await draft(resultOf('T1', {narrative: '√2 约 1.41，× 不算，●◐○ 能写'}));
+});
+
 test('工作卡不透露隐藏的和授权之外的资料', async t => {
   const f = await bench(t);
   const shown = await f.material('任务书.pdf', 'a');
@@ -157,7 +167,7 @@ test('工作卡不透露隐藏的和授权之外的资料', async t => {
   assert.equal(second.upstream[0].content.facts[1].text, '摘自第 1 份');
 });
 
-test('做到一半隐藏的资料：只用 GPT 原来知道的名字说它没有了', async t => {
+test('这一轮不能用的资料，变化里不说是哪一份：开工后就隐藏的、做到一半隐藏的、授权里去掉的', async t => {
   const f = await bench(t);
   const id = await f.material('报价.xlsx', 'a');
   const {card, draft} = await f.round('T1', {material_ids: [id]});
@@ -166,8 +176,20 @@ test('做到一半隐藏的资料：只用 GPT 原来知道的名字说它没有
   await f.hide(id);
   const error = await rejects(draft(resultOf('T1', {facts: [fact(paper(id))]})), 'invalid');
   assert.ok(!JSON.stringify(error.details).includes('XLSX'));
-  assert.deepEqual((await card()).changes, [{kind: 'material', id, name: '报价.xlsx', version: 1, change: '没有了'}]);
+  const gone = [{kind: 'material', change: '没有了'}];
+  assert.deepEqual((await card()).changes, gone);
   assert.deepEqual((await card()).changes, []);
+
+  // 上次读工作卡以后，GPT 可能连名字都没见过
+  const secret = await f.material('赔偿协议.pdf', 'c');
+  await send(f.owner, 'releaseTask', {project_id: f.projectId, step_id: 'T1'});
+  const next = await f.round('T1', {material_ids: [secret]});
+  await f.hide(secret);
+  assert.deepEqual((await next.card()).changes, gone);
+  await f.hide(secret, false);
+  assert.deepEqual((await next.card()).changes, [{kind: 'material', id: secret, name: '赔偿协议.pdf', version: 1, change: '新增'}]);
+  await f.authorize('T1');
+  assert.deepEqual((await next.card()).changes, gone);
 });
 
 test('用户改的成果可以标 ✔，并记为用户改的', async t => {
@@ -490,6 +512,22 @@ test('进度只用这几个词，并说明谁在做、谁在复核', async t => 
   const reviewed = await f.step('T2');
   assert.deepEqual([reviewed.state, reviewed.working], ['做完了', null]);
   assert.deepEqual(reviewed.reviewing, {run_id: review.run_id, user_id: f.users.member, name: '钱乙', expires_at: f.at(31).toISOString()});
+});
+
+test('查一次进度只读一遍流程定义，下一次重新读', async t => {
+  const f = await bench(t);
+  for (const step of ['T1', 'T2', 'T3']) await f.deliver(step);
+  await f.request('P1');
+  await f.request('P2');
+  const parse = t.mock.method(JSON, 'parse');
+  const reads = async () => {
+    parse.mock.resetCalls();
+    await f.progress();
+    return parse.mock.calls.filter(item => String(item.arguments[0]).startsWith('{"format":')).length;
+  };
+  assert.deepEqual([await reads(), await reads()], [1, 1]);
+  f.changeDefinition(step => { step('T1').title = '改了名'; });
+  assert.equal((await f.step('T1')).title, '改了名');
 });
 
 test('进度里列出待确认的卡', async t => {

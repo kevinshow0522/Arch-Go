@@ -110,6 +110,55 @@ test('复制用的是不覆盖方式', async t => {
   assert.equal(copy.mock.calls[0].arguments[2], constants.COPYFILE_EXCL);
 });
 
+const DAY = 24 * 60 * 60_000;
+const leftover = (age: number) => `导入中-${Date.now() - age}-${randomUUID()}.tmp`;
+
+test('导入做到一半被关掉：正式的名字下不会有不完整的文件', async t => {
+  const {materials, source, add} = await setup(t);
+  const seen: string[][] = [];
+  const copy = fs.copyFile;
+  t.mock.method(fs, 'copyFile', async (from: string, to: string, mode: number) => {
+    await copy(from, to, mode);
+    seen.push(readdirSync(materials));
+  });
+  await add(source('a.pdf', '内容'));
+  assert.match(seen[0].join(), /^导入中-\d+-[0-9a-f-]{36}\.tmp$/, '查完内容之前只有临时文件');
+  assert.deepEqual(readdirSync(materials), ['a.pdf']);
+  assert.equal(statSync(path.join(materials, 'a.pdf')).nlink, 1);
+});
+
+for (const [how, code] of [['能用硬链接', null], ['移动硬盘上用不了硬链接', 'EPERM']] as const) {
+  test(`改成正式的名字时，别的程序刚好放了同名文件：不覆盖，另起一个（${how}）`, async t => {
+    const {materials, source, add} = await setup(t);
+    const link = fs.link;
+    t.mock.method(fs, 'link', async (from: string, to: string) => {
+      if (path.basename(to) === 'a.pdf') writeFileSync(to, '别人的');
+      if (code) throw Object.assign(new Error('不支持'), {code});
+      await link(from, to);
+    });
+    assert.equal((await add(source('a.pdf', '内容'))).rel_path, '项目资料/a (2).pdf');
+    assert.deepEqual(readdirSync(materials).sort(), ['a (2).pdf', 'a.pdf']);
+    assert.equal(readFileSync(path.join(materials, 'a.pdf'), 'utf8'), '别人的');
+    assert.equal(readFileSync(path.join(materials, 'a (2).pdf'), 'utf8'), '内容');
+  });
+}
+
+test('上次没导完留下的临时文件：导入和查找都不认，过了一天在下次导入时清掉', async t => {
+  const {materials, projectId, workspace, source, add} = await setup(t);
+  const [old, recent] = [leftover(DAY + 60_000), leftover(DAY - 60_000)];
+  const similar = '导入中-清单.tmp';
+  for (const name of [old, recent, similar]) writeFileSync(path.join(materials, name), '内容');
+  mkdirSync(path.join(materials, '来函'));
+  writeFileSync(path.join(materials, '来函', 'b.pdf'), '别的');
+
+  assert.deepEqual(await workspace.locate(projectId, '项目资料/a.pdf', hash('内容')), {state: '找不到', path: null});
+  await rejects(add(path.join(materials, recent)), 'invalid');
+  await add(path.join(materials, '来函', 'b.pdf')); // 就地登记的也会清
+  assert.deepEqual(readdirSync(materials).sort(), [recent, similar, '来函'].sort());
+  assert.equal((await add(source('a.pdf', '内容'))).rel_path, '项目资料/a.pdf');
+  assert.deepEqual(readdirSync(materials).sort(), [recent, similar, '来函', 'a.pdf'].sort());
+});
+
 test('文件夹、链接和找不到的原文件不能导入', async t => {
   const {outside, materials, source, add} = await setup(t);
   await rejects(add(outside), 'invalid');

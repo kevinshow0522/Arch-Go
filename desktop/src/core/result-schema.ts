@@ -70,9 +70,9 @@ export function mainlineColumns(points: ConfirmPoint[], conclusion: string): str
   return own(points.find(point => point.conclusions.includes(conclusion))?.mainline, conclusion) ?? [];
 }
 
-// 只有人能标 ✔。标在哪个字段、写在哪句话里都一样，所以逐个查文字和键名
+// 只有人能标 ✔，长得像的符号也一样。标在哪个字段、写在哪句话里都一样，所以逐个查文字和键名
 export function checkMarks(value: Json, at = ''): Problem[] {
-  const found = (text: string, where: string) => text.includes('✔') ? [{at: where, reason: '只有人能标 ✔'}] : [];
+  const found = (text: string, where: string) => /[✔✓✅☑🗸]/u.test(text) ? [{at: where, reason: '只有人能标 ✔'}] : [];
   if (typeof value === 'string') return found(value, at);
   if (value === null || typeof value !== 'object') return [];
   if (Array.isArray(value)) return value.flatMap((item, index) => checkMarks(item, `${at}[${index}]`));

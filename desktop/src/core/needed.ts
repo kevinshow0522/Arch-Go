@@ -10,7 +10,7 @@ export type Conclusion = {id: string; project_id: string};
 // 没做的按需步骤写的结论不算，它前面的照算
 export function neededConclusions(ctx: Read, projectId: string, stepIds: string[]): Conclusion[] {
   const {db} = ctx;
-  const def = definitionOf(db, projectId);
+  const def = definitionOf(ctx, projectId);
   const byId = new Map(def.steps.map(step => [step.id, step]));
   const found = new Map<string, Conclusion>();
   const add = (item: Conclusion) => found.set(`${item.project_id}:${item.id}`, item);
@@ -62,7 +62,7 @@ export function restsOnConfirmed(ctx: Read, projectId: string, conclusion: strin
   const key = `${projectId}:${conclusion}`;
   const earlier = known.get(key);
   if (earlier !== undefined) return earlier;
-  const writer = definitionOf(ctx.db, projectId).steps.find(step => step.concludes.includes(conclusion))!;
+  const writer = definitionOf(ctx, projectId).steps.find(step => step.concludes.includes(conclusion))!;
   const confirmed = neededConclusions(ctx, projectId, [writer.id]).every(({id, project_id}) =>
     conclusionState(ctx, project_id, id) === '已确认' && (project_id === projectId || restsOnConfirmed(ctx, project_id, id, known)));
   known.set(key, confirmed);

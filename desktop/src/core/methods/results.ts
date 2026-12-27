@@ -157,7 +157,7 @@ export const resultMethods: MethodDef[] = [
     run(ctx, {project_id, step_id, expected_version, result, origin}) {
       const {db} = ctx;
       const task = findTask(db, project_id, step_id);
-      const def = definitionOf(db, project_id);
+      const def = definitionOf(ctx, project_id);
       const step = stepOf(def, step_id);
       const claim = liveClaim(ctx, task.id);
       if (claim) throw new ApiError('busy', '这一步正有人在做或复核，请等这一轮结束，或者先停下再改。', showClaim(claim));
@@ -180,8 +180,11 @@ export const resultMethods: MethodDef[] = [
         ...missingParts(result, step, def.confirm_points),
       ]);
       // 改错字不等于看过变化：已经过期的依据照旧记着，后来才交回的上游照旧不记，要消掉只能点“看过，不用改”或让 GPT 重做一轮并交回。
-      // 和“看过，不用改”一样，看的是显示给用户的那一版，不是没交回的新草稿
-      const kept = shown === null ? [] : outdatedRefs(ctx, task.id, shown);
+      // 和“看过，不用改”一样，先看显示给用户的那一版，不是没交回的新草稿
+      const old = shown === null ? [] : outdatedRefs(ctx, task.id, shown);
+      // 用户也可能是照着那份新草稿改的，所以它用过的也要看，在显示的那一版上点过“看过”的不算
+      const draft = shown === null ? [] : outdatedRefs(ctx, task.id, latest, shown);
+      const kept = [...old, ...draft.filter(ref => !old.some(other => refKey(other) === refKey(ref)))];
       const unseen = shown === null ? [] : unseenUpstream(ctx, task.id, shown);
       const pending = new Set([...kept, ...unseen].map(refKey));
       const basis = basisFor(ctx, project_id, result, available).filter(ref => !pending.has(refKey(ref)));
@@ -220,7 +223,7 @@ export const resultMethods: MethodDef[] = [
     projectOf: (_, input) => input.project_id,
     run(ctx, {project_id}) {
       const {db} = ctx;
-      const def = definitionOf(db, project_id);
+      const def = definitionOf(ctx, project_id);
       // 已交回和已退回的步骤不等这个回答；重做时会再列出来
       const waiting = (stepId: string) => !['submitted', 'returned'].includes(statusOf(ctx, findTask(db, project_id, stepId)));
       const open = questionsOf(db, project_id).filter(item => item.answer === null && waiting(item.step_id));
@@ -264,7 +267,7 @@ export const resultMethods: MethodDef[] = [
     run(ctx, {project_id, step_id, reason}) {
       const {db, actor, now} = ctx;
       const task = findTask(db, project_id, step_id);
-      const step = stepOf(definitionOf(db, project_id), step_id);
+      const step = stepOf(definitionOf(ctx, project_id), step_id);
       if (step.required) throw new ApiError('invalid', '这一步是必做的，不能写成不做。只有按需的步骤可以。');
       const claim = liveClaim(ctx, task.id);
       if (claim) throw new ApiError('busy', '这一步正有人在做或复核，请等这一轮结束，或者先停下。', showClaim(claim));
@@ -288,7 +291,7 @@ export const resultMethods: MethodDef[] = [
     run(ctx, {project_id, step_id, note, seen}: {project_id: string; step_id: string; note: string; seen: Seen[]}) {
       const {db, actor, now, role} = ctx;
       const task = findTask(db, project_id, step_id);
-      if (role !== '负责人' && isConfirmed(ctx, project_id, stepOf(definitionOf(db, project_id), step_id))) {
+      if (role !== '负责人' && isConfirmed(ctx, project_id, stepOf(definitionOf(ctx, project_id), step_id))) {
         throw new ApiError('forbidden', '这一步的结论已经确认，只有负责人能决定不用改。');
       }
       const stale = staleRefs(ctx, task.id);

@@ -2,8 +2,8 @@ import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {conclusionState, conclusionTrouble, definitionOf, freezeBasis, idleStatus, neededBy, readAuthorization, staleRefs,
-  taskOf} from '../basis.ts';
-import type {Authorization, Task} from '../basis.ts';
+  taskOf, TROUBLE} from '../basis.ts';
+import type {Authorization, Read, Task} from '../basis.ts';
 import {isLive, liveClaim} from '../claims.ts';
 import {ApiError} from '../errors.ts';
 import type {StepDef} from '../module-definition.ts';
@@ -16,7 +16,7 @@ const EXPIRED = '占用过期';
 // 已经结束的不再改；早就过期的，原因记为过期。
 // 做包的任务改成什么状态见 idleStatus；交回时由交回的方法再改成已交回。
 // 误点了重做、什么都没存就结束，等于没有这一轮，它问了还没答的问题也不用再答
-export function endRun(ctx: Pick<Ctx, 'db' | 'now'>, runId: string, reason: string): void {
+export function endRun(ctx: Read, runId: string, reason: string): void {
   const {db, now} = ctx;
   const run = db.prepare('SELECT kind, task_id FROM runs WHERE id = ? AND ended_at IS NULL').get(runId);
   if (!run) return;
@@ -30,13 +30,13 @@ export function endRun(ctx: Pick<Ctx, 'db' | 'now'>, runId: string, reason: stri
 }
 
 // 这个任务上还留着的占用已经过期时，先把那一轮结束掉。要先查过没有人在做
-export function endExpired(ctx: Pick<Ctx, 'db' | 'now'>, taskId: string): void {
+export function endExpired(ctx: Read, taskId: string): void {
   const expired = ctx.db.prepare('SELECT run_id FROM claims WHERE task_id = ?').get(taskId);
   if (expired) endRun(ctx, String(expired.run_id), EXPIRED);
 }
 
 // 有动静就重新计时，返回新的到期时间
-export function renewClaims(ctx: Pick<Ctx, 'db' | 'now'>, runId: string): string {
+export function renewClaims(ctx: Read, runId: string): string {
   const expires = new Date(ctx.now.getTime() + CLAIM_TTL_MS).toISOString();
   ctx.db.prepare('UPDATE claims SET expires_at = ? WHERE run_id = ?').run(expires, runId);
   return expires;
@@ -118,10 +118,6 @@ function inheritedWaived(db: DatabaseSync, projectId: string, stepIds: string[])
 
 type Missing = {id: string; reason: string};
 
-const PARENT_REASON = {
-  没有: '上级项目还没交回', 已交回: '上级项目还没确认', 已撤回确认: '上级项目的确认已撤回', 需要重看: '上级项目里需要重看',
-};
-
 // 上游还差什么，一次列全
 function missingUpstream(ctx: Ctx, projectId: string, step: StepDef, waived: string[]): Missing[] {
   const {db} = ctx;
@@ -150,7 +146,7 @@ function missingUpstream(ctx: Ctx, projectId: string, step: StepDef, waived: str
   }
   for (const {id, project_id} of needed.parents) {
     const trouble = conclusionTrouble(ctx, project_id, id);
-    if (trouble) add(id, PARENT_REASON[trouble]);
+    if (trouble) add(id, `上级项目里${TROUBLE[trouble]}`);
   }
   return missing;
 }
@@ -163,7 +159,7 @@ export const runMethods: MethodDef[] = [
     run(ctx, {project_id, step_ids, material_ids, waived}) {
       const {db, actor, now, role} = ctx;
       if (waived.length && role !== '负责人') throw new ApiError('forbidden', '只有负责人能决定跳过前面没做完的内容。');
-      const {steps} = definitionOf(db, project_id);
+      const {steps} = definitionOf(ctx, project_id);
       const stepIds = steps.map(step => step.id);
       const idsFrom = (sql: string) => db.prepare(sql).all(project_id).map(row => String(row.id));
       requireAll(step_ids, stepIds, '这个项目里没有其中的步骤。');
@@ -200,7 +196,7 @@ export const runMethods: MethodDef[] = [
         throw new ApiError('busy', message, {name: claim.name, run_id: claim.run_id, expires_at: claim.expires_at});
       }
 
-      const step = definitionOf(db, project_id).steps.find(item => item.id === step_id)!;
+      const step = definitionOf(ctx, project_id).steps.find(item => item.id === step_id)!;
       const authorization = latestAuthorization(db, project_id, step_id);
       const confirmed = step.concludes.filter(id => conclusionState(ctx, project_id, id) === '已确认');
       const missing = [

@@ -199,9 +199,9 @@ test('上级结论没确认时不能开工；确认后记进依据', async t => 
   f.db.prepare('INSERT INTO project_inputs VALUES (?, ?, ?)').run(child, '甲.1', f.projectId);
   const start = () => send(f.owner, 'startRun', {project_id: child, step_id: 'T1'});
   await send(f.owner, 'authorizeWork', {project_id: child, step_ids: ['T1'], material_ids: [], waived: []});
-  assert.deepEqual(missing(await rejects(start(), 'blocked')), [{id: '甲.1', reason: '上级项目还没交回'}]);
+  assert.deepEqual(missing(await rejects(start(), 'blocked')), [{id: '甲.1', reason: '上级项目里还没有交回'}]);
   f.seed('T2', conclusion('甲.1'));
-  assert.deepEqual(missing(await rejects(start(), 'blocked')), [{id: '甲.1', reason: '上级项目还没确认'}]);
+  assert.deepEqual(missing(await rejects(start(), 'blocked')), [{id: '甲.1', reason: '上级项目里还没有确认'}]);
   f.confirm('T2', '甲.1');
   const {run_id} = await start();
   assert.deepEqual(JSON.parse(String(f.run(run_id).basis)),
@@ -310,6 +310,25 @@ test('按时续期就不会释放', async t => {
   await rejects(send(gpt, 'gpt.save_draft', {多余: 1}), 'invalid');
   f.clock.now = at(43);
   await rejects(write(gpt), 'forbidden');
+});
+
+test('GPT 只是读也算有动静；被拒绝的不算', async t => {
+  const f = await setup(t);
+  await f.authorize(f.member, ['T1']);
+  const {run_id, task_id} = await f.start(f.member, 'T1');
+  const gpt = await f.gpt(f.member, run_id);
+  const expires = () => liveClaim(f.ctx(), task_id)!.expires_at;
+  f.clock.now = at(10);
+  await call(gpt, 'gpt.list_materials');
+  assert.equal(expires(), at(25).toISOString());
+  f.clock.now = at(20);
+  await call(gpt, 'gpt.get_work_card');
+  assert.equal(expires(), at(35).toISOString());
+  f.clock.now = at(30);
+  await rejects(call(gpt, 'gpt.read_results'), 'forbidden');
+  await rejects(call(gpt, 'gpt.list_materials', {多余: 1}), 'invalid');
+  await rejects(call(gpt, 'getProgress', {project_id: f.projectId}), 'forbidden');
+  assert.equal(expires(), at(35).toISOString());
 });
 
 test('移出成员：占用释放，用户凭证和 GPT 凭证都不能再写', async t => {

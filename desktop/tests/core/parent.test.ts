@@ -113,7 +113,7 @@ test('没确认的结论不能转出；不是上级负责人不能转出', async
   assert.deepEqual(await reasons(carry(f, ['甲.1', '甲.2', '乙.1'])),
     {reasons: ['上级项目的结论「甲.1」需要重看。', '上级项目的结论「甲.2」还没有确认。', '上级项目的结论「乙.1」还没有交回。']});
   await up.withdraw(first);
-  assert.deepEqual(await reasons(carry(f, ['甲.1'])), {reasons: ['上级项目的结论「甲.1」的确认已撤回。']});
+  assert.deepEqual(await reasons(carry(f, ['甲.1'])), {reasons: ['上级项目的结论「甲.1」确认已撤回。']});
 
   await up.acknowledge('T2');
   await up.confirm('P1');
@@ -180,7 +180,7 @@ test('上级撤回确认：下级同样提示，且不能新开工', async t => 
   // 还没开始做的下级，步骤上没有提示，但项目上有
   assert.deepEqual([await down.changed(), await fresh.changed()], [['甲.1'], ['甲.1']]);
   await fresh.authorize('T1');
-  assert.deepEqual(await reasons(fresh.start('T1')), {missing: [{id: '甲.1', reason: '上级项目的确认已撤回'}]});
+  assert.deepEqual(await reasons(fresh.start('T1')), {missing: [{id: '甲.1', reason: '上级项目里确认已撤回'}]});
   await down.authorize('T2');
   assert.deepEqual(await reasons(down.start('T2')), {missing: [{id: 'T1', reason: '需要重看'}]});
 
@@ -200,7 +200,7 @@ test('上级交回了新版还没确认：下级当作没确认，不能新开�
   assert.deepEqual(await down.stale('T1'), [['parent', '甲.1', '有新版', ['facts[0]']]]);
   assert.deepEqual([await down.changed(), await fresh.changed()], [['甲.1'], ['甲.1']]);
   await fresh.authorize('T1');
-  assert.deepEqual(await reasons(fresh.start('T1')), {missing: [{id: '甲.1', reason: '上级项目还没确认'}]});
+  assert.deepEqual(await reasons(fresh.start('T1')), {missing: [{id: '甲.1', reason: '上级项目里还没有确认'}]});
   // 点“看过，不用改”能消掉步骤上的提示，项目上的要等上级确认
   await down.acknowledge('T1');
   assert.deepEqual([(await down.step('T1')).state, await down.changed()], ['做完了', ['甲.1']]);
@@ -569,7 +569,7 @@ test('说明里点到上级结论的，都写明是上级项目的', async t => 
   const {latest_version} = await down.step('T2');
   const absent = await rejects(send(f.owner, 'saveUserResult', {project_id: down.project_id, step_id: 'T2',
     expected_version: latest_version, result: resultOf('T2'), origin: 'user'}), 'blocked');
-  assert.deepEqual(absent.details, {missing: [{id: '甲.1', reason: '上级项目还没交回'}]});
+  assert.deepEqual(absent.details, {missing: [{id: '甲.1', reason: '上级项目里还没有交回'}]});
 });
 
 test('带上级结论建项目，同一个请求编号重发，只建一个', async t => {

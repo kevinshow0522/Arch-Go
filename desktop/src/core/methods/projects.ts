@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, conclusionTrouble, definitionOf, staleRefs, submittedContent} from '../basis.ts';
+import {conclusionState, conclusionTrouble, definitionOf, staleRefs, submittedContent, TROUBLE} from '../basis.ts';
 import type {Read, StaleRef} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {ResolvedDef} from '../module-definition.ts';
@@ -27,12 +27,10 @@ export function requireRole(db: DatabaseSync, projectId: string | null, userId: 
   return role;
 }
 
-const NOT_READY = {没有: '还没有交回', 已交回: '还没有确认', 已撤回确认: '的确认已撤回', 需要重看: '需要重看'};
-
 // 这条结论现在不能带给下级的原因；能带是 null
 function whyNotCarried(ctx: Read, projectId: string, id: string, known: Map<string, boolean>): string | null {
   const trouble = conclusionTrouble(ctx, projectId, id);
-  if (trouble) return NOT_READY[trouble];
+  if (trouble) return TROUBLE[trouble];
   return restsOnConfirmed(ctx, projectId, id, known) ? null : '依据的内容还没有确认';
 }
 
@@ -44,7 +42,7 @@ function checkCarried(ctx: Ctx, definition: ResolvedDef, {project_id, conclusion
   }
   if (!conclusions.length) throw new ApiError('invalid', '请至少选一条要带给下级项目的结论。');
   if (new Set(conclusions).size < conclusions.length) throw new ApiError('invalid', '同一条结论选了两次，请每条只选一次。');
-  const {steps} = definitionOf(ctx.db, project_id);
+  const {steps} = definitionOf(ctx, project_id);
   const unknown: string[] = [];
   const known = new Map<string, boolean>();
   const reasons = conclusions.flatMap(id => {
