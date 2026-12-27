@@ -102,22 +102,24 @@ export function readAuthorization(row: Record<string, unknown>): Authorization {
   return {id: String(row.id), material_ids: JSON.parse(String(row.material_ids)), waived: JSON.parse(String(row.waived))};
 }
 
-// 这一步要用的上游，去掉写明跳过的。跳过一步，它写的结论也一起跳过
+// 这一步要用的上游，去掉写明跳过的和没做的按需步骤。去掉一步，它写的结论也一起去掉
 export function neededBy(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef, waived: string[]) {
   const {steps} = definitionOf(ctx.db, projectId);
+  const skipped = (id: string) => waived.includes(id)
+    || (!steps.find(item => item.id === id)!.required && taskOf(ctx.db, projectId, id)!.status === 'todo');
   const listed = step.inputs.conclusions.map(item => item.id);
   const parents = step.inputs.from_parent
     ? ctx.db.prepare('SELECT conclusion AS id, parent_id FROM project_inputs WHERE project_id = ? ORDER BY rowid').all(projectId)
     : [];
   return {
-    steps: step.after.filter(id => !waived.includes(id)).map(id => {
+    steps: step.after.filter(id => !skipped(id)).map(id => {
       const upstream = steps.find(item => item.id === id)!;
       // 列了它的结论，就只用这几条，不算用了整份成果
       return {step: upstream, whole: !upstream.concludes.some(item => listed.includes(item))};
     }),
     conclusions: step.inputs.conclusions
       .map(item => ({...item, writer: steps.find(other => other.concludes.includes(item.id))!.id}))
-      .filter(item => !waived.includes(item.id) && !waived.includes(item.writer)),
+      .filter(item => !waived.includes(item.id) && !skipped(item.writer)),
     parents: parents.map(row => ({id: String(row.id), project_id: String(row.parent_id)}))
       .filter(item => !waived.includes(item.id)),
   };

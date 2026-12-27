@@ -23,14 +23,10 @@ export type Client = {call(method: string, input: Json): Promise<Json>};
 
 export type Actor =
   | {kind: 'user'; user_id: string; name: string}
-  | {kind: 'gpt'; user_id: string; name: string; run_id: string; run_kind: 'work' | 'review'; project_id: string; task_id: string};
+  | {kind: 'gpt'; user_id: string; name: string; run_id: string; run_kind: 'work' | 'review'; project_id: string; task_id: string;
+    token_no: number}; // 和 runs.token_no 相同的才是最新发的那个
 type GptActor = Extract<Actor, {kind: 'gpt'}>;
-export type TokenStore = {
-  issue(actor: Actor): string;
-  verify(token: string): Actor | null;
-  revokeRun(runId: string): void;
-  revokedRun(token: string): string | null; // 作废的 GPT 凭证原来属于哪一轮，只用来说明为什么不能用了
-};
+export type TokenStore = {issue(actor: Actor): string; verify(token: string): Actor | null};
 export type Ctx = {db: DatabaseSync; actor: Actor; now: Date; modules: ModuleSet; tokens: TokenStore; role: Role | null};
 export type MethodDef = {
   name: string;
@@ -58,35 +54,32 @@ const RANK: Record<Role, number> = {只读: 1, 成员: 2, 负责人: 3};
 
 function tokenStore(): TokenStore {
   const actors = new Map<string, Actor>(); // 键是凭证的 SHA-256
-  const revoked = new Map<string, string>();
   const key = (token: string) => createHash('sha256').update(token).digest('hex');
   return {
     issue(actor) {
+      // GPT 凭证有没有作废由库说了算，这里只是不让旧的越积越多：同一个人在同一个任务上只留最新的
+      for (const [id, old] of actors) {
+        if (actor.kind === 'gpt' && old.kind === 'gpt' && old.user_id === actor.user_id && old.task_id === actor.task_id) {
+          actors.delete(id);
+        }
+      }
       const token = randomBytes(32).toString('base64url');
       actors.set(key(token), Object.freeze({...actor}));
       return token;
     },
     verify: token => typeof token === 'string' ? actors.get(key(token)) ?? null : null,
-    revokeRun(runId) {
-      for (const [id, actor] of actors) {
-        if (actor.kind !== 'gpt' || actor.run_id !== runId) continue;
-        actors.delete(id);
-        revoked.set(id, runId);
-      }
-    },
-    revokedRun: token => typeof token === 'string' ? revoked.get(key(token)) ?? null : null,
   };
 }
 
 const badToken = () => new ApiError('forbidden', '凭证无效或已经作废，请重新连接。');
 
-// 这一轮没结束，占用还是它的，而且没过期
+// 这一轮没结束，占用还是它的，没过期，而且没有重新发过凭证
 function checkRun(db: DatabaseSync, actor: GptActor, now: Date): void {
   const active = db.prepare(`
     SELECT 1 FROM runs r JOIN claims c ON c.run_id = r.id AND c.user_id = r.user_id
-    WHERE r.id = ? AND r.kind = ? AND r.user_id = ? AND r.project_id = ? AND r.ended_at IS NULL
-      AND c.task_id = ? AND (r.kind = 'review' OR r.task_id = c.task_id) AND c.expires_at > ?`)
-    .get(actor.run_id, actor.run_kind, actor.user_id, actor.project_id, actor.task_id, now.toISOString());
+    WHERE r.id = ? AND r.kind = ? AND r.user_id = ? AND r.project_id = ? AND r.token_no = ?
+      AND r.ended_at IS NULL AND c.task_id = ? AND (r.kind = 'review' OR r.task_id = c.task_id) AND c.expires_at > ?`)
+    .get(actor.run_id, actor.run_kind, actor.user_id, actor.project_id, actor.token_no, actor.task_id, now.toISOString());
   if (!active) throw whyOver(db, actor.run_id, now) ?? badToken();
 }
 
@@ -176,10 +169,7 @@ export function openService(options: {dbPath: string; modules: ModuleSet; now?: 
 
   function dispatch(token: string, name: string, value: unknown): Json {
     const actor = tokens.verify(token);
-    if (!actor) {
-      const runId = tokens.revokedRun(token);
-      throw (runId && whyOver(db, runId, now())) || badToken();
-    }
+    if (!actor) throw badToken();
     if (actor.kind === 'gpt') checkRun(db, actor, now());
     const def = findMethod(db, actor, name);
     const {requestId, raw, input} = readInput(def, value);

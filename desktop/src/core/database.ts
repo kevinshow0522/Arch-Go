@@ -100,6 +100,7 @@ CREATE TABLE runs (
   started_at TEXT NOT NULL,
   ended_at TEXT,
   end_reason TEXT,
+  token_no INTEGER NOT NULL DEFAULT 0 CHECK (token_no >= 0), -- 这一轮发过几次凭证，只有最后一次的有效
   CHECK (kind <> 'work' OR (task_id IS NOT NULL AND authorization_id IS NOT NULL)),
   CHECK (kind <> 'review' OR point_id IS NOT NULL),
   CHECK (end_reason IS NULL OR ended_at IS NOT NULL)

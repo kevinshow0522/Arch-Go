@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {conclusionState, definitionOf, freezeBasis, neededBy, readAuthorization, staleRefs, taskOf} from '../basis.ts';
-import type {Task} from '../basis.ts';
+import type {Authorization, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {StepDef} from '../module-definition.ts';
 import type {Ctx, MethodDef} from '../service.ts';
@@ -26,16 +26,16 @@ function isLive(db: DatabaseSync, runId: string, now: Date): boolean {
     WHERE r.id = ? AND r.ended_at IS NULL AND c.expires_at > ?`).get(runId, now.toISOString());
 }
 
-// 结束一轮，放开它占的所有任务，凭证作废。已经结束的不再改；早就过期的，原因记为过期。
+// 结束一轮，放开它占的所有任务。每次用凭证都会查这一轮还在不在，所以凭证也随之作废。
+// 已经结束的不再改；早就过期的，原因记为过期。
 // 做包的任务改为“停下了”，还有没答的问题就仍是“等你”；交回时由交回的方法再改成已交回
-export function endRun(ctx: Pick<Ctx, 'db' | 'now' | 'tokens'>, runId: string, reason: string): void {
-  const {db, now, tokens} = ctx;
+export function endRun(ctx: Pick<Ctx, 'db' | 'now'>, runId: string, reason: string): void {
+  const {db, now} = ctx;
   const run = db.prepare('SELECT kind, task_id FROM runs WHERE id = ? AND ended_at IS NULL').get(runId);
   if (!run) return;
   db.prepare('UPDATE runs SET ended_at = ?, end_reason = ? WHERE id = ?')
     .run(now.toISOString(), isLive(db, runId, now) ? reason : EXPIRED, runId);
   db.prepare('DELETE FROM claims WHERE run_id = ?').run(runId);
-  tokens.revokeRun(runId);
   if (run.kind !== 'work') return;
   db.prepare(`
     UPDATE tasks SET status = CASE WHEN EXISTS (
@@ -57,7 +57,7 @@ export function whyOver(db: DatabaseSync, runId: string, now: Date): ApiError | 
   const run = db.prepare('SELECT ended_at, end_reason FROM runs WHERE id = ?').get(runId)!;
   return new ApiError('forbidden', run.ended_at === null || run.end_reason === EXPIRED
     ? '这一轮已经结束，因为有一段时间没有动静。草稿还在，点“继续”就能接着做。'
-    : '这一轮已经结束，不能再写了。请重新开始这一步。');
+    : '这一轮已经结束，不能再写了。草稿还在，要接着做请重新开始这一步。');
 }
 
 const text = z.string().trim().min(1);
@@ -94,6 +94,20 @@ function requireAll(wanted: string[], known: string[], message: string): void {
   if (unknown.length) throw new ApiError('not_found', message, {ids: unknown});
 }
 
+// 最近一份包含这一步的授权
+function latestAuthorization(db: DatabaseSync, projectId: string, stepId: string): Authorization | null {
+  const row = db.prepare(`
+    SELECT * FROM authorizations WHERE project_id = ? AND EXISTS (SELECT 1 FROM json_each(step_ids) WHERE value = ?)
+    ORDER BY rowid DESC LIMIT 1`).get(projectId, stepId);
+  return row ? readAuthorization(row) : null;
+}
+
+// 不是负责人的人再点开始时，沿用负责人写明的跳过。每一步原来跳过的都一样才沿用，免得把一步的跳过带到另一步
+function inheritedWaived(db: DatabaseSync, projectId: string, stepIds: string[]): string[] {
+  const [first, ...rest] = stepIds.map(id => latestAuthorization(db, projectId, id)?.waived ?? []);
+  return rest.every(waived => JSON.stringify(waived) === JSON.stringify(first)) ? first : [];
+}
+
 type Missing = {id: string; reason: string};
 
 // 上游还差什么，一次列全
@@ -107,8 +121,7 @@ function missingUpstream(ctx: Ctx, projectId: string, step: StepDef, waived: str
   for (const {step: upstream, whole} of needed.steps) {
     const task = taskOf(db, projectId, upstream.id)!;
     if (task.submitted_version === null) {
-      const neverStarted = !upstream.required && task.status === 'todo';
-      if (!neverStarted) add(upstream.id, '还没交回');
+      add(upstream.id, '还没交回');
     } else if (whole && upstream.concludes.some(id => conclusionState(ctx, projectId, id) === '已撤回确认')) {
       add(upstream.id, '确认已撤回');
     } else if (isStale(task)) {
@@ -152,10 +165,11 @@ export const runMethods: MethodDef[] = [
       requireAll(waived, [...stepIds, ...steps.flatMap(step => step.concludes),
         ...idsFrom('SELECT conclusion AS id FROM project_inputs WHERE project_id = ?')], '要跳过的步骤或结论不在这个项目里。');
 
+      const effective = role === '负责人' ? waived : inheritedWaived(db, project_id, step_ids);
       const id = randomUUID();
       db.prepare(`INSERT INTO authorizations (id, project_id, step_ids, material_ids, waived, created_by, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, project_id, JSON.stringify(step_ids), JSON.stringify(material_ids), JSON.stringify(waived),
+        .run(id, project_id, JSON.stringify(step_ids), JSON.stringify(material_ids), JSON.stringify(effective),
           actor.user_id, now.toISOString());
       // 正在做的轮次接着做，只是换用新授权
       const repoint = db.prepare("UPDATE runs SET authorization_id = ? WHERE id = ? AND kind = 'work'");
@@ -180,10 +194,7 @@ export const runMethods: MethodDef[] = [
       }
 
       const step = definitionOf(db, project_id).steps.find(item => item.id === step_id)!;
-      const row = db.prepare(`
-        SELECT * FROM authorizations WHERE project_id = ? AND EXISTS (SELECT 1 FROM json_each(step_ids) WHERE value = ?)
-        ORDER BY rowid DESC LIMIT 1`).get(project_id, step_id);
-      const authorization = row ? readAuthorization(row) : null;
+      const authorization = latestAuthorization(db, project_id, step_id);
       const confirmed = step.concludes.filter(id => conclusionState(ctx, project_id, id) === '已确认');
       const missing = [
         ...(authorization ? [] : [{id: step_id, reason: '还没有开工授权'}]),
@@ -212,7 +223,7 @@ export const runMethods: MethodDef[] = [
     },
   },
   {
-    // 不能登记成写方法：写方法的返回值会存进库，凭证就跟着进去了
+    // 会改库，但不能登记成写方法：写方法的返回值会存进库，凭证就跟着进去了
     name: 'openRunToken', who: 'user', write: false, minRole: '成员',
     input: runInput,
     projectOf: projectOfRun,
@@ -221,9 +232,10 @@ export const runMethods: MethodDef[] = [
       const run = ownLiveRun(ctx, run_id);
       // 复核的轮次占着好几个任务，凭证上记第一个
       const claim = db.prepare('SELECT task_id FROM claims WHERE run_id = ? ORDER BY rowid LIMIT 1').get(run_id)!;
-      tokens.revokeRun(run_id);
+      const {token_no} = db.prepare('UPDATE runs SET token_no = token_no + 1 WHERE id = ? RETURNING token_no').get(run_id)!;
       return {token: tokens.issue({kind: 'gpt', user_id: actor.user_id, name: actor.name, run_id,
-        run_kind: run.kind as 'work' | 'review', project_id: String(run.project_id), task_id: String(claim.task_id)})};
+        run_kind: run.kind as 'work' | 'review', project_id: String(run.project_id), task_id: String(claim.task_id),
+        token_no: Number(token_no)})};
     },
   },
   {

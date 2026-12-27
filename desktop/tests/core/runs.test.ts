@@ -39,7 +39,7 @@ async function setup(t: TestContext, options: {typeId?: string} = {}) {
       seedResult(db, project_id, step, payload, o),
     confirm: (step: string, id: string, status?: 'open' | 'confirmed' | 'withdrawn') =>
       seedConfirmation(db, project_id, step, id, status),
-    ctx: () => ({db, now: clock.now, tokens: {revokeRun() {}}}) as unknown as Ctx,
+    ctx: () => ({db, now: clock.now}) as Ctx,
     async gpt(client: Client, run_id: string, service = f.service) {
       return service.connect((await call(client, 'openRunToken', {run_id})).token);
     },
@@ -121,6 +121,25 @@ test('没做的按需步骤不挡后面', async t => {
   assert.deepEqual(missingIds(await rejects(f.start(f.member, 'T5'), 'blocked')), ['T4']);
   await f.stop(f.member, optional.run_id);
   assert.deepEqual(missingIds(await rejects(f.start(f.member, 'T5'), 'blocked')), ['T4']);
+});
+
+test('没做的按需步骤写的结论，也不挡后面、不记进依据', async t => {
+  const f = await setup(t);
+  const definition = JSON.parse(String(f.db.prepare('SELECT definition FROM projects').get()!.definition));
+  const step = (id: string) => definition.steps.find((item: {id: string}) => item.id === id);
+  step('T4').concludes = ['乙.0'];
+  step('T5').inputs.conclusions.push({id: '乙.0', state: '已确认'});
+  f.db.prepare('UPDATE projects SET definition = ?').run(JSON.stringify(definition));
+  f.seed('T3', conclusion('甲.2'));
+  f.confirm('T3', '甲.2');
+  await f.authorize(f.member, ['T4', 'T5']);
+  const {run_id} = await f.start(f.member, 'T5');
+  assert.deepEqual(JSON.parse(String(f.run(run_id).basis)).map((ref: Ref) => ref.id), ['甲.2']);
+  await f.stop(f.member, run_id);
+
+  await f.stop(f.member, (await f.start(f.member, 'T4')).run_id);
+  assert.deepEqual(missing(await rejects(f.start(f.member, 'T5'), 'blocked')),
+    [{id: 'T4', reason: '还没交回'}, {id: '乙.0', reason: '还没交回'}]);
 });
 
 test('确认被撤回的结论不能接着用；负责人可以只跳过这一条', async t => {
@@ -301,7 +320,7 @@ test('移出成员：占用释放，用户凭证和 GPT 凭证都不能再写', 
   assert.equal(liveClaim(f.ctx(), task_id), null);
   assert.equal(f.run(run_id).end_reason, '移出项目');
   assert.equal(f.task('T1').status, 'paused');
-  await rejects(write(gpt), 'forbidden');
+  assert.match((await rejects(write(gpt), 'forbidden')).message, /这一轮已经结束.*草稿还在/);
   for (const attempt of [
     () => f.start(f.member, 'T1'),
     () => f.authorize(f.member, ['T1']),
@@ -358,6 +377,21 @@ test('只有占用者能取凭证；再取一次，上一个作废', async t => 
   await write(second);
 });
 
+test('在另一个服务里重新取凭证，这边的旧凭证也马上作废', async t => {
+  const f = await setup(t);
+  await f.authorize(f.member, ['T1']);
+  const {run_id} = await f.start(f.member, 'T1');
+  const other = f.open();
+  const here = await f.gpt(f.member, run_id);
+  await write(here);
+  const there = await f.gpt(f.connect(other, 'member'), run_id, other);
+  assert.match((await rejects(write(here), 'forbidden')).message, /凭证无效或已经作废/);
+  await write(there);
+  const again = await f.gpt(f.member, run_id);
+  await rejects(write(there), 'forbidden');
+  await write(again);
+});
+
 test('重开服务后，占用者能重新取凭证接着做', async t => {
   const f = await setup(t);
   await f.authorize(f.member, ['T1']);
@@ -388,6 +422,41 @@ test('加了资料再点开始：进行中的轮次换用新授权', async t => 
   assert.equal(f.run(one.run_id).authorization_id, second.authorization_id, '已结束的轮次不动');
 });
 
+test('成员加资料再点开始，负责人写明的跳过照样有效；多带了步骤就不沿用', async t => {
+  const f = await setup(t);
+  const waivedIn = (id: string) => JSON.parse(String(f.db.prepare('SELECT waived FROM authorizations WHERE id = ?').get(id)!.waived));
+  await f.authorize(f.owner, ['T2', 'T3'], {waived: ['T1', 'T2']});
+  const {run_id} = await f.start(f.member, 'T2');
+  const gpt = await f.gpt(f.member, run_id);
+  const material = await f.material('任务书.pdf', 'a');
+  const again = await f.authorize(f.member, ['T2'], {material_ids: [material]});
+  assert.deepEqual(waivedIn(again.authorization_id), ['T1', 'T2']);
+  assert.equal(f.run(run_id).authorization_id, again.authorization_id);
+  await write(gpt);
+  await f.stop(f.member, run_id);
+  const next = await f.start(f.member, 'T2');
+  assert.deepEqual(JSON.parse(String(f.run(next.run_id).basis)).map((ref: Ref) => ref.id), [material]);
+  await f.stop(f.member, next.run_id);
+
+  // 两步现在来自两份授权，但跳过的内容相同，仍然沿用
+  const both = await f.authorize(f.member, ['T2', 'T3']);
+  assert.deepEqual(waivedIn(both.authorization_id), ['T1', 'T2']);
+
+  const wider = await f.authorize(f.member, ['T2', 'T4']);
+  assert.deepEqual(waivedIn(wider.authorization_id), []);
+  assert.deepEqual(missingIds(await rejects(f.start(f.member, 'T2'), 'blocked')), ['T1']);
+
+  // 两步跳过的内容不同，不能混用
+  const mixed = await f.authorize(f.member, ['T2', 'T3']);
+  assert.deepEqual(waivedIn(mixed.authorization_id), []);
+
+  // 负责人自己再点，以这次写的为准
+  await f.authorize(f.owner, ['T2'], {waived: ['T1']});
+  const replaced = await f.authorize(f.owner, ['T2']);
+  assert.deepEqual(waivedIn(replaced.authorization_id), []);
+  await rejects(f.start(f.member, 'T2'), 'blocked');
+});
+
 test('停下自己的，收回别人的', async t => {
   const f = await setup(t);
   await f.authorize(f.member, ['T1']);
@@ -399,12 +468,14 @@ test('停下自己的，收回别人的', async t => {
   await rejects(release(f.member), 'forbidden');
   await f.stop(f.member, first.run_id, '先停一下');
   assert.deepEqual([f.run(first.run_id).end_reason, f.task('T1').status], ['先停一下', 'paused']);
-  assert.match((await rejects(write(gpt), 'forbidden')).message, /这一轮已经结束/);
+  assert.match((await rejects(write(gpt), 'forbidden')).message, /这一轮已经结束.*草稿还在/);
   await f.stop(f.member, first.run_id, '又点一次');
   assert.equal(f.run(first.run_id).end_reason, '先停一下');
 
   const second = await f.start(f.member, 'T1');
+  const released = await f.gpt(f.member, second.run_id);
   await release(f.owner);
+  assert.match((await rejects(write(released), 'forbidden')).message, /这一轮已经结束.*草稿还在/);
   assert.equal(f.run(second.run_id).end_reason, '负责人收回');
   assert.equal(liveClaim(f.ctx(), second.task_id), null);
   await release(f.owner);

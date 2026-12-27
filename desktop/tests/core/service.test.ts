@@ -40,25 +40,21 @@ async function gptRun(f: Fixture, o: {kind?: 'work' | 'review'; step?: string; e
   db.prepare('INSERT INTO claims VALUES (?, ?, ?, ?)')
     .run(task, run, f.users.member, o.expires ?? '2999-01-01T00:00:00.000Z');
   const actor: Actor = {kind: 'gpt', user_id: f.users.member, name: '钱乙', run_id: run, run_kind: kind,
-    project_id: f.projectId, task_id: task};
+    project_id: f.projectId, task_id: task, token_no: 0};
   const methods = METHODS as Map<string, MethodDef>;
-  let revoke = () => {};
   methods.set('testToken', {name: 'testToken', who: 'user', write: false, minRole: null,
-    input: z.strictObject({}), projectOf: () => null, run: ctx => {
-      revoke = () => ctx.tokens.revokeRun(run);
-      return ctx.tokens.issue(actor);
-    }});
+    input: z.strictObject({}), projectOf: () => null, run: ctx => ctx.tokens.issue(actor)});
   const token = await call(f.member, 'testToken');
   methods.delete('testToken');
-  return {client: f.service.connect(token), token, db, run, task, revoke: () => revoke()};
+  return {client: f.service.connect(token), token, db, run, task};
 }
 
 test('没有凭证、凭证写错、凭证已作废：forbidden', async t => {
   const f = await fixture(t);
-  const {client, revoke} = await gptRun(f);
+  const {client, db} = await gptRun(f);
   withMethod(t, {name: 'gpt.get_work_card'});
   assert.equal(await call(client, 'gpt.get_work_card'), null);
-  revoke();
+  db.exec('UPDATE runs SET token_no = token_no + 1');
   await rejects(call(client, 'gpt.get_work_card'), 'forbidden');
   for (const token of ['', 'x'.repeat(43), undefined as any, null as any]) {
     await rejects(call(f.service.connect(token), 'listModules'), 'forbidden');
@@ -171,7 +167,7 @@ test('这一轮已结束、占用过期或被别人接手：forbidden，说明�
   // 同一个任务被另一轮占用
   const next = randomUUID();
   db.prepare(`INSERT INTO runs SELECT ?, project_id, task_id, point_id, kind, authorization_id, basis, user_id,
-    started_at, NULL, NULL FROM runs WHERE id = ?`).run(next, run);
+    started_at, NULL, NULL, 0 FROM runs WHERE id = ?`).run(next, run);
   db.prepare('UPDATE claims SET run_id = ? WHERE task_id = ?').run(next, task);
   await ended();
   db.prepare('UPDATE claims SET run_id = ? WHERE task_id = ?').run(run, task);
