@@ -445,9 +445,23 @@ test('前面的步骤跳过了上级结论：不等它确认，但写在卡上',
   await f.save(f.owner, 'T1', resultOf('T1'), {origin: 'external'});
   await f.deliver('T2');
   const card = await f.showCard(await f.request('P1'));
-  // 本项目也有一条同编号的结论，跳过对两条都有效，所以都写
-  assert.deepEqual([card.blockers, card.open_items],
-    [[], ['前面的「收集」跳过了结论「甲.2」。', '前面的「收集」跳过了上级项目的结论「甲.2」。']]);
+  const skipped = '前面的「收集」跳过了上级项目的结论「甲.2」。';
+  // 本项目也有一条同编号的结论，但它在后面才写，不算跳过
+  assert.deepEqual([card.blockers, card.open_items], [[], [skipped]]);
+  // 上级结论是 T1 在用，T2 也写明跳过了它，同样算
+  await f.authorize('T2', {waived: ['甲.2']});
+  await f.save(f.owner, 'T2', resultOf('T2'), {origin: 'external', expected_version: 1});
+  assert.deepEqual((await f.showCard(await f.request('P1'))).open_items, ['做「判断」时跳过了上级项目的结论「甲.2」。', skipped]);
+});
+
+test('一份授权管两步：只在后一步前面的跳过，不写成前一步跳过了', async t => {
+  const f = await bench(t);
+  await f.deliver('T1');
+  await send(f.owner, 'authorizeWork', {project_id: f.projectId, step_ids: ['T2', 'T5'], material_ids: [], waived: ['T3', '甲.2']});
+  for (const step of ['T2', 'T5']) await f.save(f.owner, step, resultOf(step), {origin: 'external'});
+  assert.deepEqual((await f.showCard(await f.request('P1'))).open_items, []);
+  assert.deepEqual((await f.showCard(await f.request('P3'))).open_items,
+    ['做「收尾」时跳过了「任务」（结论「甲.2」）。', '做「收尾」时跳过了结论「甲.2」。']);
 });
 
 test('同一张卡上有前后两步：前一步跳过了什么只写一次', async t => {

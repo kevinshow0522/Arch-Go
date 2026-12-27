@@ -65,20 +65,24 @@ export function mainlineOf(db: DatabaseSync, def: ResolvedDef, items: Item[]): R
 
 type Conclusion = {id: string; project_id: string};
 
-// 卡上的步骤和它们前面全部步骤写明的跳过，一条不漏，不管中间又跳过了谁、后来有没有补做。
+// 卡上的步骤和它们前面全部步骤写明的跳过，不管中间又跳过了谁、后来有没有补做。
+// 一份授权可以管好几步，所以只去掉根本不在那一步前面的，其余一条不漏。
 // 要算进卡片的摘要，所以只看定义和交回的版本，不看有没有确认
 function skipsBehind(db: DatabaseSync, projectId: string, def: ResolvedDef, items: Item[]): string[] {
   const byId = new Map(def.steps.map(step => [step.id, step]));
-  const parents = db.prepare('SELECT conclusion FROM project_inputs WHERE project_id = ?').all(projectId).map(row => row.conclusion);
-  const listed = (step: StepDef, waived: string[]) => waived.flatMap(id => {
-    const skipped = byId.get(id);
-    const used = skipped?.concludes.filter(item => step.inputs.conclusions.some(input => input.id === item)) ?? [];
-    return [
-      ...skipped ? [`「${skipped.title}」${used.length ? `（结论${used.map(item => `「${item}」`).join('、')}）` : ''}`] : [],
-      ...def.steps.some(item => item.concludes.includes(id)) ? [`结论「${id}」`] : [],
-      ...parents.includes(id) ? [`上级项目的结论「${id}」`] : [],
-    ];
-  });
+  const listed = (step: StepDef, waived: string[]) => {
+    const before = [...upstream(byId, step.id)].map(id => byId.get(id)!);
+    const parents = [step, ...before].flatMap(item => parentInputs(db, projectId, item).map(parent => parent.id));
+    return waived.flatMap(id => {
+      const skipped = before.find(item => item.id === id);
+      const used = skipped?.concludes.filter(item => step.inputs.conclusions.some(input => input.id === item)) ?? [];
+      return [
+        ...skipped ? [`「${skipped.title}」${used.length ? `（结论${used.map(item => `「${item}」`).join('、')}）` : ''}`] : [],
+        ...before.some(item => item.concludes.includes(id)) ? [`结论「${id}」`] : [],
+        ...parents.includes(id) ? [`上级项目的结论「${id}」`] : [],
+      ];
+    });
+  };
 
   const onCard = versionsOn(db, def, items);
   const behind = new Set(onCard.flatMap(({step}) => [...upstream(byId, step.id)]));
