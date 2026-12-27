@@ -274,14 +274,15 @@ for (const user of ['T1', 'T2']) test(`用到的上级结论没确认前，也�
   await f.confirm(confirmation_id);
 });
 
-test('负责人写明跳过的上游不拦确认，但写在卡上；和这一步无关的跳过不写', async t => {
+test('负责人写明跳过的上游不拦确认，但每一条都写在卡上', async t => {
   const f = await bench(t);
   const round = await f.round('T3', {waived: ['T2', '甲.1', 'T1']});
   await round.draft(resultOf('T3'));
   await round.submit();
   const second = await f.request('P2');
   const card = await f.showCard(second);
-  assert.deepEqual([card.can_confirm, card.open_items], [true, ['做「任务」时跳过了「判断」。', '做「任务」时跳过了结论「甲.1」。']]);
+  assert.deepEqual([card.can_confirm, card.open_items], [true,
+    ['做「任务」时跳过了「判断」（结论「甲.1」）。', '做「任务」时跳过了结论「甲.1」。', '做「任务」时跳过了「收集」。']]);
   await f.confirm(second);
 
   // 用户在这一版上改，跳过照样沿用，不看后来的授权
@@ -306,7 +307,7 @@ test('跳过跟着版本走：交回以后才写明的跳过，不改变卡上�
   // 重新登记一次，才用上新写明的跳过
   await external(1);
   const next = await f.showCard(await f.request('P2'));
-  assert.deepEqual([next.blockers, next.open_items], [[], ['做「任务」时跳过了「判断」。']]);
+  assert.deepEqual([next.blockers, next.open_items], [[], ['做「任务」时跳过了「判断」（结论「甲.1」）。']]);
 });
 
 test('存过草稿以后改了跳过：要再存一次草稿才能交回', async t => {
@@ -400,6 +401,95 @@ for (const skipper of ['T3', 'T2']) {
   });
 }
 
+test('写明跳过的每一条都写在卡上，藏在别的跳过后面的也写', async t => {
+  const f = await bench(t, {modules: farInput(t)});
+  await f.save(f.owner, 'T1', {...resultOf('T1'), conclusions: {'甲.0': {summary: '现状'}}});
+  await f.authorize('T3', {waived: ['T2', 'T1']});
+  await f.save(f.owner, 'T3', resultOf('T3'), {origin: 'external'});
+  const card = await f.request('P2');
+  const {open_items} = await f.showCard(card);
+  assert.deepEqual(open_items, ['做「任务」时跳过了「判断」（结论「甲.1」）。', '做「任务」时跳过了「收集」（结论「甲.0」）。']);
+  await f.confirm(card);
+  assert.deepEqual((await f.showCard(card)).open_items, open_items);
+});
+
+test('更前面的步骤跳过了什么也都写，不管中间又跳过了谁', async t => {
+  const modules = moduleVariant(t, (step, definition) => {
+    step('T1').concludes = ['甲.0'];
+    step('T4').inputs.conclusions.push({id: '甲.0', state: '已交回'});
+    step('T5').after = ['T4'];
+    step('T5').inputs.conclusions = [];
+    definition.confirm_points.unshift({id: 'P0', title: '确认现状', conclusions: ['甲.0']});
+    definition.types = [];
+  });
+  const f = await bench(t, {modules});
+  await f.authorize('T2', {waived: ['T1']});
+  await f.authorize('T4', {waived: ['T3', 'T1']});
+  for (const step of ['T2', 'T4']) await f.save(f.owner, step, resultOf(step), {origin: 'external'});
+  await f.deliver('T5');
+  const card = await f.request('P3');
+  const skipped = ['前面的「判断」跳过了「收集」。', '前面的「补充」跳过了「任务」（结论「甲.2」）。', '前面的「补充」跳过了「收集」（结论「甲.0」）。'];
+  assert.deepEqual((await f.showCard(card)).open_items, skipped);
+  // 隔在跳过的步骤后面的那一步换了跳过，打开的卡也作废
+  await f.authorize('T2');
+  await f.save(f.owner, 'T2', resultOf('T2'), {origin: 'external', expected_version: 1});
+  await rejects(f.confirm(card), 'changed');
+  assert.deepEqual((await f.showCard(await f.request('P3'))).open_items, skipped.slice(1));
+});
+
+test('前面的步骤跳过了上级结论：不等它确认，但写在卡上', async t => {
+  const f = await bench(t);
+  const {project_id: parent} = await send(f.owner, 'createProject', {name: '上级项目', module_id: 'k-test', type_id: null});
+  f.db.prepare("INSERT INTO project_inputs VALUES (?, '甲.2', ?)").run(f.projectId, parent);
+  await f.authorize('T1', {waived: ['甲.2']});
+  await f.save(f.owner, 'T1', resultOf('T1'), {origin: 'external'});
+  await f.deliver('T2');
+  const card = await f.showCard(await f.request('P1'));
+  // 本项目也有一条同编号的结论，跳过对两条都有效，所以都写
+  assert.deepEqual([card.blockers, card.open_items],
+    [[], ['前面的「收集」跳过了结论「甲.2」。', '前面的「收集」跳过了上级项目的结论「甲.2」。']]);
+});
+
+test('同一张卡上有前后两步：前一步跳过了什么只写一次', async t => {
+  const modules = moduleVariant(t, (_, definition) => {
+    definition.confirm_points.splice(0, 2, {id: 'P1', title: '一起确认', conclusions: ['甲.1', '甲.2'], mainline: {'甲.1': ['1'], '甲.2': ['2']}});
+    definition.types = [];
+  });
+  const f = await bench(t, {modules});
+  await f.authorize('T2', {waived: ['T1']});
+  await f.save(f.owner, 'T2', resultOf('T2'), {origin: 'external'});
+  await f.deliver('T3');
+  assert.deepEqual((await f.showCard(await f.request('P1'))).open_items, ['做「判断」时跳过了「收集」。']);
+});
+
+for (const skipped of [false, true]) {
+  test(`用了隔几步的表，表前面的结论也要先确认${skipped ? '；做表的步骤写明跳过了就不等，但写在卡上' : ''}`, async t => {
+    const modules = moduleVariant(t, (step, definition) => {
+      const extra = {...structuredClone(step('T1')), id: 'T0', title: '摸底', concludes: ['甲.0'], output: {}};
+      definition.steps.unshift(extra);
+      step('T1').after = ['T0'];
+      step('T3').inputs.tables = ['清单'];
+      definition.confirm_points.unshift({id: 'P0', title: '确认现状', conclusions: ['甲.0']});
+      definition.types = [];
+    });
+    const f = await bench(t, {modules});
+    await f.save(f.owner, 'T0', {...resultOf('T0'), conclusions: {'甲.0': {summary: '现状'}}});
+    await f.authorize('T1', {waived: skipped ? ['T0'] : []});
+    await f.save(f.owner, 'T1', resultOf('T1'), {origin: 'external'});
+    await f.authorize('T3', {waived: ['T2']});
+    await f.save(f.owner, 'T3', resultOf('T3'), {origin: 'external'});
+    const card = await f.request('P2');
+    const {blockers, open_items} = await f.showCard(card);
+    assert.deepEqual(blockers, skipped ? [] : ['前面的结论「甲.0」还没有确认。']);
+    assert.deepEqual(open_items, ['做「任务」时跳过了「判断」（结论「甲.1」）。', ...skipped ? ['前面的「收集」跳过了「摸底」。'] : []]);
+    if (!skipped) {
+      await rejects(f.confirm(card), 'blocked');
+      await f.confirm(await f.request('P0'));
+    }
+    await f.confirm(card);
+  });
+}
+
 test('整份用到的上游写的结论，中间的步骤跳过了也要先确认', async t => {
   const modules = moduleVariant(t, (step, definition) => {
     step('T1').concludes = ['甲.0'];
@@ -464,7 +554,7 @@ test('中间不写结论的步骤后来才写明跳过：打开的卡作废，�
   assert.equal((await f.showCard(card)).status, 'outdated');
   await rejects(f.confirm(card), 'changed');
   const next = await f.showCard(await f.request('P3'));
-  assert.deepEqual([next.blockers, next.open_items], [[], ['前面的「补充」跳过了「任务」。']]);
+  assert.deepEqual([next.blockers, next.open_items], [[], ['前面的「补充」跳过了「任务」（结论「甲.2」）。']]);
 });
 
 for (const decision of ['确认', '退回']) {
@@ -476,7 +566,7 @@ for (const decision of ['确认', '退回']) {
     await f.save(f.owner, 'T5', {...resultOf('T5'), questions: ['面积待核']});
     const card = await f.request('P3');
     const {open_items} = await f.showCard(card);
-    assert.deepEqual(open_items, ['面积待核', '前面的「补充」跳过了「任务」。']);
+    assert.deepEqual(open_items, ['面积待核', '前面的「补充」跳过了「任务」（结论「甲.2」）。']);
     await (decision === '确认' ? f.confirm(card) : giveBack(f, card, ['T5']));
     await register([], 1);
     assert.deepEqual((await f.showCard(card)).open_items, open_items);

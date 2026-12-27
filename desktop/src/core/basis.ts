@@ -129,23 +129,6 @@ export function neverStarted(ctx: Read, taskId: string, step: StepDef): boolean 
       WHERE c.task_id = :task AND c.expires_at > :now AND r.ended_at IS NULL`).get({task: taskId, now: ctx.now.toISOString()});
 }
 
-// 定义里这一步直接要用的本项目上游，不管有没有跳过
-function directUpstream(steps: StepDef[], step: StepDef) {
-  const listed = step.inputs.conclusions.map(item => item.id);
-  const before = upstream(new Map(steps.map(item => [item.id, item])), step.id);
-  return {
-    // 紧接着的上一步，和隔了几步、但用到它的表的。
-    // 列了它的结论，就只用这几条，不算用了整份成果；用了它的表就算，不然表改了没人知道
-    steps: steps.filter(item => before.has(item.id)).flatMap(item => {
-      const usesTable = step.inputs.tables.some(table => Object.hasOwn(item.output.tables, table));
-      if (!usesTable && !step.after.includes(item.id)) return [];
-      return [{step: item, whole: usesTable || !item.concludes.some(id => listed.includes(id))}];
-    }),
-    conclusions: step.inputs.conclusions
-      .map(item => ({...item, writer: steps.find(other => other.concludes.includes(item.id))!.id})),
-  };
-}
-
 export function parentInputs(db: DatabaseSync, projectId: string, step: StepDef): {id: string; project_id: string}[] {
   if (!step.inputs.from_parent) return [];
   return db.prepare('SELECT conclusion, parent_id FROM project_inputs WHERE project_id = ? ORDER BY rowid').all(projectId)
@@ -157,21 +140,21 @@ export function neededBy(ctx: Read, projectId: string, step: StepDef, waived: st
   const {steps} = definitionOf(ctx.db, projectId);
   const skipped = (id: string) => waived.includes(id)
     || neverStarted(ctx, taskOf(ctx.db, projectId, id)!.id, steps.find(item => item.id === id)!);
-  const direct = directUpstream(steps, step);
+  const listed = step.inputs.conclusions.map(item => item.id);
+  const before = upstream(new Map(steps.map(item => [item.id, item])), step.id);
   return {
-    steps: direct.steps.filter(item => !skipped(item.step.id)),
-    conclusions: direct.conclusions.filter(item => !waived.includes(item.id) && !skipped(item.writer)),
+    // 紧接着的上一步，和隔了几步、但用到它的表的。
+    // 列了它的结论，就只用这几条，不算用了整份成果；用了它的表就算，不然表改了没人知道
+    steps: steps.filter(item => before.has(item.id) && !skipped(item.id)).flatMap(item => {
+      const usesTable = step.inputs.tables.some(table => Object.hasOwn(item.output.tables, table));
+      if (!usesTable && !step.after.includes(item.id)) return [];
+      return [{step: item, whole: usesTable || !item.concludes.some(id => listed.includes(id))}];
+    }),
+    conclusions: step.inputs.conclusions
+      .map(item => ({...item, writer: steps.find(other => other.concludes.includes(item.id))!.id}))
+      .filter(item => !waived.includes(item.id) && !skipped(item.writer)),
     parents: parentInputs(ctx.db, projectId, step).filter(item => !waived.includes(item.id)),
   };
-}
-
-// 写明跳过的里面，这一步本来直接要用的，写成给人看的名字。一份授权可以管好几步，别的步骤才用的不算
-export function skippedNames(ctx: Read, projectId: string, step: StepDef, waived: string[]): string[] {
-  const {steps, conclusions} = directUpstream(definitionOf(ctx.db, projectId).steps, step);
-  const names = new Map(steps.map(item => [item.step.id, `「${item.step.title}」`]));
-  for (const {id} of parentInputs(ctx.db, projectId, step)) names.set(id, `上级项目的结论「${id}」`);
-  for (const {id} of conclusions) names.set(id, `结论「${id}」`);
-  return waived.flatMap(id => names.get(id) ?? []);
 }
 
 // basis_acks.ref_key 的写法

@@ -156,6 +156,30 @@ export function upstream(steps: Map<string, StepDef>, id: string): Set<string> {
   return seen;
 }
 
+// 互相等着对方先确认的确认点，一圈一组。
+// 一个确认点要等另一个，是因为它的步骤前面有步骤写了归那个确认点的结论。步骤本身不能成环
+function waitingCircles(steps: Map<string, StepDef>, points: ConfirmPoint[]): string[][] {
+  const pointsOf = (step: StepDef) => points.filter(point => step.concludes.some(id => point.conclusions.includes(id)));
+  const waits = new Map(points.map(point => [point.id, new Set<string>()]));
+  for (const step of steps.values()) {
+    const before = [...upstream(steps, step.id)].flatMap(id => pointsOf(steps.get(id)!));
+    for (const point of pointsOf(step)) {
+      for (const other of before) if (other.id !== point.id) waits.get(point.id)!.add(other.id);
+    }
+  }
+  const reach = (id: string, seen = new Set<string>()): Set<string> => {
+    for (const next of waits.get(id)!) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      reach(next, seen);
+    }
+    return seen;
+  };
+  const circles = points.filter(point => reach(point.id).has(point.id))
+    .map(point => points.map(item => item.id).filter(id => id === point.id || (reach(point.id).has(id) && reach(id).has(point.id))));
+  return circles.filter((circle, index) => circles.findIndex(other => other[0] === circle[0]) === index);
+}
+
 // 整体检查一份套用好的定义，返回全部问题
 function check(def: ResolvedDef, skillRoots: string[]): string[] {
   const problems: string[] = [];
@@ -218,6 +242,11 @@ function check(def: ResolvedDef, skillRoots: string[]): string[] {
     }
   }
 
+  if (!inCycle.size) {
+    for (const circle of waitingCircles(steps, points)) {
+      problems.push(`确认点 ${circle.join('、')}：互相等着对方先确认，哪个都确认不了`);
+    }
+  }
   const confirmed = points.flatMap(point => point.conclusions);
   for (const [id, step] of writers) {
     if (!confirmed.includes(id)) problems.push(`步骤 ${step}：结论「${id}」没有确认点`);

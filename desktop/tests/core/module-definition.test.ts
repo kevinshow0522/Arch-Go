@@ -225,6 +225,20 @@ const cases: [string, (d: any) => void, RegExp[]][] = [
     d.confirm_points.splice(1, 1);
     d.confirm_points[0].mainline['甲.2'] = ['2', '1'];
   }, [/P1/, /「1」/]],
+  ['确认点互相等着', d => {
+    d.steps[0].concludes = ['甲.0'];
+    d.confirm_points[1].conclusions.push('甲.0');
+    d.types = [];
+  }, [/确认点 P1、P2/, /互相等/]],
+  ['确认点绕一圈互相等着', d => {
+    d.steps[0].concludes = ['甲.0'];
+    d.confirm_points[2].conclusions.push('甲.0');
+    d.types = [];
+  }, [/确认点 P1、P2、P3/, /互相等/]],
+  ['套上项目类型后，确认点才互相等着', d => {
+    d.types[0].add_confirm_points[0].conclusions.push('乙.9');
+    d.types[0].add_steps.push({...structuredClone(d.steps[4]), id: 'T9', after: ['T2'], concludes: ['乙.9'], inputs: {}, place_after: 'T4'});
+  }, [/类型 改造 确认点 P1、P0/, /互相等/]],
   ['确认点要确认没人写的结论', d => { d.confirm_points[0].conclusions.push('丙.1'); }, [/丙\.1/]],
   ['步骤编号重复', d => { d.steps[4].id = 'T4'; }, [/T4/, /重复/]],
   ['章节不存在', d => { d.steps[0].chapter = '丙'; }, [/丙/, /T1/]],
@@ -239,6 +253,17 @@ for (const [name, patch, messages] of cases) {
     for (const expected of messages) assert.match(message, expected);
   });
 }
+
+test('互相等着的确认点只报一次；步骤本身成环时只报步骤', () => {
+  const circles = (patch: (d: any) => void) =>
+    (broken(patch).details as {problems: string[]}).problems.filter(problem => problem.includes('互相等')).length;
+  assert.equal(circles(d => {
+    d.steps[0].concludes = ['甲.0'];
+    d.confirm_points[1].conclusions.push('甲.0');
+    d.types = [];
+  }), 1);
+  assert.equal(circles(d => { d.steps[0].after = ['T3']; }), 0);
+});
 
 test('一次列出全部问题', () => {
   const error = broken(d => {

@@ -1,9 +1,10 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {conclusionState, currentRef, currentUpstream, definitionOf, describeStale, digest, neededBy, neverStarted, parentInputs, refKey,
-  skippedNames, staleRefs, taskOf, versionAt} from './basis.ts';
+  staleRefs, taskOf, versionAt} from './basis.ts';
 import type {Read, Ref, Task} from './basis.ts';
 import type {Json} from './errors.ts';
 import {liveClaim} from './methods/runs.ts';
+import {upstream} from './module-definition.ts';
 import type {ConfirmPoint, ResolvedDef, StepDef} from './module-definition.ts';
 import {mainlineColumns} from './result-schema.ts';
 
@@ -64,58 +65,67 @@ export function mainlineOf(db: DatabaseSync, def: ResolvedDef, items: Item[]): R
 
 type Conclusion = {id: string; project_id: string};
 
-// 从卡上的步骤往前看：哪些结论要先确认，跳过了什么要写在卡上。
-// 卡上的步骤自己要用的结论，不管中间的步骤跳过了什么，都要确认。
-// 其余的一步步往前找，碰到写明跳过的就停；每一步写明的跳过，只管它前面的。没做的按需步骤写的结论不算，它前面的照算。
-// skips 要算进卡片的摘要，所以只看定义和交回的版本，不看有没有做、有没有确认
-function lookBack(ctx: Read, projectId: string, def: ResolvedDef, items: Item[]): {conclusions: Conclusion[]; skips: string[]} {
+// 卡上的步骤和它们前面全部步骤写明的跳过，一条不漏，不管中间又跳过了谁、后来有没有补做。
+// 要算进卡片的摘要，所以只看定义和交回的版本，不看有没有确认
+function skipsBehind(db: DatabaseSync, projectId: string, def: ResolvedDef, items: Item[]): string[] {
+  const byId = new Map(def.steps.map(step => [step.id, step]));
+  const parents = db.prepare('SELECT conclusion FROM project_inputs WHERE project_id = ?').all(projectId).map(row => row.conclusion);
+  const listed = (step: StepDef, waived: string[]) => waived.flatMap(id => {
+    const skipped = byId.get(id);
+    const used = skipped?.concludes.filter(item => step.inputs.conclusions.some(input => input.id === item)) ?? [];
+    return [
+      ...skipped ? [`「${skipped.title}」${used.length ? `（结论${used.map(item => `「${item}」`).join('、')}）` : ''}`] : [],
+      ...def.steps.some(item => item.concludes.includes(id)) ? [`结论「${id}」`] : [],
+      ...parents.includes(id) ? [`上级项目的结论「${id}」`] : [],
+    ];
+  });
+
+  const onCard = versionsOn(db, def, items);
+  const behind = new Set(onCard.flatMap(({step}) => [...upstream(byId, step.id)]));
+  return [...new Set([
+    ...onCard.flatMap(({step, waived}) => listed(step, waived).map(name => `做「${step.title}」时跳过了${name}。`)),
+    ...def.steps.filter(step => behind.has(step.id) && !onCard.some(item => item.step.id === step.id)).flatMap(step => {
+      const task = taskOf(db, projectId, step.id)!;
+      if (task.submitted_version === null) return [];
+      return listed(step, versionAt(db, task.id, task.submitted_version).waived).map(name => `前面的「${step.title}」跳过了${name}。`);
+    }),
+  ])];
+}
+
+// 确认这张卡之前，要先确认的结论。卡上的步骤自己要用的，不管中间的步骤跳过了什么，都要确认。
+// 其余的从它们直接要用的步骤一步步往前找，碰到写明跳过的就停；每一步写明的跳过，只管它前面的。
+// 没做的按需步骤写的结论不算，它前面的照算
+function neededConclusions(ctx: Read, projectId: string, def: ResolvedDef, items: Item[]): Conclusion[] {
   const {db} = ctx;
   const found = new Map<string, Conclusion>();
-  const skips = new Set<string>();
   const seen = new Set<string>();
-  const mustConfirm = (item: Conclusion) => found.set(`${item.project_id}:${item.id}`, item);
-  const onCard = new Set(items.map(item => item.step_id));
-  const addSkip = (step: StepDef, name: string) =>
-    skips.add(onCard.has(step.id) ? `做「${step.title}」时跳过了${name}。` : `前面的「${step.title}」跳过了${name}。`);
+  const add = (item: Conclusion) => found.set(`${item.project_id}:${item.id}`, item);
 
-  // skippers：跳过的编号 → 写明跳过它的步骤
-  const visit = (step: StepDef, skippers: Map<string, StepDef>) => {
-    for (const id of step.after) {
-      const before = def.steps.find(item => item.id === id)!;
-      const skipper = skippers.get(id);
-      if (skipper) {
-        addSkip(skipper, `「${before.title}」`);
-        continue;
-      }
-      const key = JSON.stringify([id, [...skippers].map(([skipped, by]) => [skipped, by.id]).sort()]);
-      if (seen.has(key)) continue;
-      seen.add(key);
-
-      const task = taskOf(db, projectId, id)!;
-      const waived = task.submitted_version === null ? [] : versionAt(db, task.id, task.submitted_version).waived;
-      for (const name of skippedNames(ctx, projectId, before, waived)) addSkip(before, name);
-      const further = new Map([...waived.map(item => [item, before] as const), ...skippers]);
-      const started = !neverStarted(ctx, task.id, before);
-      const take = (item: Conclusion, by: Map<string, StepDef>, name: string) => {
-        const skippedBy = by.get(item.id);
-        if (skippedBy) addSkip(skippedBy, name);
-        else if (started) mustConfirm(item);
-      };
-      for (const conclusion of before.concludes) take({id: conclusion, project_id: projectId}, skippers, `结论「${conclusion}」`);
-      for (const parent of parentInputs(db, projectId, before)) take(parent, further, `上级项目的结论「${parent.id}」`);
-      visit(before, further);
+  const visit = (id: string, waived: string[]) => {
+    const key = JSON.stringify([id, [...waived].sort()]);
+    if (waived.includes(id) || seen.has(key)) return;
+    seen.add(key);
+    const step = def.steps.find(item => item.id === id)!;
+    const task = taskOf(db, projectId, id)!;
+    const own = task.submitted_version === null ? [] : versionAt(db, task.id, task.submitted_version).waived;
+    const further = [...new Set([...waived, ...own])];
+    if (!neverStarted(ctx, task.id, step)) {
+      step.concludes.filter(item => !waived.includes(item)).forEach(item => add({id: item, project_id: projectId}));
+      parentInputs(db, projectId, step).filter(item => !further.includes(item.id)).forEach(add);
     }
+    for (const before of step.after) visit(before, further);
   };
 
   for (const {step, waived} of versionsOn(db, def, items)) {
-    for (const name of skippedNames(ctx, projectId, step, waived)) addSkip(step, name);
     const needed = neededBy(ctx, projectId, step, waived);
-    const written = needed.steps.filter(item => item.whole).flatMap(item => item.step.concludes).filter(id => !waived.includes(id));
-    for (const id of [...needed.conclusions.map(item => item.id), ...written]) mustConfirm({id, project_id: projectId});
-    needed.parents.forEach(mustConfirm);
-    visit(step, new Map(waived.map(id => [id, step])));
+    const whole = needed.steps.filter(item => item.whole).map(item => item.step);
+    const written = whole.flatMap(item => item.concludes).filter(id => !waived.includes(id));
+    for (const id of [...needed.conclusions.map(item => item.id), ...written]) add({id, project_id: projectId});
+    needed.parents.forEach(add);
+    // 隔了几步、但用到它的表的，不在 after 里，也要从它往前找
+    for (const id of new Set([...step.after, ...whole.map(item => item.id)])) visit(id, waived);
   }
-  return {conclusions: [...found.values()], skips: [...skips]};
+  return [...found.values()];
 }
 
 // 卡片上的内容、它的依据、现在要用的上游和跳过了什么合起来的摘要，变了就要重新看。
@@ -136,7 +146,7 @@ export function fingerprintOf(ctx: Read, point: Point): string {
       return {step_id: step.id, waived, refs: basis.map(ref => show(ref, currentRef(ctx, ref))),
         upstream: currentUpstream(ctx, point.project_id, step, waived).map(ref => show(ref, ref))};
     }),
-    skips: lookBack(ctx, point.project_id, point.def, items).skips.sort(),
+    skips: skipsBehind(db, point.project_id, point.def, items).sort(),
     mainline: mainlineOf(db, point.def, items),
   });
 }
@@ -156,7 +166,7 @@ export function whyNotReady(ctx: Read, point: Point): string[] {
 // 前面的都要先确认；同一张卡上的一起确认，不用等
 function unconfirmedUpstream(ctx: Read, point: Point): string[] {
   const items = itemsOf(point);
-  return lookBack(ctx, point.project_id, point.def, items).conclusions.flatMap(({id, project_id}) => {
+  return neededConclusions(ctx, point.project_id, point.def, items).flatMap(({id, project_id}) => {
     const ours = project_id === point.project_id;
     if ((ours && items.some(item => item.conclusion === id)) || conclusionState(ctx, project_id, id) === '已确认') return [];
     return [`${ours ? '前面' : '上级项目'}的结论「${id}」还没有确认。`];
@@ -189,7 +199,7 @@ export function openItems(ctx: Read, card: CardRow): string[] {
   if (card.open_items) return card.open_items;
   const def = definitionOf(ctx.db, card.project_id);
   const questions = versionsOn(ctx.db, def, card.items).flatMap(({result}) => result.questions);
-  return [...questions, ...lookBack(ctx, card.project_id, def, card.items).skips];
+  return [...questions, ...skipsBehind(ctx.db, card.project_id, def, card.items)];
 }
 
 // 内容没变过的最近一次复核；已经决定的卡，只认决定时看到的那次，以后存的都不算
