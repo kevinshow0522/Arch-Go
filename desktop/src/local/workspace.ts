@@ -1,0 +1,210 @@
+// 只有这里知道项目文件夹在本机的什么位置。报错里不带路径。
+import {createHash, randomUUID} from 'node:crypto';
+import {constants, createReadStream, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
+  writeFileSync} from 'node:fs';
+import type {Stats} from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {safeRecordFile} from '../../../workflow/kigaga-workflow-v0.3/src/workflow-records.mjs';
+import {ApiError} from '../core/errors.ts';
+
+const MATERIALS = '项目资料';
+const AREAS = [MATERIALS, '工作文件', '成果输出'];
+
+export type Workspace = {
+  bind(projectId: string, folder: string): Promise<void>;
+  importFile(projectId: string, source: string): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
+  locate(projectId: string, relPath: string, sha256: string): Promise<{state: '正常' | '找不到' | '内容变了'; path: string | null}>;
+};
+
+const sameName = (name: string) => name.normalize('NFC').toLowerCase();
+
+// 没有这个东西时返回 null；读不了之类的错照常抛出
+function statOrNull(file: string, stat: (file: string) => Stats = lstatSync): Stats | null {
+  try {
+    return stat(file);
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code!)) return null;
+    throw error;
+  }
+}
+
+// child 就是 parent，或者在它里面
+function inside(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+function requireFolder(folder: string): string {
+  if (!statOrNull(folder, statSync)?.isDirectory()) {
+    throw new ApiError('not_found', '找不到项目文件夹。如果它在移动硬盘上，请先接好；如果搬了地方，请重新选一次。');
+  }
+  return folder;
+}
+
+async function hashFile(file: string): Promise<{sha256: string; size: number}> {
+  const hash = createHash('sha256');
+  let size = 0;
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk);
+    size += chunk.length;
+  }
+  return {sha256: hash.digest('hex'), size};
+}
+
+// 系统报错里有本机路径，换成自己的话
+async function guard<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError('invalid', '文件没有处理成。请关掉正在使用它的程序，检查能不能读写，再试一次。');
+  }
+}
+
+// 一个进程里的导入排队做，同时导入同名文件才不会抢同一个名字
+let queue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const result = queue.then(run);
+  queue = result.catch(() => {});
+  return result;
+}
+
+// 资料区里同名（含“名字 (2)”这种）且内容一样的文件直接用；否则复制一份，起一个没人用的名字
+async function copyIn(area: string, source: string, name: string, sha256: string, size: number): Promise<string> {
+  const {name: stem, ext} = path.parse(name);
+  const numbered = (n: number) => n === 1 ? name : `${stem} (${n})${ext}`;
+  const isVariant = (other: string) => {
+    const n = Number(/ \((\d+)\)$/.exec(path.parse(other).name)?.[1]);
+    return sameName(other) === sameName(name) || (n > 1 && sameName(other) === sameName(numbered(n)));
+  };
+  const existing = await fs.readdir(area);
+  for (const other of existing.filter(isVariant)) {
+    const file = path.join(area, other);
+    const stat = statOrNull(file);
+    if (stat?.isFile() && stat.size === size && (await hashFile(file)).sha256 === sha256) return other;
+  }
+  const taken = new Set(existing.map(sameName));
+  for (let n = 1; ; n++) {
+    const target = numbered(n);
+    if (taken.has(sameName(target))) continue;
+    const file = path.join(area, target);
+    try {
+      await fs.copyFile(source, file, constants.COPYFILE_EXCL);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      throw error;
+    }
+    let copied = null;
+    try {
+      copied = await hashFile(file);
+    } finally {
+      if (copied?.sha256 !== sha256) rmSync(file, {force: true});
+    }
+    if (copied.sha256 !== sha256) throw new ApiError('changed', '复制出来的文件和原文件不一样，没有导入。请再试一次。');
+    return target;
+  }
+}
+
+export function openWorkspace(dataDir: string): Workspace {
+  const record = path.join(dataDir, 'folders.json');
+
+  // 项目编号 → 文件夹。读不懂时报错，不能当成空的再盖掉
+  function readFolders(): Map<string, string> {
+    let text: string;
+    try {
+      text = readFileSync(record, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
+      throw error;
+    }
+    try {
+      const value = JSON.parse(text);
+      if (value && typeof value === 'object' && !Array.isArray(value)
+        && Object.values(value).every(folder => typeof folder === 'string' && path.isAbsolute(folder))) {
+        return new Map(Object.entries(value as Record<string, string>));
+      }
+    } catch {
+      // 和内容不对一样处理
+    }
+    throw new ApiError('invalid', '记录项目文件夹位置的文件坏了，没有改动它。请先把它备份出来，再处理。');
+  }
+
+  function writeFolders(folders: Map<string, string>): void {
+    mkdirSync(dataDir, {recursive: true});
+    const temp = `${record}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(temp, JSON.stringify(Object.fromEntries(folders), null, 2), {flush: true});
+      renameSync(temp, record);
+    } finally {
+      rmSync(temp, {force: true});
+    }
+  }
+
+  function folderOf(projectId: string): string {
+    const folder = readFolders().get(projectId);
+    if (folder === undefined) throw new ApiError('not_found', '这个项目还没有选本机文件夹。');
+    return requireFolder(folder);
+  }
+
+  // 中间不能有 await：读出、检查、写回要一口气做完
+  function bindNow(projectId: string, chosen: string): void {
+    if (!path.isAbsolute(chosen)) throw new ApiError('invalid', '请选一个完整的文件夹位置。');
+    const folder = realpathSync(requireFolder(chosen));
+    const folders = readFolders();
+    for (const [other, taken] of folders) {
+      if (other !== projectId && (inside(taken, folder) || inside(folder, taken))) {
+        throw new ApiError('blocked', '这个文件夹和另一个项目的文件夹重在一起了，请另选一个。');
+      }
+    }
+    const before = folders.get(projectId);
+    const moved = before !== undefined && path.relative(before, folder) !== '';
+    const missing = AREAS.filter(area => !statOrNull(path.join(folder, area)));
+    if (moved && missing.length) {
+      throw new ApiError('blocked', '这个文件夹里没有原来的项目资料、工作文件和成果输出。请选搬过去的那个项目文件夹。', {missing});
+    }
+    if (AREAS.some(area => !missing.includes(area) && !statOrNull(path.join(folder, area))!.isDirectory())) {
+      throw new ApiError('invalid', '这个文件夹里的项目资料、工作文件或成果输出不是普通文件夹，请另选一个。');
+    }
+    for (const area of missing) mkdirSync(path.join(folder, area));
+    folders.set(projectId, folder);
+    writeFolders(folders);
+  }
+
+  return {
+    bind: (projectId, folder) => guard(async () => bindNow(projectId, folder)),
+
+    importFile: (projectId, source) => guard(() => inTurn(async () => {
+      const area = path.join(folderOf(projectId), MATERIALS);
+      const stat = statOrNull(source);
+      if (!stat) throw new ApiError('not_found', '找不到要导入的文件。');
+      if (!stat.isFile()) throw new ApiError('invalid', '只能导入文件，不能导入文件夹或快捷链接。');
+      const name = path.basename(source);
+      if (!safeRecordFile(`${MATERIALS}/${name}`) || name.includes('\\')) {
+        throw new ApiError('invalid', '文件名里有不能用的字符，请改名后再导入。');
+      }
+      if (!statOrNull(area)) mkdirSync(area);
+      const {sha256, size} = await hashFile(source);
+      const realArea = realpathSync(area);
+      const realSource = realpathSync(source);
+      const inPlace = inside(realArea, realSource);
+      const rel = inPlace
+        ? path.relative(realArea, realSource).split(path.sep).join('/')
+        : await copyIn(area, source, name, sha256, size);
+      const rel_path = `${MATERIALS}/${rel}`;
+      if (!safeRecordFile(rel_path)) throw new ApiError('invalid', '文件所在的文件夹名字里有不能用的字符，请改名后再导入。');
+      return {name, rel_path, sha256, size};
+    })),
+
+    locate: (projectId, relPath, sha256) => guard(async () => {
+      const root = folderOf(projectId);
+      if (!safeRecordFile(relPath)) throw new ApiError('invalid', '文件位置不对，只能找项目文件夹里的文件。');
+      const file = path.join(root, ...relPath.split(/[\/\\]/));
+      const stat = statOrNull(file);
+      // 中间的文件夹可能被换成了指到外面的链接
+      if (!stat || (stat.isFile() && !inside(realpathSync(root), realpathSync(file)))) return {state: '找不到', path: null};
+      if (!stat.isFile() || (await hashFile(file)).sha256 !== sha256) return {state: '内容变了', path: null};
+      return {state: '正常', path: file};
+    }),
+  };
+}

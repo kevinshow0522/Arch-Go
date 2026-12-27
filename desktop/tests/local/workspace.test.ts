@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import {createHash, randomUUID} from 'node:crypto';
+import {constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import type {TestContext} from 'node:test';
+import {openWorkspace} from '../../src/local/workspace.ts';
+import {rejects, tempDir} from '../helpers.ts';
+
+const hash = (content: string) => createHash('sha256').update(content).digest('hex');
+const AREAS = ['项目资料', '工作文件', '成果输出'];
+
+// 一个项目文件夹和一个放原文件的地方
+async function setup(t: TestContext) {
+  const {dir} = tempDir(t);
+  const data = path.join(dir, '应用数据');
+  const folder = path.join(dir, '项目 甲');
+  const outside = path.join(dir, '下载');
+  mkdirSync(folder);
+  mkdirSync(outside);
+  const projectId = randomUUID();
+  const workspace = openWorkspace(data);
+  await workspace.bind(projectId, folder);
+  const source = (name: string, content: string, sub = '') => {
+    mkdirSync(path.join(outside, sub), {recursive: true});
+    const file = path.join(outside, sub, name);
+    writeFileSync(file, content);
+    return file;
+  };
+  const materials = path.join(folder, '项目资料');
+  return {dir, data, folder, outside, materials, projectId, workspace, source,
+    add: (file: string) => workspace.importFile(projectId, file)};
+}
+
+test('绑定时建好三个区，对应关系记在应用数据里', async t => {
+  const {data, folder, projectId} = await setup(t);
+  assert.deepEqual(readdirSync(folder).sort(), [...AREAS].sort());
+  assert.equal(Object.keys(JSON.parse(readFileSync(path.join(data, 'folders.json'), 'utf8')))[0], projectId);
+  assert.deepEqual(readdirSync(data), ['folders.json']);
+});
+
+test('导入是复制，原文件一个字节都没动', async t => {
+  const {materials, source, add} = await setup(t);
+  const file = source('规划条件.pdf', '原来的内容');
+  const before = statSync(file);
+  const result = await add(file);
+  assert.deepEqual(result, {name: '规划条件.pdf', rel_path: '项目资料/规划条件.pdf',
+    sha256: hash('原来的内容'), size: Buffer.byteLength('原来的内容')});
+  assert.equal(readFileSync(file, 'utf8'), '原来的内容');
+  assert.equal(statSync(file).mtimeMs, before.mtimeMs);
+  assert.equal(readFileSync(path.join(materials, '规划条件.pdf'), 'utf8'), '原来的内容');
+  // 改副本不影响原文件
+  writeFileSync(path.join(materials, '规划条件.pdf'), '改过');
+  assert.equal(readFileSync(file, 'utf8'), '原来的内容');
+});
+
+test('文件夹里已有同名不同内容：另存为 规划条件 (2).pdf，不覆盖', async t => {
+  const {materials, source, add} = await setup(t);
+  writeFileSync(path.join(materials, '规划条件.PDF'), '旧');
+  const second = await add(source('规划条件.pdf', '新'));
+  assert.equal(second.name, '规划条件.pdf');
+  assert.equal(second.rel_path, '项目资料/规划条件 (2).pdf');
+  const third = await add(source('规划条件.pdf', '更新'));
+  assert.equal(third.rel_path, '项目资料/规划条件 (3).pdf');
+  assert.deepEqual(readdirSync(materials).sort(), ['规划条件 (2).pdf', '规划条件 (3).pdf', '规划条件.PDF']);
+  assert.equal(readFileSync(path.join(materials, '规划条件.PDF'), 'utf8'), '旧');
+  assert.equal(readFileSync(path.join(materials, '规划条件 (2).pdf'), 'utf8'), '新');
+});
+
+test('文件夹里已有同名同内容：直接用它，不多出一份', async t => {
+  const {materials, source, add} = await setup(t);
+  writeFileSync(path.join(materials, '规划条件.PDF'), '旧');
+  writeFileSync(path.join(materials, '规划条件 (2).pdf'), '新');
+  assert.equal((await add(source('规划条件.pdf', '旧'))).rel_path, '项目资料/规划条件.PDF');
+  assert.equal((await add(source('规划条件.pdf', '新'))).rel_path, '项目资料/规划条件 (2).pdf');
+  assert.equal(readdirSync(materials).length, 2);
+});
+
+test('原文件本来就在项目资料里：就地登记，不复制', async t => {
+  const {materials, add} = await setup(t);
+  mkdirSync(path.join(materials, '来函'));
+  writeFileSync(path.join(materials, '来函', 'a.pdf'), '内容');
+  const result = await add(path.join(materials, '来函', 'a.pdf'));
+  assert.deepEqual(result, {name: 'a.pdf', rel_path: '项目资料/来函/a.pdf', sha256: hash('内容'), size: 6});
+  assert.deepEqual(readdirSync(materials), ['来函']);
+});
+
+test('同时导入两份同名文件：各存一份，互不覆盖', async t => {
+  const {materials, source, add} = await setup(t);
+  const results = await Promise.all([add(source('a.pdf', '甲', '一')), add(source('a.pdf', '乙', '二'))]);
+  assert.deepEqual(results.map(r => r.rel_path).sort(), ['项目资料/a (2).pdf', '项目资料/a.pdf']);
+  for (const result of results) {
+    assert.equal(hash(readFileSync(path.join(materials, path.basename(result.rel_path)), 'utf8')), result.sha256);
+  }
+});
+
+test('复制后内容对不上：删掉副本并报错', async t => {
+  const {materials, source, add} = await setup(t);
+  const file = source('a.pdf', '内容');
+  t.mock.method(fs, 'copyFile', async (_: string, to: string) => writeFileSync(to, '坏了', {flag: 'wx'}));
+  await rejects(add(file), 'changed');
+  assert.deepEqual(readdirSync(materials), []);
+});
+
+test('复制用的是不覆盖方式', async t => {
+  const {source, add} = await setup(t);
+  const copy = t.mock.method(fs, 'copyFile');
+  await add(source('a.pdf', '内容'));
+  assert.equal(copy.mock.calls[0].arguments[2], constants.COPYFILE_EXCL);
+});
+
+test('文件夹、链接和找不到的原文件不能导入', async t => {
+  const {outside, materials, source, add} = await setup(t);
+  await rejects(add(outside), 'invalid');
+  await rejects(add(path.join(outside, '没有.pdf')), 'not_found');
+  const file = source('a.pdf', '内容', '原件');
+  symlinkSync(path.dirname(file), path.join(outside, '目录链接'), 'junction');
+  await rejects(add(path.join(outside, '目录链接')), 'invalid');
+  // Windows 上建文件链接要特殊权限
+  if (process.platform !== 'win32') {
+    symlinkSync(file, path.join(outside, '链接.pdf'));
+    await rejects(add(path.join(outside, '链接.pdf')), 'invalid');
+  }
+  assert.deepEqual(readdirSync(materials), []);
+});
+
+test('文件被改了报“内容变了”，被删了报“找不到”', async t => {
+  const {materials, projectId, workspace, source, add} = await setup(t);
+  const {rel_path, sha256} = await add(source('a.pdf', '原来'));
+  const file = path.join(materials, 'a.pdf');
+  const locate = () => workspace.locate(projectId, rel_path, sha256);
+
+  const found = await locate();
+  assert.equal(found.state, '正常');
+  assert.equal(readFileSync(found.path!, 'utf8'), '原来');
+  writeFileSync(file, '改过');
+  assert.deepEqual(await locate(), {state: '内容变了', path: null});
+  rmSync(file);
+  assert.deepEqual(await locate(), {state: '找不到', path: null});
+  mkdirSync(file);
+  assert.deepEqual(await locate(), {state: '内容变了', path: null});
+});
+
+test('不按越界的路径找文件', async t => {
+  const {outside, materials, projectId, workspace, source} = await setup(t);
+  source('a.pdf', '内容');
+  for (const rel of ['项目资料/../../下载/a.pdf', path.join(outside, 'a.pdf'), 'a.pdf']) {
+    await rejects(workspace.locate(projectId, rel, hash('内容')), 'invalid');
+  }
+  symlinkSync(outside, path.join(materials, '外面'), 'junction');
+  assert.deepEqual(await workspace.locate(projectId, '项目资料/外面/a.pdf', hash('内容')), {state: '找不到', path: null});
+});
+
+test('项目文件夹不在：报错，不另建空文件夹', async t => {
+  const {data, folder, projectId, source, add} = await setup(t);
+  const file = source('a.pdf', '内容');
+  rmSync(folder, {recursive: true});
+  // 重新打开应用时文件夹不在，也不能建
+  const reopened = openWorkspace(data);
+  await rejects(add(file), 'not_found');
+  await rejects(reopened.locate(projectId, '项目资料/a.pdf', hash('内容')), 'not_found');
+  await rejects(reopened.bind(projectId, folder), 'not_found');
+  assert.ok(!existsSync(folder));
+});
+
+test('没选过文件夹的项目：报错', async t => {
+  const {workspace, source} = await setup(t);
+  await rejects(workspace.importFile(randomUUID(), source('a.pdf', '内容')), 'not_found');
+});
+
+test('换文件夹：新文件夹里要有三个区', async t => {
+  const {dir, projectId, workspace, source, add} = await setup(t);
+  const moved = path.join(dir, '搬过去');
+  mkdirSync(moved);
+  await rejects(workspace.bind(projectId, moved), 'blocked');
+  assert.deepEqual(readdirSync(moved), []);
+  for (const area of AREAS) mkdirSync(path.join(moved, area));
+  await workspace.bind(projectId, moved);
+  await add(source('a.pdf', '内容'));
+  assert.ok(existsSync(path.join(moved, '项目资料', 'a.pdf')));
+});
+
+test('一个文件夹不能给两个项目，也不能套在别的项目里', async t => {
+  const {dir, folder, materials, workspace} = await setup(t);
+  const other = randomUUID();
+  for (const target of [folder, `${folder}${path.sep}`, materials, dir]) {
+    await rejects(workspace.bind(other, target), 'blocked');
+  }
+  assert.deepEqual(readdirSync(materials), []);
+  // 名字只是开头相同的兄弟文件夹不算套在里面
+  const sibling = `${folder}乙`;
+  mkdirSync(sibling);
+  await workspace.bind(other, sibling);
+});
+
+test('对应关系文件坏了：报错，原样留着', async t => {
+  const {dir, data, folder, projectId, workspace} = await setup(t);
+  const record = path.join(data, 'folders.json');
+  const another = path.join(dir, '另一个');
+  mkdirSync(another);
+  for (const broken of ['{"a":', '[]', '{"a":1}', 'null']) {
+    writeFileSync(record, broken);
+    await rejects(workspace.bind(randomUUID(), another), 'invalid');
+    await rejects(workspace.locate(projectId, '项目资料/a.pdf', hash('内容')), 'invalid');
+    assert.equal(readFileSync(record, 'utf8'), broken);
+  }
+  assert.deepEqual(readdirSync(another), []);
+  assert.ok(existsSync(folder));
+});
