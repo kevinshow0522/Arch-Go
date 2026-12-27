@@ -1,26 +1,25 @@
+import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {absentUpstream, availableRefs, citations, conclusionState, currentRef, definitionOf, describeRef, describeStale, isUpstream,
-  neverStarted, outdatedRefs, refKey, shownVersion, staleRefs, staleRefsOf, unseenUpstream, versionAt} from '../basis.ts';
+import {absentUpstream, availableRefs, citations, conclusionState, currentRef, definitionOf, describeRef, describeStale, dropOf,
+  hasOpenQuestion, idleStatus, isUpstream, latestVersion, outdatedRefs, refKey, shownVersion, staleRefs, staleRefsOf, statusOf,
+  unseenUpstream, versionAt} from '../basis.ts';
 import type {Ref, StaleRef, Task} from '../basis.ts';
-import {cardState, openCards} from '../cards.ts';
+import {cardState, openCards, titleOf} from '../cards.ts';
+import {liveClaim} from '../claims.ts';
+import type {Claim} from '../claims.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
 import type {ResolvedDef, StepDef} from '../module-definition.ts';
 import {checkMarks, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
 import type {Problem, Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
-import {endRun, findTask, idleStatus, latestAuthorization, liveClaim} from './runs.ts';
-import type {Claim} from './runs.ts';
+import {endExpired, endRun, findTask, latestAuthorization} from './runs.ts';
 
 const text = z.string().trim().min(1);
 const stepInput = {project_id: text, step_id: text};
 
 export const stepOf = (def: ResolvedDef, stepId: string): StepDef => def.steps.find(step => step.id === stepId)!;
-
-export function latestVersion(db: DatabaseSync, taskId: string): number {
-  return Number(db.prepare('SELECT coalesce(max(version), 0) AS version FROM result_versions WHERE task_id = ?').get(taskId)!.version);
-}
 
 export function addVersion(ctx: Ctx, taskId: string, origin: 'gpt' | 'user' | 'external',
   {result, basis, waived}: {result: Result; basis: Ref[]; waived: string[]}): number {
@@ -33,7 +32,7 @@ export function addVersion(ctx: Ctx, taskId: string, origin: 'gpt' | 'user' | 'e
   return version;
 }
 
-// 先结束占着它的那一轮，包括早已过期、还没清掉的：以后再结束，会把已交回的改成停下
+// 先结束占着它的那一轮，占用也跟着放开
 export function markSubmitted(ctx: Ctx, taskId: string, version: number): void {
   const claim = ctx.db.prepare('SELECT run_id FROM claims WHERE task_id = ?').get(taskId);
   if (claim) endRun(ctx, String(claim.run_id), '已交回');
@@ -96,11 +95,13 @@ export function basisFor(ctx: Ctx, projectId: string, result: Result, available:
 type Question = {question_id: string; step_id: string; question: string; options: string[]; affects: string;
   asked_at: string; answer: string | null};
 
+// 不用再答的不在里面
 export function questionsOf(db: DatabaseSync, projectId: string): Question[] {
   return db.prepare(`
     SELECT q.id, t.step_id, q.payload, q.created_at,
       (SELECT payload ->> 'answer' FROM answer_versions WHERE question_id = q.id ORDER BY version DESC LIMIT 1) AS answer
-    FROM questions q JOIN tasks t ON t.id = q.task_id WHERE q.project_id = ? ORDER BY q.rowid`).all(projectId)
+    FROM questions q JOIN tasks t ON t.id = q.task_id WHERE q.project_id = ? AND (q.closed_at IS NULL OR answer IS NOT NULL)
+    ORDER BY q.rowid`).all(projectId)
     .map(row => ({question_id: String(row.id), step_id: String(row.step_id), ...JSON.parse(String(row.payload)),
       asked_at: String(row.created_at), answer: row.answer === null ? null : String(row.answer)}));
 }
@@ -114,12 +115,12 @@ export function checklistAnswers(db: DatabaseSync, taskId: string, version: numb
 
 type State = '还没做' | '正在做' | '等你' | '停下了' | '做完了' | '需要重看' | '已退回';
 
-function stateOf(task: Task, untouched: boolean, working: boolean, asking: boolean, stale: StaleRef[]): State {
-  if (task.status === 'returned') return '已退回';
-  if (task.status === 'submitted') return stale.length ? '需要重看' : '做完了';
+function stateOf(status: Task['status'], asking: boolean, stale: StaleRef[]): State {
+  if (status === 'returned') return '已退回';
+  if (status === 'submitted') return stale.length ? '需要重看' : '做完了';
   if (asking) return '等你';
-  if (working) return '正在做';
-  return untouched || task.status === 'todo' ? '还没做' : '停下了';
+  if (status === 'running') return '正在做';
+  return status === 'todo' ? '还没做' : '停下了';
 }
 
 const showClaim = ({run_id, user_id, name, expires_at}: Claim) => ({run_id, user_id, name, expires_at});
@@ -137,11 +138,10 @@ export const resultMethods: MethodDef[] = [
       const {version} = db.prepare('SELECT count(*) + 1 AS version FROM answer_versions WHERE question_id = ?').get(question_id)!;
       db.prepare('INSERT INTO answer_versions (question_id, version, payload, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
         .run(question_id, version, JSON.stringify({answer}), actor.user_id, now.toISOString());
-      const {task_id} = db.prepare('SELECT task_id FROM questions WHERE id = ?').get(question_id)!;
-      const idle = idleStatus(ctx, String(task_id));
-      if (idle !== 'waiting') {
+      const taskId = String(db.prepare('SELECT task_id FROM questions WHERE id = ?').get(question_id)!.task_id);
+      if (!hasOpenQuestion(db, taskId)) {
         db.prepare("UPDATE tasks SET status = ? WHERE id = ? AND status = 'waiting'")
-          .run(liveClaim(ctx, String(task_id)) ? 'running' : idle, task_id);
+          .run(liveClaim(ctx, taskId) ? 'running' : idleStatus(ctx, taskId), taskId);
       }
       return {version: Number(version)};
     },
@@ -158,6 +158,7 @@ export const resultMethods: MethodDef[] = [
       const step = stepOf(def, step_id);
       const claim = liveClaim(ctx, task.id);
       if (claim) throw new ApiError('busy', '这一步正有人在做或复核，请等这一轮结束，或者先停下再改。', showClaim(claim));
+      endExpired(ctx, task.id); // 要在存新的一版之前，那一轮存没存过成果才看得准
       refuseConfirmed(ctx, project_id, step);
       const latest = latestVersion(db, task.id);
       if (latest !== expected_version) {
@@ -218,7 +219,7 @@ export const resultMethods: MethodDef[] = [
       const {db} = ctx;
       const def = definitionOf(db, project_id);
       // 已交回和已退回的步骤不等这个回答；重做时会再列出来
-      const waiting = (stepId: string) => !['submitted', 'returned'].includes(findTask(db, project_id, stepId).status);
+      const waiting = (stepId: string) => !['submitted', 'returned'].includes(statusOf(ctx, findTask(db, project_id, stepId)));
       const open = questionsOf(db, project_id).filter(item => item.answer === null && waiting(item.step_id));
       const known = new Map<string, StaleRef[]>();
       const confirmed = new Map<string, boolean>();
@@ -229,10 +230,11 @@ export const resultMethods: MethodDef[] = [
         const stale = staleRefs(ctx, task.id, known);
         return {
           step_id: step.id, title: step.title,
-          state: stateOf(task, neverStarted(ctx, task.id, step), working !== null, open.some(item => item.step_id === step.id), stale),
+          state: stateOf(statusOf(ctx, task), open.some(item => item.step_id === step.id), stale),
           working, reviewing: claim?.kind === 'review' ? showClaim(claim) : null,
           version: task.submitted_version, latest_version: latestVersion(db, task.id) || null,
           returned_reason: task.returned_reason,
+          dropped: dropOf(ctx, task),
           conclusions: step.concludes.map(id => ({id, state: conclusionState(ctx, project_id, id)})),
           stale: describeStale(ctx, stale),
         };
@@ -244,11 +246,33 @@ export const resultMethods: MethodDef[] = [
           ...openCards(db, project_id).flatMap(card => {
             const {status, blockers} = cardState(ctx, card, confirmed);
             return status !== 'open' ? [] : [{kind: 'confirmation', confirmation_id: card.id, point_id: card.point_id,
-              title: def.confirm_points.find(point => point.id === card.point_id)!.title, requested_at: card.requested_at,
+              title: titleOf(def, card), requested_at: card.requested_at,
               can_confirm: !blockers.length}];
           }),
         ],
       };
+    },
+  },
+  {
+    // 开始过的按需步骤又决定不做了。以后和没做过一样，存过的成果只作为历史留着
+    name: 'dropStep', who: 'user', write: true, minRole: '负责人',
+    input: z.strictObject({...stepInput, reason: text}),
+    projectOf: (_, input) => input.project_id,
+    run(ctx, {project_id, step_id, reason}) {
+      const {db, actor, now} = ctx;
+      const task = findTask(db, project_id, step_id);
+      const step = stepOf(definitionOf(db, project_id), step_id);
+      if (step.required) throw new ApiError('invalid', '这一步是必做的，不能写成不做。只有按需的步骤可以。');
+      const claim = liveClaim(ctx, task.id);
+      if (claim) throw new ApiError('busy', '这一步正有人在做或复核，请等这一轮结束，或者先停下。', showClaim(claim));
+      if (isConfirmed(ctx, project_id, step)) throw new ApiError('blocked', '这一步的结论已经确认，要改成不做，请先撤回确认。');
+      endExpired(ctx, task.id);
+      const at = now.toISOString();
+      db.prepare('INSERT INTO step_drops (id, task_id, version, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(randomUUID(), task.id, latestVersion(db, task.id), reason, actor.user_id, at);
+      db.prepare("UPDATE tasks SET status = 'todo', submitted_version = NULL, returned_reason = NULL WHERE id = ?").run(task.id);
+      db.prepare('UPDATE questions SET closed_at = ? WHERE task_id = ?').run(at, task.id);
+      return null;
     },
   },
   {

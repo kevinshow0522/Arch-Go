@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
+import {liveClaim} from './claims.ts';
 import type {Json} from './errors.ts';
 import {upstream} from './module-definition.ts';
 import type {ResolvedDef, StepDef} from './module-definition.ts';
@@ -17,9 +18,11 @@ export type Ref = {
   digest: string;
 };
 type RefKey = Pick<Ref, 'kind' | 'id' | 'project_id'>;
-export type StaleRef = {ref: Ref; reason: '有新版' | '已撤回确认' | '上游已退回' | '上游要重看'; cited_at: string[]};
+export type StaleRef = {ref: Ref; reason: '有新版' | '已撤回确认' | '上游已退回' | '上游不做了' | '上游还没交回' | '上游要重看';
+  cited_at: string[]};
 export type ConclusionState = '没有' | '已交回' | '已确认' | '已撤回确认';
-export type Task = {id: string; project_id: string; step_id: string; status: string; submitted_version: number | null;
+export type Task = {id: string; project_id: string; step_id: string; submitted_version: number | null;
+  status: 'todo' | 'running' | 'waiting' | 'paused' | 'submitted' | 'returned'; // 要看现在的状态，用 statusOf
   returned_reason: string | null}; // 退回后一直留着，交回时才清掉
 
 // 键排好序的 JSON，内容相同就得到同样的文字
@@ -126,14 +129,49 @@ export function readAuthorization(row: Record<string, unknown>): Authorization {
   return {id: String(row.id), material_ids: JSON.parse(String(row.material_ids)), waived: JSON.parse(String(row.waived))};
 }
 
-// 没做的按需步骤：没存过成果，没有没回答的问题，现在也没人在做。
+// 还要用户回答的问题，q 是 questions
+const OPEN_QUESTION = `q.closed_at IS NULL AND NOT EXISTS (SELECT 1 FROM answer_versions a WHERE a.question_id = q.id)`;
+
+export const hasOpenQuestion = (db: DatabaseSync, taskId: string) =>
+  !!db.prepare(`SELECT 1 FROM questions q WHERE q.task_id = ? AND ${OPEN_QUESTION}`).get(taskId);
+
+// 没做的按需步骤：没存过成果，没有没回答的问题，现在也没人在做。写明不做以前存的成果不算。
 // 不看任务状态：过期的一轮还没清掉时，状态还是“正在做”
 export function neverStarted(ctx: Read, taskId: string, step: StepDef): boolean {
   return !step.required && !ctx.db.prepare(`
     SELECT 1 FROM result_versions WHERE task_id = :task
-    UNION ALL SELECT 1 FROM questions q WHERE q.task_id = :task AND NOT EXISTS (SELECT 1 FROM answer_versions a WHERE a.question_id = q.id)
+      AND version > (SELECT coalesce(max(version), 0) FROM step_drops WHERE task_id = :task)
+    UNION ALL SELECT 1 FROM questions q WHERE q.task_id = :task AND ${OPEN_QUESTION}
     UNION ALL SELECT 1 FROM claims c JOIN runs r ON r.id = c.run_id
       WHERE c.task_id = :task AND c.expires_at > :now AND r.ended_at IS NULL`).get({task: taskId, now: ctx.now.toISOString()});
+}
+
+export type Drop = {user_id: string; name: string; at: string; reason: string};
+
+// 负责人写明不做这一步的记录。又开始做或又存了成果，就不算了
+export function dropOf(ctx: Read, task: Task): Drop | null {
+  const row = ctx.db.prepare(`
+    SELECT d.created_by AS user_id, u.name, d.created_at AS at, d.reason FROM step_drops d JOIN users u ON u.id = d.created_by
+    WHERE d.task_id = ? ORDER BY d.rowid DESC LIMIT 1`).get(task.id);
+  if (!row) return null;
+  const step = definitionOf(ctx.db, task.project_id).steps.find(item => item.id === task.step_id)!;
+  return neverStarted(ctx, task.id, step) ? {...row} as Drop : null;
+}
+
+// 没人在做的任务该是什么状态。重做时什么都没存，就还是原来交回的那一版
+export function idleStatus(ctx: Read, taskId: string): Task['status'] {
+  const {db} = ctx;
+  const {project_id, step_id, submitted_version} = db.prepare(`${TASK} WHERE id = ?`).get(taskId) as Task;
+  if (submitted_version !== null && submitted_version === latestVersion(db, taskId)) return 'submitted';
+  const step = definitionOf(db, project_id).steps.find(item => item.id === step_id)!;
+  if (neverStarted(ctx, taskId, step)) return 'todo';
+  return hasOpenQuestion(db, taskId) ? 'waiting' : 'paused';
+}
+
+// 任务现在的状态。一轮过期以后不会马上改库里的状态，所以不能直接看 task.status
+export function statusOf(ctx: Read, task: Task): Task['status'] {
+  const inRound = task.status === 'running' || task.status === 'waiting';
+  return inRound && !liveClaim(ctx, task.id) ? idleStatus(ctx, task.id) : task.status;
 }
 
 export function parentInputs(db: DatabaseSync, projectId: string, step: StepDef): {id: string; project_id: string}[] {
@@ -267,6 +305,10 @@ function withdrawn(ctx: Read, ref: Ref, producer: Task): boolean {
   return ids.some(id => conclusionState(ctx, producer.project_id, id) === '已撤回确认');
 }
 
+export function latestVersion(db: DatabaseSync, taskId: string): number {
+  return Number(db.prepare('SELECT coalesce(max(version), 0) AS version FROM result_versions WHERE task_id = ?').get(taskId)!.version);
+}
+
 // 平时看的是哪一版：交回的那一版，没交回就看最新一版
 export function shownVersion(ctx: Read, taskId: string): number | null {
   const row = ctx.db.prepare(`
@@ -275,12 +317,13 @@ export function shownVersion(ctx: Read, taskId: string): number | null {
   return row?.version == null ? null : Number(row.version);
 }
 
-// 用现状和成果记下的依据比，看 shownVersion 那一版。已经算过的任务记在 known 里
+// 用现状和成果记下的依据比，看 shownVersion 那一版；写明不做的步骤不用看。已经算过的任务记在 known 里
 export function staleRefs(ctx: Read, taskId: string, known = new Map<string, StaleRef[]>()): StaleRef[] {
   const earlier = known.get(taskId);
   if (earlier) return earlier;
   const version = shownVersion(ctx, taskId);
-  const stale = version === null ? [] : staleRefsOf(ctx, taskId, version, known);
+  const dropped = dropOf(ctx, ctx.db.prepare(`${TASK} WHERE id = ?`).get(taskId) as Task);
+  const stale = version === null || dropped ? [] : staleRefsOf(ctx, taskId, version, known);
   known.set(taskId, stale);
   return stale;
 }
@@ -319,7 +362,10 @@ export function staleRefsOf(ctx: Read, taskId: string, version: number, known = 
   const reasonFor = (ref: Ref): StaleRef['reason'] | null => {
     const producer = producerOf(db, ref);
     if (producer) {
-      if (producer.submitted_version === null) return '上游已退回';
+      if (producer.submitted_version === null) {
+        if (producer.returned_reason !== null) return '上游已退回';
+        return dropOf(ctx, producer) ? '上游不做了' : '上游还没交回';
+      }
       if (withdrawn(ctx, ref, producer)) return '已撤回确认';
     }
     const current = currentRef(ctx, ref);

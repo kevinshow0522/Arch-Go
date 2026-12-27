@@ -1,18 +1,19 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, describeRef, describeStale, staleRefsOf} from '../basis.ts';
+import {conclusionState, definitionOf, describeRef, describeStale, staleRefsOf, statusOf} from '../basis.ts';
 import type {Ref} from '../basis.ts';
-import {cardRow, cardState, fingerprintOf, itemsOf, mainlineOf, openCards, openItems, pointOf, reviewOf, showCard,
-  whyNotReady} from '../cards.ts';
+import {allCards, cardRow, cardState, decisionOf, fingerprintOf, itemsOf, mainlineOf, openCards, openItems, pointOf, reviewOf,
+  showCard, titleOf, whyNotReady} from '../cards.ts';
 import type {CardRow, Point, ReviewItem} from '../cards.ts';
+import {liveClaim} from '../claims.ts';
+import type {Claim} from '../claims.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
 import {hideMaterials} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {checklistAnswers, refuseConfirmed, refuseMarks} from './results.ts';
-import {claimTasks, endRun, latestAuthorization, liveClaim} from './runs.ts';
-import type {Claim} from './runs.ts';
+import {claimTasks, endRun, latestAuthorization} from './runs.ts';
 
 const text = z.string().trim().min(1);
 const pointInput = z.strictObject({project_id: text, point_id: text});
@@ -31,16 +32,15 @@ function findPoint(ctx: Ctx, projectId: string, pointId: string): Point {
 
 const busy = (message: string, {name, run_id, expires_at}: Claim) => new ApiError('busy', message, {name, run_id, expires_at});
 
-function refuseDecided(db: DatabaseSync, card: CardRow): void {
+function refuseDecided(card: CardRow): void {
   if (card.status === 'open') return;
   if (card.status === 'outdated') throw new ApiError('blocked', '这张确认卡已经换成新的一张，请看新的那张。');
-  const {decided_name} = db.prepare('SELECT decided_name FROM confirmations WHERE id = ?').get(card.id)!;
-  throw new ApiError('blocked', '这张确认卡已经处理过，不用再点。', {status: card.status, decided_name: String(decided_name)});
+  throw new ApiError('blocked', '这张确认卡已经处理过，不用再点。', {status: card.status, decided_name: card.decided_by_name});
 }
 
 // 能决定的卡：没人处理过，内容和依据也没变。返回还拦着确认的原因
 function decidable(ctx: Ctx, card: CardRow): string[] {
-  refuseDecided(ctx.db, card);
+  refuseDecided(card);
   const {status, blockers} = cardState(ctx, card);
   if (status === 'outdated') throw new ApiError('changed', '卡片发出后，内容或依据又变了，请重新看过再决定。');
   return blockers;
@@ -93,7 +93,7 @@ export const confirmationMethods: MethodDef[] = [
       const tasks = point.steps.map(({task}) => task);
       const claim = tasks.map(task => liveClaim(ctx, task.id)).find(item => item !== null);
       if (claim) throw busy('要复核的步骤正有人在做或复核，请等这一轮结束。', claim);
-      const missing = point.steps.filter(({task}) => task.status !== 'submitted').map(({step}) => `「${step.title}」还没有交回。`);
+      const missing = point.steps.filter(({task}) => statusOf(ctx, task) !== 'submitted').map(({step}) => `「${step.title}」还没有交回。`);
       if (missing.length || !tasks.length) {
         throw new ApiError('blocked', '还有步骤没有交回，现在不能复核。', {reasons: missing.length ? missing : whyNotReady(ctx, point)});
       }
@@ -188,6 +188,20 @@ export const confirmationMethods: MethodDef[] = [
     run: (ctx, {confirmation_id}) => showCard(ctx, cardRow(ctx.db, confirmation_id)),
   },
   {
+    name: 'listConfirmations', who: 'user', write: false, minRole: '只读',
+    input: z.strictObject({project_id: text}),
+    projectOf: projectOfInput,
+    run(ctx, {project_id}) {
+      const def = definitionOf(ctx.db, project_id);
+      const known = new Map<string, boolean>();
+      return allCards(ctx.db, project_id).map(card => ({
+        confirmation_id: card.id, point_id: card.point_id, title: titleOf(def, card), status: cardState(ctx, card, known).status,
+        conclusions: card.items.map(item => item.conclusion),
+        ...decisionOf(card),
+      }));
+    },
+  },
+  {
     name: 'confirm', who: 'user', write: true, minRole: '负责人',
     input: z.strictObject({confirmation_id: text, review_id: text.nullable()}), // review_id 照抄看到的卡片
     projectOf: projectOfCard,
@@ -252,7 +266,7 @@ export const confirmationMethods: MethodDef[] = [
       const {db, actor, now} = ctx;
       const card = cardRow(db, confirmation_id);
       if (card.status === 'open') throw new ApiError('blocked', '这张确认卡还没有确认，不用撤回。');
-      if (card.status !== 'confirmed') refuseDecided(db, card);
+      if (card.status !== 'confirmed') refuseDecided(card);
       // 后来补做了按需的步骤，会再确认一次；这时撤回旧的不会有任何变化
       const later = db.prepare(`SELECT id FROM confirmations WHERE project_id = ? AND point_id = ? AND status = 'confirmed'
         AND rowid > (SELECT rowid FROM confirmations WHERE id = ?) ORDER BY rowid DESC LIMIT 1`)

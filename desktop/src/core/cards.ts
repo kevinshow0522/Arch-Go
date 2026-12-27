@@ -1,9 +1,8 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {conclusionState, currentRef, currentUpstream, definitionOf, describeStale, digest, neverStarted, parentInputs, refKey,
-  staleRefs, taskOf, versionAt} from './basis.ts';
+  staleRefs, statusOf, taskOf, versionAt} from './basis.ts';
 import type {Read, Ref, Task} from './basis.ts';
 import type {Json} from './errors.ts';
-import {liveClaim} from './methods/runs.ts';
 import {upstream} from './module-definition.ts';
 import type {ConfirmPoint, ResolvedDef, StepDef} from './module-definition.ts';
 import {neededConclusions, restsOnConfirmed} from './needed.ts';
@@ -22,10 +21,12 @@ export type Card = {
   open_items: string[];
   can_confirm: boolean; // 只说卡片本身，不管看的人是不是负责人
   blockers: string[]; // 现在为什么不能确认
-};
+} & Decision;
+// 谁在什么时候请求、决定和撤回；还没有的是 null
+type Decision = {requested_by_name: string; requested_at: string; decided_by_name: string | null; decided_at: string | null;
+  return_reason: string | null; withdrawn_by_name: string | null; withdrawn_at: string | null; withdrawn_reason: string | null};
 export type CardRow = {id: string; project_id: string; point_id: string; fingerprint: string; items: Item[]; status: Card['status'];
-  requested_at: string;
-  review_id: string | null; open_items: string[] | null}; // 这两项是决定时看到的样子，没决定前是空的
+  review_id: string | null; open_items: string[] | null} & Decision; // 前面两项是决定时看到的样子，没决定前是空的
 
 // 确认点和写它的结论的步骤。conclusions 是这一步写的、归这个确认点的结论
 export type Point = {project_id: string; def: ResolvedDef; point: ConfirmPoint;
@@ -124,7 +125,7 @@ export function whyNotReady(ctx: Read, point: Point): string[] {
   return point.steps.flatMap(({step, task}) => {
     const name = `「${step.title}」`;
     if (task.submitted_version === null) return [`${name}还没有交回。`];
-    if (task.status !== 'submitted' || liveClaim(ctx, task.id)?.kind === 'work') return [`${name}正在重做，还没有交回新的一版。`];
+    if (statusOf(ctx, task) !== 'submitted') return [`${name}正在重做，还没有交回新的一版。`];
     const stale = describeStale(ctx, staleRefs(ctx, task.id)).map(item =>
       `${item.kind === 'parent' ? `上级项目的结论「${item.name}」` : item.name}（${item.reason}）`);
     return stale.length ? [`${name}需要重看：${stale.join('、')}。`] : [];
@@ -143,7 +144,10 @@ function unconfirmedUpstream(ctx: Read, point: Point, known: Map<string, boolean
   });
 }
 
-const CARD = 'SELECT id, project_id, point_id, fingerprint, items, status, requested_at, review_id, open_items FROM confirmations';
+const CARD = `SELECT id, project_id, point_id, fingerprint, items, status, review_id, open_items,
+  (SELECT name FROM users WHERE id = requested_by) AS requested_by_name, requested_at,
+  decided_name AS decided_by_name, decided_at, reason AS return_reason,
+  (SELECT name FROM users WHERE id = withdrawn_by) AS withdrawn_by_name, withdrawn_at, withdrawn_reason FROM confirmations`;
 const readCard = (row: Record<string, unknown>) => ({...row, items: JSON.parse(String(row.items)),
   open_items: row.open_items === null ? null : JSON.parse(String(row.open_items))}) as CardRow;
 
@@ -152,6 +156,17 @@ export const cardRow = (db: DatabaseSync, id: string): CardRow => readCard(db.pr
 // 库里还没有决定的卡；内容变没变要再用 cardState 看
 export const openCards = (db: DatabaseSync, projectId: string): CardRow[] =>
   db.prepare(`${CARD} WHERE project_id = ? AND status = 'open' ORDER BY rowid`).all(projectId).map(readCard);
+
+// 发过的全部卡，最近的在前
+export const allCards = (db: DatabaseSync, projectId: string): CardRow[] =>
+  db.prepare(`${CARD} WHERE project_id = ? ORDER BY rowid DESC`).all(projectId).map(readCard);
+
+export const decisionOf = ({requested_by_name, requested_at, decided_by_name, decided_at, return_reason, withdrawn_by_name,
+  withdrawn_at, withdrawn_reason}: CardRow): Decision => ({requested_by_name, requested_at, decided_by_name, decided_at,
+  return_reason, withdrawn_by_name, withdrawn_at, withdrawn_reason});
+
+export const titleOf = (def: ResolvedDef, card: CardRow): string =>
+  def.confirm_points.find(point => point.id === card.point_id)!.title;
 
 // 卡片作废是当场比出来的，等发新卡时才写进库。一次看好几张卡时传同一个 known，见 restsOnConfirmed
 export function cardState(ctx: Read, card: CardRow, known = new Map<string, boolean>()): Pick<Card, 'status' | 'blockers'> {
@@ -190,7 +205,7 @@ export function showCard(ctx: Read, card: CardRow): Card {
   return {
     confirmation_id: card.id,
     status,
-    title: def.confirm_points.find(point => point.id === card.point_id)!.title,
+    title: titleOf(def, card),
     items: card.items.map(item => ({conclusion: item.conclusion, step_id: item.step_id, version: item.version,
       summary: contentOf(db, item).summary})),
     mainline: Object.fromEntries(Object.entries(mainlineOf(db, def, card.items)).map(([column, {text}]) => [column, text])),
@@ -198,5 +213,6 @@ export function showCard(ctx: Read, card: CardRow): Card {
     open_items: openItems(ctx, card),
     can_confirm: blockers.length === 0,
     blockers,
+    ...decisionOf(card),
   };
 }

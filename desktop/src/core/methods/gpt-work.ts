@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {changesBetween, citations, conclusionState, definitionOf, describeRef, describeStale, digest, freezeBasis, isUpstream,
-  readAuthorization, refKey, staleRefsOf, submittedContent, taskOf, versionAt} from '../basis.ts';
+  latestVersion, readAuthorization, refKey, staleRefsOf, submittedContent, taskOf, versionAt} from '../basis.ts';
 import type {Authorization, Ref, RefChange, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
@@ -10,7 +10,7 @@ import {hideMaterials, mainlineColumns, resultSchema} from '../result-schema.ts'
 import type {Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {reviewCard} from './confirmations.ts';
-import {addVersion, basisFor, latestVersion, markSubmitted, questionsOf, refuseAbsent, refuseConfirmed, refuseIncomplete,
+import {addVersion, basisFor, markSubmitted, questionsOf, refuseAbsent, refuseConfirmed, refuseIncomplete,
   refuseMarks, refuseWrong, stepOf, wrongContent} from './results.ts';
 
 const text = z.string().trim().min(1);

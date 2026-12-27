@@ -23,6 +23,9 @@ const rowOf = (f: Bench, id: string) => f.db.prepare('SELECT * FROM confirmation
 const stepOfRun = (f: Bench, run_id: string) =>
   String(f.db.prepare('SELECT t.step_id FROM runs r JOIN tasks t ON t.id = r.task_id WHERE r.id = ?').get(run_id)!.step_id);
 const count = (f: Bench, table: string) => Number(f.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n);
+// 成员请求、还没有决定的卡
+const undecided = {requested_by_name: '钱乙', decided_by_name: null, decided_at: null, return_reason: null,
+  withdrawn_by_name: null, withdrawn_at: null, withdrawn_reason: null};
 const staleOf = async (f: Bench, step: string) => (await f.step(step)).stale.map((item: any) => [item.id, item.reason]);
 
 test('成员和只读不能确认、退回、撤回', async t => {
@@ -61,8 +64,9 @@ test('没交回、需要重看的，发不出确认请求', async t => {
 
   const redo = await f.round('T2');
   assert.deepEqual(await refused('P1'), ['「判断」正在重做，还没有交回新的一版。']);
+  await redo.draft(resultOf('T2'));
   await redo.stop();
-  assert.deepEqual(await refused('P1'), ['「判断」正在重做，还没有交回新的一版。'], '停下了也不算交回');
+  assert.deepEqual(await refused('P1'), ['「判断」正在重做，还没有交回新的一版。'], '存了新草稿再停下，也不算交回');
 });
 
 test('一个确认点有好几步：没准备好的原因一次列全，按需又没做的不算', async t => {
@@ -117,7 +121,60 @@ test('卡片照原样显示结论、要写进主线卡的文字和待确认事�
     review: null, review_id: null,
     open_items: ['规划条件待取得正式文件'],
     can_confirm: true, blockers: [],
+    ...undecided, requested_at: f.at(0).toISOString(),
   });
+});
+
+test('确认记录：每张卡都列出来，最近的在前，写明谁在什么时候请求、决定和撤回', async t => {
+  const f = await ready(t);
+  const list = (client = f.reader) => call(client, 'listConfirmations', {project_id: f.projectId});
+  assert.deepEqual(await list(), []);
+  const replaced = await f.request('P1');
+  await f.deliver('T2', {summary: '第二稿'});
+  f.clock.now = f.at(1);
+  const returned = await f.request('P1');
+  f.clock.now = f.at(2);
+  await giveBack(f, returned, ['T2'], '数量不对');
+  await f.deliver('T2', {summary: '第三稿'});
+  const withdrawn = await f.request('P1', f.owner);
+  f.clock.now = f.at(3);
+  await f.confirm(withdrawn);
+  await f.acknowledge('T3');
+  const open = await f.request('P2');
+  f.clock.now = f.at(4);
+  await f.withdraw(withdrawn);
+
+  const at = (minutes: number) => f.at(minutes).toISOString();
+  const judge = {point_id: 'P1', title: '确认判断', conclusions: ['甲.1'], ...undecided};
+  const expected = [
+    {...judge, confirmation_id: open, point_id: 'P2', title: '确认任务', status: 'open', conclusions: ['甲.2'], requested_at: at(3)},
+    {...judge, confirmation_id: withdrawn, status: 'withdrawn', requested_by_name: '赵甲', requested_at: at(2),
+      decided_by_name: '赵甲', decided_at: at(3), withdrawn_by_name: '赵甲', withdrawn_at: at(4), withdrawn_reason: '要改'},
+    {...judge, confirmation_id: returned, status: 'returned', requested_at: at(1),
+      decided_by_name: '赵甲', decided_at: at(2), return_reason: '数量不对'},
+    {...judge, confirmation_id: replaced, status: 'outdated', requested_at: at(0)},
+  ];
+  assert.deepEqual(await list(), expected);
+  for (const item of expected) {
+    const card: any = await f.showCard(item.confirmation_id);
+    for (const key of ['status', ...Object.keys(undecided), 'requested_at']) assert.equal(card[key], (item as any)[key], key);
+  }
+  await f.deliver('T3', {summary: '第二稿'});
+  assert.equal((await list())[0].status, 'outdated', '还没换新卡，但内容已经变了');
+  await rejects(list(f.outsider), 'not_found');
+});
+
+test('不写主线卡的确认，重开服务以后也找得到、撤得回', async t => {
+  const f = await ready(t);
+  await f.confirm(await f.request('P1'));
+  await f.confirm(await f.request('P2'));
+  await f.deliver('T5');
+  await f.confirm(await f.request('P3'));
+  const owner = f.connect(f.open(), 'owner');
+  const [last] = await call(owner, 'listConfirmations', {project_id: f.projectId});
+  assert.deepEqual([last.point_id, last.status], ['P3', 'confirmed']);
+  await send(owner, 'withdrawConfirmation', {confirmation_id: last.confirmation_id, reason: '要改'});
+  assert.deepEqual((await f.step('T5')).conclusions, [{id: '乙.1', state: '已撤回确认'}]);
 });
 
 test('内容没变时再发请求，得到原来那张；变了才换新卡，旧卡落库为作废', async t => {
@@ -726,12 +783,15 @@ test('按需的上游在这一步交回以后才做完：也要重看', async t 
   await f.confirm(await f.request('P3'));
 });
 
-for (const [how, end] of Object.entries<(f: Bench, run_id: string) => Promise<unknown> | void>({
+// 一轮做包没有交回就结束的几种情况
+const ENDS = Object.entries<(f: Bench, run_id: string) => Promise<unknown> | void>({
   停下: (f, run_id) => send(f.member, 'stopRun', {run_id, reason: '停'}),
   负责人收回: (f, run_id) => send(f.owner, 'releaseTask', {project_id: f.projectId, step_id: stepOfRun(f, run_id)}),
   移出成员: f => send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.member, role: null}),
   过期还没清掉: f => { f.clock.now = new Date(f.clock.now.getTime() + 16 * 60_000); },
-})) {
+});
+
+for (const [how, end] of ENDS) {
   test(`误点了按需的步骤，什么都没存就结束，等于没做（${how}）`, async t => {
     const modules = moduleVariant(t, (step, definition) => {
       definition.confirm_points = [{id: 'P1', title: '一起确认', conclusions: ['甲.1', '甲.2', '乙.1'],
@@ -760,6 +820,64 @@ for (const [how, end] of Object.entries<(f: Bench, run_id: string) => Promise<un
     }
   });
 }
+
+for (const [how, end] of ENDS) {
+  test(`误点了重做，什么都没存就结束：回到已交回，打开的卡照样能确认（${how}）`, async t => {
+    const f = await ready(t);
+    await (await f.review('P1', f.owner)).save([{severity: '提醒', text: '看一下', step_id: 'T2'}]);
+    const card = await f.request('P1', f.owner);
+    const before = await f.showCard(card);
+    const {run_id, gpt} = await f.round('T2', {client: f.member});
+    await send(gpt, 'gpt.ask_user', {question: '几层？', options: [], affects: '判断'});
+    assert.deepEqual([(await f.step('T2')).state, (await f.showCard(card)).can_confirm], ['等你', false]);
+    await end(f, run_id);
+    assert.equal((await f.step('T2')).state, '做完了');
+    assert.deepEqual(await f.showCard(card), before);
+    assert.deepEqual((await f.progress()).todo.map((item: any) => [item.kind, item.can_confirm]), [['confirmation', true]]);
+    await f.confirm(card, f.owner, before.review_id);
+
+    // 那一轮没答的问题跟着那一轮一起不算了，以后真要重做也不用答
+    await f.withdraw(card);
+    const redo = await f.round('T2');
+    assert.deepEqual([(await f.step('T2')).state, (await redo.card()).questions], ['正在做', []]);
+    await redo.draft(resultOf('T2'));
+    await redo.submit();
+  });
+}
+
+test('误点的重做过期了还没清掉：能复核，用户也能改成果，那一轮的问题不再要答', async t => {
+  const f = await ready(t);
+  const misclick = async () => {
+    const {gpt} = await f.round('T2');
+    await send(gpt, 'gpt.ask_user', {question: '几层？', options: [], affects: '判断'});
+    f.clock.now = new Date(f.clock.now.getTime() + 16 * 60_000);
+  };
+  await misclick();
+  const review = await f.review('P1');
+  assert.equal((await f.step('T2')).state, '做完了');
+  await review.save();
+  await misclick();
+  await f.deliver('T2', {summary: '第二稿'});
+  const redo = await f.round('T2');
+  assert.deepEqual([(await f.step('T2')).state, (await redo.card()).questions], ['正在做', []]);
+});
+
+test('重做存过草稿再停下：仍是“停下了”，没答的问题留着，卡不能确认', async t => {
+  const f = await ready(t);
+  const card = await f.request('P1');
+  const {gpt, draft, stop} = await f.round('T2');
+  const ask = async (question: string) => (await send(gpt, 'gpt.ask_user', {question, options: [], affects: '判断'})).question_id;
+  const first = await ask('几层？');
+  const second = await ask('几间？');
+  await send(f.owner, 'answerQuestion', {question_id: first, answer: '三层'});
+  assert.equal(f.db.prepare("SELECT status FROM tasks WHERE step_id = 'T2'").get()!.status, 'waiting', '还有一个没答');
+  await draft(resultOf('T2', {summary: '第二稿'}));
+  await stop();
+  assert.equal((await f.step('T2')).state, '等你');
+  await send(f.owner, 'answerQuestion', {question_id: second, answer: '两间'});
+  assert.equal((await f.step('T2')).state, '停下了');
+  await rejects(f.confirm(card), 'blocked');
+});
 
 test('按需的步骤还有没回答的问题，不算没做；回答以后又没人在做，就算没做', async t => {
   const f = await bench(t, {modules: moduleVariant(t, step => { step('T5').required = false; })});
@@ -944,6 +1062,7 @@ test('没交回或正在重做的步骤不能复核；复核和做包一样能�
   assert.deepEqual(reasons(await rejects(f.review('P3'), 'blocked')), ['「收尾」还没有交回。']);
   const redo = await f.round('T2');
   await rejects(f.review('P1'), 'busy');
+  await redo.draft(resultOf('T2'));
   await redo.stop();
   await rejects(f.review('P1'), 'blocked');
   await f.deliver('T2');

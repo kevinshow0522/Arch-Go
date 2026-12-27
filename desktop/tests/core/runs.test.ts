@@ -7,8 +7,9 @@ import type {TestContext} from 'node:test';
 import {z} from 'zod';
 import {conclusionState, currentRef, digest, freezeBasis, staleRefs} from '../../src/core/basis.ts';
 import type {Ref} from '../../src/core/basis.ts';
+import {liveClaim} from '../../src/core/claims.ts';
 import type {ApiError, Json} from '../../src/core/errors.ts';
-import {endRun, liveClaim} from '../../src/core/methods/runs.ts';
+import {endRun} from '../../src/core/methods/runs.ts';
 import {METHODS} from '../../src/core/service.ts';
 import type {Client, Ctx, MethodDef} from '../../src/core/service.ts';
 import {call, fixture, rejects, seedConfirmation, seedResult, send} from '../helpers.ts';
@@ -498,7 +499,7 @@ test('有没答的问题时停下，任务仍是“等你”；退回原因留�
   const {run_id, task_id} = await f.start(f.member, 'T1');
   assert.deepEqual([f.task('T1').status, f.task('T1').returned_reason], ['running', '缺数量']);
   const question = randomUUID();
-  f.db.prepare("INSERT INTO questions VALUES (?, ?, ?, ?, '{}', ?)")
+  f.db.prepare("INSERT INTO questions (id, project_id, task_id, run_id, payload, created_at) VALUES (?, ?, ?, ?, '{}', ?)")
     .run(question, f.projectId, task_id, run_id, at(0).toISOString());
   await f.stop(f.member, run_id);
   assert.equal(f.task('T1').status, 'waiting');
@@ -616,6 +617,6 @@ test('过期的依据：按顺序只报一个原因；看过的不再报；隔�
   assert.deepEqual(reasons(), [['有新版'], ['上游要重看']]);
   f.confirm('T2', '甲.1', 'withdrawn');
   assert.deepEqual(reasons(), [['已撤回确认'], ['上游要重看']]);
-  f.db.prepare("UPDATE tasks SET submitted_version = NULL, status = 'returned' WHERE step_id = 'T2'").run();
+  f.db.prepare("UPDATE tasks SET submitted_version = NULL, status = 'returned', returned_reason = '要改' WHERE step_id = 'T2'").run();
   assert.deepEqual(reasons(), [['上游已退回'], ['上游要重看']]);
 });

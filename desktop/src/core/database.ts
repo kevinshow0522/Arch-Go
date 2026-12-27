@@ -9,7 +9,8 @@ const APPLICATION_ID = 0x4b415243; // 写在文件头里，用来认出是本应
 const BUSY_MS = 5000;
 
 // 这些表每行一个版本，只能加行
-const APPEND_ONLY = ['material_versions', 'result_versions', 'basis_acks', 'run_notes', 'answer_versions', 'mainline_versions'];
+const APPEND_ONLY = ['material_versions', 'result_versions', 'basis_acks', 'run_notes', 'answer_versions', 'mainline_versions',
+  'step_drops'];
 
 const SCHEMA = `
 CREATE TABLE users (
@@ -139,6 +140,15 @@ CREATE TABLE basis_acks (
   FOREIGN KEY (task_id, result_version) REFERENCES result_versions (task_id, version)
 ) STRICT;
 
+CREATE TABLE step_drops (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks (id),
+  version INTEGER NOT NULL CHECK (version >= 0), -- 写明不做时的最新一版，没有成果是 0；以后又存了新的，就不算不做了
+  reason TEXT NOT NULL,
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL
+) STRICT;
+
 CREATE TABLE run_notes (
   id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL REFERENCES runs (id),
@@ -156,7 +166,8 @@ CREATE TABLE questions (
   task_id TEXT NOT NULL REFERENCES tasks (id),
   run_id TEXT NOT NULL REFERENCES runs (id),
   payload TEXT NOT NULL CHECK (json_valid(payload)),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  closed_at TEXT -- 没回答就不用再答了：问它的那一轮不算数了，或者这一步不做了
 ) STRICT;
 
 CREATE TABLE answer_versions (

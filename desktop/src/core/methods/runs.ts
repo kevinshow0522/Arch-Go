@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, conclusionTrouble, definitionOf, freezeBasis, neededBy, neverStarted, readAuthorization,
-  staleRefs, taskOf} from '../basis.ts';
+import {conclusionState, conclusionTrouble, definitionOf, freezeBasis, idleStatus, neededBy, readAuthorization, staleRefs,
+  taskOf} from '../basis.ts';
 import type {Authorization, Task} from '../basis.ts';
+import {isLive, liveClaim} from '../claims.ts';
 import {ApiError} from '../errors.ts';
 import type {StepDef} from '../module-definition.ts';
 import type {Ctx, MethodDef} from '../service.ts';
@@ -11,26 +12,10 @@ import type {Ctx, MethodDef} from '../service.ts';
 export const CLAIM_TTL_MS = 15 * 60_000;
 const EXPIRED = '占用过期';
 
-export type Claim = {run_id: string; kind: 'work' | 'review'; user_id: string; name: string; expires_at: string};
-
-// 过期的占用等于没有占用。过期不会马上写进库，所以判断有没有人在做，只能用这个函数
-export function liveClaim(ctx: Pick<Ctx, 'db' | 'now'>, taskId: string): Claim | null {
-  return (ctx.db.prepare(`
-    SELECT c.run_id, r.kind, c.user_id, u.name, c.expires_at
-    FROM claims c JOIN runs r ON r.id = c.run_id JOIN users u ON u.id = c.user_id
-    WHERE c.task_id = ? AND c.expires_at > ? AND r.ended_at IS NULL`)
-    .get(taskId, ctx.now.toISOString()) ?? null) as Claim | null;
-}
-
-function isLive(db: DatabaseSync, runId: string, now: Date): boolean {
-  return !!db.prepare(`SELECT 1 FROM runs r JOIN claims c ON c.run_id = r.id
-    WHERE r.id = ? AND r.ended_at IS NULL AND c.expires_at > ?`).get(runId, now.toISOString());
-}
-
 // 结束一轮，放开它占的所有任务。每次用凭证都会查这一轮还在不在，所以凭证也随之作废。
 // 已经结束的不再改；早就过期的，原因记为过期。
-// 做包的任务改为“停下了”，还有没答的问题就仍是“等你”；交回时由交回的方法再改成已交回。
-// 按需的步骤什么都没存就结束，当作没做过
+// 做包的任务改成什么状态见 idleStatus；交回时由交回的方法再改成已交回。
+// 误点了重做、什么都没存就结束，等于没有这一轮，它问了还没答的问题也不用再答
 export function endRun(ctx: Pick<Ctx, 'db' | 'now'>, runId: string, reason: string): void {
   const {db, now} = ctx;
   const run = db.prepare('SELECT kind, task_id FROM runs WHERE id = ? AND ended_at IS NULL').get(runId);
@@ -38,16 +23,16 @@ export function endRun(ctx: Pick<Ctx, 'db' | 'now'>, runId: string, reason: stri
   db.prepare('UPDATE runs SET ended_at = ?, end_reason = ? WHERE id = ?')
     .run(now.toISOString(), isLive(db, runId, now) ? reason : EXPIRED, runId);
   db.prepare('DELETE FROM claims WHERE run_id = ?').run(runId);
-  if (run.kind === 'work') db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run(idleStatus(ctx, String(run.task_id)), run.task_id);
+  if (run.kind !== 'work') return;
+  const status = idleStatus(ctx, String(run.task_id));
+  db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run(status, run.task_id);
+  if (status === 'submitted') db.prepare('UPDATE questions SET closed_at = ? WHERE run_id = ?').run(now.toISOString(), runId);
 }
 
-// 没人在做、也没交回的任务该是什么状态
-export function idleStatus(ctx: Pick<Ctx, 'db' | 'now'>, taskId: string): 'todo' | 'waiting' | 'paused' {
-  const {project_id, step_id} = ctx.db.prepare('SELECT project_id, step_id FROM tasks WHERE id = ?').get(taskId)!;
-  const step = definitionOf(ctx.db, String(project_id)).steps.find(item => item.id === step_id)!;
-  if (neverStarted(ctx, taskId, step)) return 'todo';
-  return ctx.db.prepare(`SELECT 1 FROM questions q WHERE q.task_id = ?
-    AND NOT EXISTS (SELECT 1 FROM answer_versions a WHERE a.question_id = q.id)`).get(taskId) ? 'waiting' : 'paused';
+// 这个任务上还留着的占用已经过期时，先把那一轮结束掉。要先查过没有人在做
+export function endExpired(ctx: Pick<Ctx, 'db' | 'now'>, taskId: string): void {
+  const expired = ctx.db.prepare('SELECT run_id FROM claims WHERE task_id = ?').get(taskId);
+  if (expired) endRun(ctx, String(expired.run_id), EXPIRED);
 }
 
 // 有动静就重新计时，返回新的到期时间
@@ -57,13 +42,12 @@ export function renewClaims(ctx: Pick<Ctx, 'db' | 'now'>, runId: string): string
   return expires;
 }
 
-// 给这一轮占住这些任务，返回到期时间。先要查过没有人在占：这时还留着的占用，都是过期的
+// 给这一轮占住这些任务，返回到期时间。先要查过没有人在占
 export function claimTasks(ctx: Pick<Ctx, 'db' | 'now' | 'actor'>, runId: string, taskIds: string[]): string {
   const {db, now, actor} = ctx;
   const expires = new Date(now.getTime() + CLAIM_TTL_MS).toISOString();
   for (const taskId of taskIds) {
-    const expired = db.prepare('SELECT run_id FROM claims WHERE task_id = ?').get(taskId);
-    if (expired) endRun(ctx, String(expired.run_id), EXPIRED);
+    endExpired(ctx, taskId);
     db.prepare('INSERT INTO claims (task_id, run_id, user_id, expires_at) VALUES (?, ?, ?, ?)')
       .run(taskId, runId, actor.user_id, expires);
   }

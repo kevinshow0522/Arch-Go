@@ -402,7 +402,7 @@ test('版本表不能改也不能删', async t => {
   db.exec(`
     INSERT INTO files VALUES ('${sha}', 1);
     INSERT INTO materials VALUES ('${material}', '${f.projectId}', 0, 1);
-    INSERT INTO questions VALUES ('${question}', '${f.projectId}', '${task}', '${run}', '{}', '${at}');
+    INSERT INTO questions VALUES ('${question}', '${f.projectId}', '${task}', '${run}', '{}', '${at}', NULL);
     INSERT INTO confirmations (id, project_id, point_id, fingerprint, items, status, requested_by, requested_at)
       VALUES ('${confirmation}', '${f.projectId}', 'P1', '${sha}', '[]', 'open', '${user}', '${at}');`);
   const rows: Record<string, string> = {
@@ -410,6 +410,7 @@ test('版本表不能改也不能删', async t => {
     result_versions: `'${task}', 1, '${run}', 'gpt', '{}', '[]', '[]', '${user}', '${at}'`,
     basis_acks: `'${task}', 1, 'material:甲', '${sha}', '看过', '${user}', '${at}'`,
     run_notes: `'${note}', '${run}', '${task}', 'progress', '{}', '${user}', '${at}'`,
+    step_drops: `'${note}', '${task}', 0, '不用做', '${user}', '${at}'`,
     answer_versions: `'${question}', 1, '{}', '${user}', '${at}'`,
     mainline_versions: `'${f.projectId}', 1, '{}', '${confirmation}', '${user}', '${at}'`,
   };
