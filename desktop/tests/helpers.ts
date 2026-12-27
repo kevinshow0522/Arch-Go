@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {mkdtempSync, rmSync} from 'node:fs';
-import {DatabaseSync} from 'node:sqlite';
+import type {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {TestContext} from 'node:test';
+import {openDatabase} from '../src/core/database.ts';
 import {ApiError} from '../src/core/errors.ts';
 import type {ErrorCode, Json} from '../src/core/errors.ts';
 import {loadModules} from '../src/core/module-definition.ts';
@@ -18,7 +19,8 @@ export const testModules = loadModules({moduleRoots: [path.join(fixtures, 'modul
 
 const TEMP_NAME = '底座 测试-';
 
-// 测试结束时先关掉 closers 里的连接，再删目录；Windows 上文件刚关时可能还删不掉，所以重试
+// 测试结束时先关掉 closers 里的连接，再删目录；Windows 上文件刚关时可能还删不掉，所以重试。
+// 不要另写 t.after 关库：先登记的先执行，轮到它时目录已经在删了
 export function tempDir(t: TestContext): {dir: string; closers: {close(): void}[]} {
   const dir = mkdtempSync(path.join(tmpdir(), TEMP_NAME));
   const closers: {close(): void}[] = [];
@@ -36,7 +38,7 @@ export type Fixture = Record<Who, Client> & {
   users: Record<Who, string>; // 四个人的用户编号
   open(options?: OpenOptions): Service; // 在同一个库上再开一个服务
   connect(service: Service, who: Who): Client;
-  openDb(): DatabaseSync; // 绕过服务直接读写库
+  openDb(): DatabaseSync; // 绕过服务直接读写库，测试结束时自动关
 };
 
 export async function fixture(t: TestContext, options: {typeId?: string | null; now?: () => Date} = {}): Promise<Fixture> {
@@ -49,7 +51,7 @@ export async function fixture(t: TestContext, options: {typeId?: string | null; 
     return opened;
   };
   const openDb = () => {
-    const db = new DatabaseSync(dbPath, {timeout: 5000});
+    const db = openDatabase(dbPath);
     closers.push({close: () => db.isOpen && db.close()});
     return db;
   };

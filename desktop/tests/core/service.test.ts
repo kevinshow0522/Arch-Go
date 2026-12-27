@@ -6,7 +6,6 @@ import type {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import type {TestContext} from 'node:test';
 import {z} from 'zod';
-import {openDatabase} from '../../src/core/database.ts';
 import type {Json} from '../../src/core/errors.ts';
 import {loadModules} from '../../src/core/module-definition.ts';
 import {METHODS} from '../../src/core/service.ts';
@@ -398,9 +397,7 @@ test('意外出错：统一说“操作没有完成”，不带原文，写到�
 
 test('版本表不能改也不能删', async t => {
   const f = await fixture(t);
-  const {run, task} = await gptRun(f);
-  const db = openDatabase(f.dbPath);
-  t.after(() => db.close());
+  const {db, run, task} = await gptRun(f);
   const [user, at] = [f.users.owner, '2026-01-01T00:00:00.000Z'];
   const [material, question, confirmation, note] = Array.from({length: 4}, () => randomUUID());
   const sha = 'a'.repeat(64);
@@ -430,9 +427,7 @@ test('版本表不能改也不能删', async t => {
 
 test('库自己也拦住说不通的数据', async t => {
   const f = await fixture(t);
-  await gptRun(f);
-  const db = openDatabase(f.dbPath);
-  t.after(() => db.close());
+  const {db} = await gptRun(f);
   const [user, at] = [f.users.owner, '2026-01-01T00:00:00.000Z'];
   for (const [name, sql] of Object.entries({
     角色: `UPDATE members SET role = '主管'`,
