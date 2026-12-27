@@ -136,7 +136,7 @@ test('GPT 只能用这一步的定义里列出的工具', async t => {
 test('GPT 的项目和任务只来自凭证；用它的人要至少是成员', async t => {
   const f = await fixture(t);
   const other = await send(f.owner, 'createProject', {name: '另一个', module_id: 'k-test', type_id: null});
-  const {client, task} = await gptRun(f);
+  const {client, db, task} = await gptRun(f);
   let seen: Ctx | undefined;
   withMethod(t, {name: 'gpt.get_work_card', input: z.looseObject({}), projectOf: (_, input) => input.project_id,
     run: ctx => {
@@ -147,9 +147,10 @@ test('GPT 的项目和任务只来自凭证；用它的人要至少是成员', a
   assert.equal(seen!.role, '成员');
   assert.ok(seen!.actor.kind === 'gpt' && seen!.actor.project_id === f.projectId && seen!.actor.task_id === task);
 
-  await send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.member, role: '只读'});
-  await rejects(call(client, 'gpt.get_work_card'), 'forbidden');
-  await send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.member, role: null});
+  // 用 setMember 改会顺带结束这一轮，这里直接改库，只看角色这一道检查
+  db.prepare("UPDATE members SET role = '只读' WHERE user_id = ?").run(f.users.member);
+  assert.match((await rejects(call(client, 'gpt.get_work_card'), 'forbidden')).message, /角色/);
+  db.prepare('DELETE FROM members WHERE user_id = ?').run(f.users.member);
   await rejects(call(client, 'gpt.get_work_card'), 'not_found');
 });
 
@@ -161,8 +162,8 @@ test('这一轮已结束、占用过期或被别人接手：forbidden，说明�
   const ended = async () => assert.match((await rejects(send(client, 'gpt.save_draft'), 'forbidden')).message, /这一轮已经结束/);
 
   now = new Date('2026-01-01T00:14:59.999Z');
-  await send(client, 'gpt.save_draft');
-  now = new Date('2026-01-01T00:15:00.000Z');
+  await send(client, 'gpt.save_draft'); // 写成功一次，重新计时 15 分钟
+  now = new Date('2026-01-01T00:29:59.999Z');
   await ended();
   db.exec("UPDATE claims SET expires_at = '2026-01-01T01:00:00.000Z'");
   await send(client, 'gpt.save_draft');

@@ -111,3 +111,31 @@ export function throws(run: () => unknown, code: ErrorCode): ApiError {
   }
   return assert.fail(`应该报错（${code}）`);
 }
+
+// 只给测试用：绕过服务，直接往库里写一版成果。submit 为 false 时只是草稿
+export function seedResult(db: DatabaseSync, projectId: string, stepId: string, payload: {[key: string]: Json} = {},
+  {basis = [], submit = true}: {basis?: Json; submit?: boolean} = {}): {task_id: string; version: number} {
+  const task = db.prepare(`SELECT t.id, p.created_by FROM tasks t JOIN projects p ON p.id = t.project_id
+    WHERE p.id = ? AND t.step_id = ?`).get(projectId, stepId)!;
+  const taskId = String(task.id);
+  const version = 1 + Number(db.prepare('SELECT count(*) AS n FROM result_versions WHERE task_id = ?').get(taskId)!.n);
+  db.prepare("INSERT INTO result_versions VALUES (?, ?, NULL, 'user', ?, ?, ?, '2026-01-01T00:00:00.000Z')")
+    .run(taskId, version, JSON.stringify(payload), JSON.stringify(basis), task.created_by);
+  if (submit) db.prepare("UPDATE tasks SET submitted_version = ?, status = 'submitted' WHERE id = ?").run(version, taskId);
+  return {task_id: taskId, version};
+}
+
+// 只给测试用：给这一步现在交回的那一版写一条确认记录；再写一次，就是更新的一条
+export function seedConfirmation(db: DatabaseSync, projectId: string, stepId: string, conclusion: string,
+  status: 'open' | 'confirmed' | 'withdrawn' = 'confirmed'): void {
+  const task = db.prepare(`SELECT t.id, t.submitted_version, p.created_by FROM tasks t JOIN projects p ON p.id = t.project_id
+    WHERE p.id = ? AND t.step_id = ?`).get(projectId, stepId)!;
+  const at = '2026-01-01T00:00:00.000Z';
+  const items = [{conclusion, step_id: stepId, task_id: task.id, version: task.submitted_version}];
+  const decided = status === 'open' ? [null, null, null] : [task.created_by, '赵甲', at];
+  const withdrawn = status === 'withdrawn' ? [task.created_by, at, '要改'] : [null, null, null];
+  db.prepare(`INSERT INTO confirmations (id, project_id, point_id, fingerprint, items, status, requested_by, requested_at,
+    decided_by, decided_name, decided_at, withdrawn_by, withdrawn_at, withdrawn_reason)
+    VALUES (?, ?, '测试确认点', '测试', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(randomUUID(), projectId, JSON.stringify(items), status, task.created_by, at, ...decided, ...withdrawn);
+}

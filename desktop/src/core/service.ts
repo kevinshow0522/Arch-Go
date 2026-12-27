@@ -7,6 +7,7 @@ import {ApiError} from './errors.ts';
 import type {Json} from './errors.ts';
 import {materialMethods} from './methods/materials.ts';
 import {projectMethods} from './methods/projects.ts';
+import {renewClaims, runMethods, whyOver} from './methods/runs.ts';
 import {GPT_TOOLS} from './module-definition.ts';
 import type {ModuleSet, ResolvedDef} from './module-definition.ts';
 
@@ -24,7 +25,12 @@ export type Actor =
   | {kind: 'user'; user_id: string; name: string}
   | {kind: 'gpt'; user_id: string; name: string; run_id: string; run_kind: 'work' | 'review'; project_id: string; task_id: string};
 type GptActor = Extract<Actor, {kind: 'gpt'}>;
-export type TokenStore = {issue(actor: Actor): string; verify(token: string): Actor | null; revokeRun(runId: string): void};
+export type TokenStore = {
+  issue(actor: Actor): string;
+  verify(token: string): Actor | null;
+  revokeRun(runId: string): void;
+  revokedRun(token: string): string | null; // 作废的 GPT 凭证原来属于哪一轮，只用来说明为什么不能用了
+};
 export type Ctx = {db: DatabaseSync; actor: Actor; now: Date; modules: ModuleSet; tokens: TokenStore; role: Role | null};
 export type MethodDef = {
   name: string;
@@ -46,12 +52,13 @@ function register(defs: MethodDef[]): ReadonlyMap<string, MethodDef> {
   return methods;
 }
 
-export const METHODS = register([...projectMethods, ...materialMethods]);
+export const METHODS = register([...projectMethods, ...materialMethods, ...runMethods]);
 
 const RANK: Record<Role, number> = {只读: 1, 成员: 2, 负责人: 3};
 
 function tokenStore(): TokenStore {
   const actors = new Map<string, Actor>(); // 键是凭证的 SHA-256
+  const revoked = new Map<string, string>();
   const key = (token: string) => createHash('sha256').update(token).digest('hex');
   return {
     issue(actor) {
@@ -62,11 +69,16 @@ function tokenStore(): TokenStore {
     verify: token => typeof token === 'string' ? actors.get(key(token)) ?? null : null,
     revokeRun(runId) {
       for (const [id, actor] of actors) {
-        if (actor.kind === 'gpt' && actor.run_id === runId) actors.delete(id);
+        if (actor.kind !== 'gpt' || actor.run_id !== runId) continue;
+        actors.delete(id);
+        revoked.set(id, runId);
       }
     },
+    revokedRun: token => typeof token === 'string' ? revoked.get(key(token)) ?? null : null,
   };
 }
+
+const badToken = () => new ApiError('forbidden', '凭证无效或已经作废，请重新连接。');
 
 // 这一轮没结束，占用还是它的，而且没过期
 function checkRun(db: DatabaseSync, actor: GptActor, now: Date): void {
@@ -75,7 +87,7 @@ function checkRun(db: DatabaseSync, actor: GptActor, now: Date): void {
     WHERE r.id = ? AND r.kind = ? AND r.user_id = ? AND r.project_id = ? AND r.ended_at IS NULL
       AND c.task_id = ? AND (r.kind = 'review' OR r.task_id = c.task_id) AND c.expires_at > ?`)
     .get(actor.run_id, actor.run_kind, actor.user_id, actor.project_id, actor.task_id, now.toISOString());
-  if (!active) throw new ApiError('forbidden', '这一轮已经结束，不能再写了。请重新开始这一步。');
+  if (!active) throw whyOver(db, actor.run_id, now) ?? badToken();
 }
 
 function toolsOf(db: DatabaseSync, actor: GptActor): readonly string[] {
@@ -164,7 +176,10 @@ export function openService(options: {dbPath: string; modules: ModuleSet; now?: 
 
   function dispatch(token: string, name: string, value: unknown): Json {
     const actor = tokens.verify(token);
-    if (!actor) throw new ApiError('forbidden', '凭证无效或已经作废，请重新连接。');
+    if (!actor) {
+      const runId = tokens.revokedRun(token);
+      throw (runId && whyOver(db, runId, now())) || badToken();
+    }
     if (actor.kind === 'gpt') checkRun(db, actor, now());
     const def = findMethod(db, actor, name);
     const {requestId, raw, input} = readInput(def, value);
@@ -173,7 +188,9 @@ export function openService(options: {dbPath: string; modules: ModuleSet; now?: 
       // 等锁的时候，这一轮可能刚被结束，拿到锁后再查一次
       if (actor.kind === 'gpt') checkRun(db, actor, ctx.now);
       ctx.role = checkRole(ctx, def, input);
-      return requestId === null ? JSON.stringify(def.run(ctx, input)) : runOnce(ctx, def, requestId, raw, input);
+      const response = requestId === null ? JSON.stringify(def.run(ctx, input)) : runOnce(ctx, def, requestId, raw, input);
+      if (actor.kind === 'gpt' && def.write) renewClaims(ctx, actor.run_id);
+      return response;
     });
     return JSON.parse(text);
   }

@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {ApiError} from '../errors.ts';
 import type {MethodDef} from '../service.ts';
+import {endRun} from './runs.ts';
 
 const text = z.string().trim().min(1);
 
@@ -63,7 +64,8 @@ export const projectMethods: MethodDef[] = [
     name: 'setMember', who: 'user', write: true, minRole: '负责人',
     input: z.strictObject({project_id: text, user_id: text, role: z.enum(['负责人', '成员', '只读']).nullable()}),
     projectOf: (_, input) => input.project_id,
-    run({db}, {project_id, user_id, role}) {
+    run(ctx, {project_id, user_id, role}) {
+      const {db} = ctx;
       if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(user_id)) throw new ApiError('not_found', '没有这个用户。');
       const others = db.prepare("SELECT 1 FROM members WHERE project_id = ? AND role = '负责人' AND user_id <> ?");
       if (role !== '负责人' && !others.get(project_id, user_id)) {
@@ -75,6 +77,12 @@ export const projectMethods: MethodDef[] = [
       } else {
         db.prepare(`INSERT INTO members (project_id, user_id, role) VALUES (?, ?, ?)
           ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role`).run(project_id, user_id, role);
+      }
+      // 不能再写的人不该占着任务
+      if (role === null || role === '只读') {
+        const runs = db.prepare('SELECT id FROM runs WHERE project_id = ? AND user_id = ? AND ended_at IS NULL')
+          .all(project_id, user_id);
+        for (const run of runs) endRun(ctx, String(run.id), role === null ? '移出项目' : '改为只读');
       }
       return null;
     },
