@@ -226,7 +226,8 @@ function checkFile(file: string): void {
     try {
       return checkFileOnce(file);
     } catch (error) {
-      if (error instanceof ApiError || retries === 0) throw error;
+      const vanished = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      if (!(vanished || isLocked(error)) || retries === 0) throw error;
       pause();
     }
   }

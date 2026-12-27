@@ -1,12 +1,13 @@
 // 只有这里知道项目文件夹在本机的什么位置。报错里不带路径。
 import {createHash, randomUUID} from 'node:crypto';
-import {constants, createReadStream, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
+import {constants, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
   writeFileSync} from 'node:fs';
 import type {Stats} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {safeRecordFile} from '../../../workflow/kigaga-workflow-v0.3/src/workflow-records.mjs';
 import {ApiError} from '../core/errors.ts';
+import {sameName} from '../core/names.ts';
 
 const MATERIALS = '项目资料';
 const AREAS = [MATERIALS, '工作文件', '成果输出'];
@@ -17,14 +18,20 @@ export type Workspace = {
   locate(projectId: string, relPath: string, sha256: string): Promise<{state: '正常' | '找不到' | '内容变了'; path: string | null}>;
 };
 
-const sameName = (name: string) => name.normalize('NFC').toLowerCase();
+// 去掉末尾的“ (2)”之类，同一份文件的几个副本就得到同一个名字
+function baseName(name: string): string {
+  const {name: stem, ext} = path.parse(name);
+  return sameName(stem.replace(/( \(\d+\))+$/, '') + ext);
+}
+
+const gone = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code!);
 
 // 没有这个东西时返回 null；读不了之类的错照常抛出
 function statOrNull(file: string, stat: (file: string) => Stats = lstatSync): Stats | null {
   try {
     return stat(file);
   } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code!)) return null;
+    if (gone(error)) return null;
     throw error;
   }
 }
@@ -45,9 +52,14 @@ function requireFolder(folder: string): string {
 async function hashFile(file: string): Promise<{sha256: string; size: number}> {
   const hash = createHash('sha256');
   let size = 0;
-  for await (const chunk of createReadStream(file)) {
-    hash.update(chunk);
-    size += chunk.length;
+  const handle = await fs.open(file);
+  try {
+    for await (const chunk of handle.createReadStream({autoClose: false})) {
+      hash.update(chunk);
+      size += chunk.length;
+    }
+  } finally {
+    await handle.close();
   }
   return {sha256: hash.digest('hex'), size};
 }
@@ -104,6 +116,39 @@ async function copyIn(area: string, source: string, name: string, sha256: string
     if (copied.sha256 !== sha256) throw new ApiError('changed', '复制出来的文件和原文件不一样，没有导入。请再试一次。');
     return target;
   }
+}
+
+type State = Awaited<ReturnType<Workspace['locate']>>['state'];
+
+async function stateOf(root: string, file: string, sha256: string): Promise<State> {
+  try {
+    const stat = statOrNull(file);
+    if (!stat) return '找不到';
+    if (!stat.isFile()) return '内容变了';
+    // 中间的文件夹可能被换成了指到外面的链接
+    if (!inside(realpathSync(root), realpathSync(file))) return '找不到';
+    return (await hashFile(file)).sha256 === sha256 ? '正常' : '内容变了';
+  } catch (error) {
+    if (gone(error)) return '找不到';
+    throw error;
+  }
+}
+
+// 原处的文件对不上时，看同一层里同名的其他副本：重新导入会另起“名字 (2)”
+async function findCopy(root: string, file: string, sha256: string): Promise<string | null> {
+  const folder = path.dirname(file);
+  let names: string[];
+  try {
+    names = await fs.readdir(folder);
+  } catch (error) {
+    if (gone(error)) return null;
+    throw error;
+  }
+  for (const name of names) {
+    const other = path.join(folder, name);
+    if (baseName(name) === baseName(path.basename(file)) && await stateOf(root, other, sha256) === '正常') return other;
+  }
+  return null;
 }
 
 export function openWorkspace(dataDir: string): Workspace {
@@ -183,7 +228,11 @@ export function openWorkspace(dataDir: string): Workspace {
       if (!safeRecordFile(`${MATERIALS}/${name}`) || name.includes('\\')) {
         throw new ApiError('invalid', '文件名里有不能用的字符，请改名后再导入。');
       }
-      if (!statOrNull(area)) mkdirSync(area);
+      const areaStat = statOrNull(area);
+      if (!areaStat) throw new ApiError('not_found', '项目文件夹里的“项目资料”不见了。请把它找回来，或者重新选一次项目文件夹。');
+      if (!areaStat.isDirectory()) {
+        throw new ApiError('invalid', '“项目资料”被换成了链接或文件，没有导入。请换回普通文件夹。');
+      }
       const {sha256, size} = await hashFile(source);
       const realArea = realpathSync(area);
       const realSource = realpathSync(source);
@@ -200,11 +249,9 @@ export function openWorkspace(dataDir: string): Workspace {
       const root = folderOf(projectId);
       if (!safeRecordFile(relPath)) throw new ApiError('invalid', '文件位置不对，只能找项目文件夹里的文件。');
       const file = path.join(root, ...relPath.split(/[\/\\]/));
-      const stat = statOrNull(file);
-      // 中间的文件夹可能被换成了指到外面的链接
-      if (!stat || (stat.isFile() && !inside(realpathSync(root), realpathSync(file)))) return {state: '找不到', path: null};
-      if (!stat.isFile() || (await hashFile(file)).sha256 !== sha256) return {state: '内容变了', path: null};
-      return {state: '正常', path: file};
+      const state = await stateOf(root, file, sha256);
+      const found = state === '正常' ? file : await findCopy(root, file, sha256);
+      return found === null ? {state, path: null} : {state: '正常', path: found};
     }),
   };
 }

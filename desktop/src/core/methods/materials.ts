@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {safeRecordFile} from '../../../../workflow/kigaga-workflow-v0.3/src/workflow-records.mjs';
 import {ApiError} from '../errors.ts';
+import {sameName} from '../names.ts';
 import type {MethodDef} from '../service.ts';
 
 const id = z.string().min(1);
@@ -10,8 +11,6 @@ const materialPath = z.string()
   .refine(value => safeRecordFile(value))
   .transform(value => value.replaceAll('\\', '/'))
   .refine(value => value.startsWith('项目资料/') && !value.split('/').includes(''));
-// Windows 上文件名不分大小写，同一个字还可能有两种编码写法
-const sameName = (name: string) => name.normalize('NFC').toLowerCase();
 
 export const materialMethods: MethodDef[] = [
   {
@@ -25,9 +24,6 @@ export const materialMethods: MethodDef[] = [
     }),
     projectOf: (_, input) => input.project_id,
     run({db, actor, now}, {project_id, name, rel_path, sha256, size}) {
-      const file = db.prepare('SELECT size FROM files WHERE sha256 = ?').get(sha256);
-      if (file && file.size !== size) throw new ApiError('invalid', '这个文件的大小和以前登记的对不上，请重新导入。');
-
       const latest = db.prepare(`
         SELECT m.id, m.latest, v.name, v.sha256 FROM materials m
         JOIN material_versions v ON v.material_id = m.id AND v.version = m.latest
@@ -39,7 +35,8 @@ export const materialMethods: MethodDef[] = [
 
       const materialId = named ? String(named.id) : randomUUID();
       const version = named ? Number(named.latest) + 1 : 1;
-      if (!file) db.prepare('INSERT INTO files (sha256, size) VALUES (?, ?)').run(sha256, size);
+      // 大小以第一次记的为准：为对不上而拒绝，等于让一个项目能挡住或试探别的项目
+      db.prepare('INSERT INTO files (sha256, size) VALUES (?, ?) ON CONFLICT (sha256) DO NOTHING').run(sha256, size);
       db.prepare(`INSERT INTO materials (id, project_id, latest) VALUES (?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET latest = excluded.latest`).run(materialId, project_id, version);
       db.prepare(`INSERT INTO material_versions (material_id, version, sha256, name, rel_path, created_by, created_at)

@@ -85,12 +85,26 @@ test('文件名、哈希和大小要合规', async t => {
   assert.deepEqual(await list(f), []);
 });
 
-test('同一个哈希的大小前后对不上：拒绝', async t => {
+test('同一个哈希的大小对不上：不拒绝，沿用第一次记的', async t => {
   const f = await fixture(t);
   await register(f, 'a.pdf', '内容');
-  await rejects(register(f, 'a.pdf', '内容', {size: 1}), 'invalid');
-  await rejects(register(f, 'b.pdf', '内容', {size: 1}), 'invalid');
-  assert.equal((await list(f)).length, 1);
+  assert.equal((await register(f, 'a.pdf', '内容', {size: 1})).duplicate, true);
+  // 别的项目先登记过也不挡这个项目
+  const other = await send(f.owner, 'createProject', {name: '另一个', module_id: 'k-test', type_id: null});
+  const again = await send(f.owner, 'registerMaterial', {project_id: other.project_id, name: 'b.pdf',
+    rel_path: '项目资料/b.pdf', sha256: hash('内容'), size: 1});
+  assert.equal(again.duplicate, false);
+  const [material] = await list(f);
+  assert.equal(material.versions[0].size, Buffer.byteLength('内容'));
+});
+
+test('名字同资料甲、内容同资料乙的最新版：算乙的重复，甲不变', async t => {
+  const f = await fixture(t);
+  await register(f, '甲.pdf', '甲的内容');
+  const b = await register(f, '乙.pdf', '乙的内容');
+  const before = await list(f);
+  assert.deepEqual(await register(f, '甲.pdf', '乙的内容'), {material_id: b.material_id, version: 1, duplicate: true});
+  assert.deepEqual(await list(f), before);
 });
 
 test('只读成员不能登记', async t => {

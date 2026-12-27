@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type {TestContext} from 'node:test';
 import {openWorkspace} from '../../src/local/workspace.ts';
-import {rejects, tempDir} from '../helpers.ts';
+import {fixture, rejects, send, tempDir} from '../helpers.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const AREAS = ['项目资料', '工作文件', '成果输出'];
@@ -140,6 +140,70 @@ test('文件被改了报“内容变了”，被删了报“找不到”', async
   assert.deepEqual(await locate(), {state: '找不到', path: null});
   mkdirSync(file);
   assert.deepEqual(await locate(), {state: '内容变了', path: null});
+});
+
+// 先改坏或删掉项目里的副本，再导入一次原文件
+for (const [how, damage, state] of [
+  ['改过', (file: string) => writeFileSync(file, '改过'), '内容变了'],
+  ['删掉', (file: string) => rmSync(file), '找不到'],
+] as const) {
+  for (const name of ['规划条件.pdf', '报告 (1).pdf']) {
+    test(`项目里的副本被${how}后重新导入原文件，能找回原内容：${name}`, async t => {
+      const f = await fixture(t);
+      const {materials, projectId, workspace, source, add} = await setup(t);
+      const original = source(name, '原来');
+      const register = async () => send(f.member, 'registerMaterial', {project_id: f.projectId, ...await add(original)});
+      const first = await register();
+      const {rel_path, sha256} = await add(original);
+      const locate = () => workspace.locate(projectId, rel_path, sha256);
+
+      damage(path.join(materials, name));
+      assert.deepEqual(await locate(), {state, path: null});
+      assert.deepEqual(await register(), {...first, duplicate: true});
+      const found = await locate();
+      assert.equal(found.state, '正常');
+      assert.equal(readFileSync(found.path!, 'utf8'), '原来');
+    });
+  }
+}
+
+test('只认同一层、同一个名字的文件', async t => {
+  const {materials, projectId, workspace} = await setup(t);
+  mkdirSync(path.join(materials, '子目录'));
+  for (const file of ['b.pdf', 'a.txt', path.join('子目录', 'a.pdf')]) writeFileSync(path.join(materials, file), '内容');
+  const locate = () => workspace.locate(projectId, '项目资料/a.pdf', hash('内容'));
+  assert.deepEqual(await locate(), {state: '找不到', path: null});
+  writeFileSync(path.join(materials, 'A (3).PDF'), '内容');
+  assert.deepEqual(await locate(), {state: '正常', path: path.join(path.dirname(materials), '项目资料', 'A (3).PDF')});
+});
+
+test('检查到一半文件没了：找不到', async t => {
+  const {materials, projectId, workspace} = await setup(t);
+  const file = path.join(materials, 'a.pdf');
+  writeFileSync(file, '内容');
+  const open = fs.open;
+  t.mock.method(fs, 'open', async (target: string) => {
+    rmSync(file);
+    return open(target);
+  });
+  assert.deepEqual(await workspace.locate(projectId, '项目资料/a.pdf', hash('内容')), {state: '找不到', path: null});
+});
+
+test('项目资料区不在：报错，不自己建', async t => {
+  const {materials, source, add} = await setup(t);
+  rmSync(materials, {recursive: true});
+  await rejects(add(source('a.pdf', '内容')), 'not_found');
+  assert.ok(!existsSync(materials));
+});
+
+test('项目资料区被换成链接：拒绝', async t => {
+  const {outside, materials, source, add} = await setup(t);
+  const elsewhere = path.join(outside, '别处');
+  mkdirSync(elsewhere);
+  rmSync(materials, {recursive: true});
+  symlinkSync(elsewhere, materials, 'junction');
+  await rejects(add(source('a.pdf', '内容')), 'invalid');
+  assert.deepEqual(readdirSync(elsewhere), []);
 });
 
 test('不按越界的路径找文件', async t => {
