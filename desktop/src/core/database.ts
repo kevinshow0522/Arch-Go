@@ -1,9 +1,11 @@
-import {closeSync, existsSync, mkdirSync, openSync, readSync} from 'node:fs';
+import {closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ApiError} from './errors.ts';
 
 const VERSION = 4;
+const APPLICATION_ID = 0x4b415243; // 写在文件头里，用来认出是本应用建的库
 const BUSY_MS = 5000;
 
 // 这些表每行一个版本，只能加行
@@ -210,14 +212,30 @@ ${APPEND_ONLY.flatMap(table => ['UPDATE', 'DELETE'].map(action => `
 CREATE TRIGGER ${table}_no_${action.toLowerCase()} BEFORE ${action} ON ${table}
 BEGIN SELECT RAISE(ABORT, '只能加新版'); END;`)).join('')}
 
+PRAGMA application_id = ${APPLICATION_ID};
 PRAGMA user_version = ${VERSION};
 `;
 
 const versionOf = (db: DatabaseSync) => Number(db.prepare('PRAGMA user_version').get()!.user_version);
+const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 const refusal = () => new ApiError('invalid', '这个文件不是本版应用能用的项目库，没有打开，也没有改动它。');
 
-// 用 SQLite 打开别的库会留下 -wal、-shm，所以先直接读文件头，不是本版的库就不碰
+// 别的程序可能正好在打开或关闭这个库，旁边的 -wal、-shm 看到一半就没了，这时从头再看一次
 function checkFile(file: string): void {
+  for (let retries = 10; ; retries--) {
+    try {
+      return checkFileOnce(file);
+    } catch (error) {
+      if (error instanceof ApiError || retries === 0) throw error;
+      pause();
+    }
+  }
+}
+
+// 用 SQLite 打开别的库会留下 -wal、-shm，所以先直接读文件头，不是本版的库就不碰。
+// 在 Linux 和 macOS 上，这里关闭文件会让本进程对它的锁全部失效，所以一个进程只能开一次同一个库；
+// 测试里同一个库开两个服务是有意的。
+function checkFileOnce(file: string): void {
   if (!existsSync(file)) return;
   const header = Buffer.alloc(100);
   const fd = openSync(file, 'r');
@@ -228,15 +246,33 @@ function checkFile(file: string): void {
     closeSync(fd);
   }
   if (size === 0) return;
-  // 文件头前 16 个字节是固定标记，第 60 个字节起是 user_version
+  // 文件头前 16 个字节是固定标记，第 60 个字节起是 user_version，第 68 个字节起是 application_id
   const ours = size === header.length && header.toString('latin1', 0, 16) === 'SQLite format 3\0'
-    && header.readUInt32BE(60) === VERSION;
+    && header.readUInt32BE(60) === VERSION && header.readUInt32BE(68) === APPLICATION_ID;
   if (!ours) throw refusal();
   // 版本号可能已被新版应用改过，但还在 -wal 里
   if (!existsSync(`${file}-wal`)) return;
+  if (versionWithWal(file) !== VERSION) throw refusal();
+}
+
+function versionWithWal(file: string): number {
+  if (existsSync(`${file}-shm`)) return readVersion(file);
+  // 没有 -shm 时，只读打开也会新建一个，所以复制出去再看
+  const folder = mkdtempSync(path.join(tmpdir(), 'ki-arch-'));
+  try {
+    const copy = path.join(folder, 'copy.db');
+    copyFileSync(file, copy);
+    copyFileSync(`${file}-wal`, `${copy}-wal`);
+    return readVersion(copy);
+  } finally {
+    rmSync(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
+  }
+}
+
+function readVersion(file: string): number {
   const db = new DatabaseSync(file, {readOnly: true, timeout: BUSY_MS});
   try {
-    if (versionOf(db) !== VERSION) throw refusal();
+    return versionOf(db);
   } finally {
     db.close();
   }
@@ -285,14 +321,20 @@ function create(db: DatabaseSync): void {
 // 别的程序正在开同一个库时，切换到 WAL 会立刻报“锁住”，不理会 busy_timeout，只能自己重试
 function useWal(db: DatabaseSync): void {
   const deadline = Date.now() + BUSY_MS;
-  const pause = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
     try {
-      db.exec('PRAGMA journal_mode=WAL');
+      const mode = db.prepare('PRAGMA journal_mode=WAL').get()!.journal_mode;
+      if (mode !== 'wal') throw new Error(`切不到 WAL：${mode}`);
       return;
     } catch (error) {
-      if (Date.now() > deadline) throw error;
-      Atomics.wait(pause, 0, 0, 20);
+      if (!isLocked(error) || Date.now() > deadline) throw error;
+      pause();
     }
   }
+}
+
+// errcode 的低 8 位是主错误码：5 是 SQLITE_BUSY，6 是 SQLITE_LOCKED
+function isLocked(error: unknown): boolean {
+  const code = (error as {errcode?: number}).errcode;
+  return code !== undefined && [5, 6].includes(code & 0xff);
 }
