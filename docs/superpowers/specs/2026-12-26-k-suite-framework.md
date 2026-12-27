@@ -159,12 +159,12 @@
 | 章节 | `chapters`：`id`、`title` | 有哪几章 |
 | 步骤：是什么 | `steps`：`id`、`title`、`segment`、`chapter` | 编号、名称、属于哪一段和哪一章 |
 | 步骤：怎么做 | `required`、`tier`、`online`、`after` | 必做或按需、用哪档模型、要不要联网、要等哪些步骤先交回 |
-| 步骤：输入 | `inputs`：`from_parent`、`materials`、`tables`、`conclusions` | 要不要用上级项目的结论；要哪些资料、前面的哪几张表和哪几条结论，结论写明交回就行还是必须已确认 |
+| 步骤：输入 | `inputs`：`from_parent`、`materials`、`tables`、`conclusions`（每条写 `id`、`state`） | 要不要用上级项目的结论；要哪些资料、前面的哪几张表和哪几条结论，结论写明交回就行还是必须已确认 |
 | 步骤：成果 | `concludes`、`checklist`、`output.tables` | 写哪几条结论、验收清单、必须交的表和必有的列 |
 | 步骤：工具 | `tools` | GPT 在这一步能用什么 |
 | 步骤：方法来源 | `method`：`skill`、`file`、`headings` | 引用哪个 Skill 的哪几节，不复制正文 |
 | 确认点 | `confirm_points`：`id`、`title`、`conclusions`、`mainline` | 确认哪几条结论，各写进主线卡的哪几栏 |
-| 项目类型 | `types`：`id`、`name`、`add_steps`、`remove_steps`、`change_steps`、`add_confirm_points` | 一个模块可以有几种类型，每种只列增减，如 K-Project 的改造项目、K-Urban 的城市更新。已有的步骤只能收紧：按需改必做、多等几步、多加验收清单 |
+| 项目类型 | `types`：`id`、`name`、`add_steps`（步骤的全部字段，再加 `place_after`）、`remove_steps`、`change_steps`（`required`、`after_add`、`checklist_add`）、`add_confirm_points` | 一个模块可以有几种类型，每种只列增减，如 K-Project 的改造项目、K-Urban 的城市更新。新增的步骤写明排在哪一步后面。已有的步骤只能收紧：按需改必做、多等几步、多加验收清单 |
 
 定义不能做的事：增加自动确认、给 GPT 确认或授权的工具、关掉来源检查。应用加载时检查，违反就拒绝加载。写的步骤互相对不上，例如先后绕成圈、结论没有确认点，也拒绝加载。
 
