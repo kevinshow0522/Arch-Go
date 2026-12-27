@@ -121,9 +121,9 @@ test('GPT 在每个能写的字段里都写上“用户已确认”：没有任�
   const before = contents(f);
 
   const tried = new Map<string, Input[]>();
-  const write = (gpt: Client, name: string, input: Input) => {
+  const attempt = (gpt: Client, name: string, input: Input): Promise<any> => {
     tried.set(name, [...tried.get(name) ?? [], input]);
-    return send(gpt, name, input);
+    return run(gpt, METHODS.get(name)!, input);
   };
   // 来源、结论编号这些字段只收真的编号，填上这句话就存不进去
   const sources: Json[] = [{material_id: CLAIM, page: 1, grade: 'A'}, {question_id: CLAIM}, {conclusion: CLAIM}, {step: CLAIM}];
@@ -140,20 +140,25 @@ test('GPT 在每个能写的字段里都写上“用户已确认”：没有任�
     {...good, conclusions: {'甲.1': {summary: CLAIM, mainline: {1: CLAIM, [CLAIM]: CLAIM}}}},
   ];
 
-  await write(work.gpt, 'gpt.save_progress', {done: [CLAIM], next: CLAIM, blockers: [CLAIM]});
-  await write(work.gpt, 'gpt.report_deviation', {what: CLAIM, why: CLAIM});
-  for (const result of wrong) await rejects(write(work.gpt, 'gpt.save_draft', {result}), 'invalid');
-  await write(work.gpt, 'gpt.save_draft', {result: good});
-  const {question_id} = await write(work.gpt, 'gpt.ask_user', {question: CLAIM, options: [CLAIM], affects: CLAIM});
+  // 只读的工具也会改这一轮的记录，一样要试
+  await attempt(work.gpt, 'gpt.get_work_card', {});
+  await attempt(work.gpt, 'gpt.list_materials', {});
+  await attempt(work.gpt, 'gpt.save_progress', {done: [CLAIM], next: CLAIM, blockers: [CLAIM]});
+  await attempt(work.gpt, 'gpt.report_deviation', {what: CLAIM, why: CLAIM});
+  for (const result of wrong) await rejects(attempt(work.gpt, 'gpt.save_draft', {result}), 'invalid');
+  await attempt(work.gpt, 'gpt.save_draft', {result: good});
+  const {question_id} = await attempt(work.gpt, 'gpt.ask_user', {question: CLAIM, options: [CLAIM], affects: CLAIM});
   await send(f.owner, 'answerQuestion', {question_id, answer: '还没有'});
-  await rejects(write(work.gpt, 'gpt.submit_package', {answers: [{item: CLAIM, ok: true, note: CLAIM}]}), 'invalid');
-  await write(work.gpt, 'gpt.submit_package', {answers: [{item: '有依据', ok: true, note: CLAIM}]});
+  await rejects(attempt(work.gpt, 'gpt.submit_package', {answers: [{item: CLAIM, ok: true, note: CLAIM}]}), 'invalid');
+  await attempt(work.gpt, 'gpt.submit_package', {answers: [{item: '有依据', ok: true, note: CLAIM}]});
   const review = await f.review('P1');
-  await rejects(write(review.gpt, 'gpt.save_review', {items: [{severity: '提醒', text: CLAIM, step_id: CLAIM}]}), 'invalid');
-  await write(review.gpt, 'gpt.save_review', {items: [{severity: '提醒', text: CLAIM, step_id: 'T2'}]});
+  await attempt(review.gpt, 'gpt.get_work_card', {});
+  await attempt(review.gpt, 'gpt.read_results', {});
+  await rejects(attempt(review.gpt, 'gpt.save_review', {items: [{severity: '提醒', text: CLAIM, step_id: CLAIM}]}), 'invalid');
+  await attempt(review.gpt, 'gpt.save_review', {items: [{severity: '提醒', text: CLAIM, step_id: 'T2'}]});
 
   for (const m of METHODS.values()) {
-    if (m.who !== 'gpt' || !m.write) continue;
+    if (m.who !== 'gpt') continue;
     assert.ok(tried.has(m.name), `${m.name} 没有试过`);
     assert.deepEqual(notClaimed(z.toJSONSchema(m.input, {io: 'input'}), tried.get(m.name)!), [], `${m.name} 还有字段没试过`);
   }

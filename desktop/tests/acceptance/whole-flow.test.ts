@@ -175,7 +175,7 @@ test('底座代码里没有写死的步骤和章节', () => {
   const banned = [/\bW\d\.\d/, /\b0[1-8]\.\d/, /\bk-(test|project|urban)/i, /改造|城市更新|城市设计|标准项目/];
   for (const [index, sample] of ['W1.1', '01.5', 'K-Project', '城市更新'].entries()) assert.match(sample, banned[index]);
   const src = path.join(import.meta.dirname, '..', '..', 'src');
-  const files = readdirSync(src, {recursive: true, encoding: 'utf8'}).filter(file => file.endsWith('.ts'));
+  const files = readdirSync(src, {recursive: true, encoding: 'utf8'}).filter(file => /\.tsx?$/.test(file));
   assert.ok(files.includes(path.join('core', 'service.ts')) && files.includes(path.join('local', 'workspace.ts')));
   for (const file of files) {
     const code = readFileSync(path.join(src, file), 'utf8');
