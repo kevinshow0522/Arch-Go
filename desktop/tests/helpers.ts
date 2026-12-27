@@ -186,6 +186,7 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
     send(client, 'saveUserResult', {project_id, step_id, expected_version: 0, result, origin: 'user', ...o});
   return {
     ...f, db, clock, at, progress, step, save,
+    count: (table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n),
     async material(name: string, sha: string) {
       const {material_id} = await send(f.owner, 'registerMaterial',
         {project_id, name, rel_path: `项目资料/${name}`, sha256: sha.repeat(64), size: 1});
@@ -195,11 +196,12 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
     authorize: (step_id: string, o: {material_ids?: string[]; waived?: string[]} = {}) =>
       send(f.owner, 'authorizeWork', {project_id, step_ids: [step_id], material_ids: [], waived: [], ...o}),
     // 授权、开工、取凭证，返回这一轮的 GPT
-    async round(step_id: string, o: {client?: Client; material_ids?: string[]; waived?: string[]} = {}) {
-      const {client = f.owner, ...rest} = o;
+    // 凭证只有发它的那个服务认，所以 client 连在另开的服务上时，service 也要给那一个
+    async round(step_id: string, o: {client?: Client; service?: Service; material_ids?: string[]; waived?: string[]} = {}) {
+      const {client = f.owner, service = f.service, ...rest} = o;
       await this.authorize(step_id, rest);
       const {run_id} = await send(client, 'startRun', {project_id, step_id});
-      const gpt = f.service.connect((await call(client, 'openRunToken', {run_id})).token);
+      const gpt = service.connect((await call(client, 'openRunToken', {run_id})).token);
       return {
         run_id, gpt,
         card: () => call(gpt, 'gpt.get_work_card'),
