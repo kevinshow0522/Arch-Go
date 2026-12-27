@@ -30,10 +30,10 @@ export function requireRole(db: DatabaseSync, projectId: string | null, userId: 
 const NOT_READY = {没有: '还没有交回', 已交回: '还没有确认', 已撤回确认: '的确认已撤回', 需要重看: '需要重看'};
 
 // 这条结论现在不能带给下级的原因；能带是 null
-function whyNotCarried(ctx: Read, projectId: string, id: string): string | null {
+function whyNotCarried(ctx: Read, projectId: string, id: string, known: Map<string, boolean>): string | null {
   const trouble = conclusionTrouble(ctx, projectId, id);
   if (trouble) return NOT_READY[trouble];
-  return restsOnConfirmed(ctx, projectId, id) ? null : '依据的内容还没有确认';
+  return restsOnConfirmed(ctx, projectId, id, known) ? null : '依据的内容还没有确认';
 }
 
 // 只有上级的负责人能转出；带下去的要都已确认、不用重看，依据的内容也都已确认
@@ -46,12 +46,13 @@ function checkCarried(ctx: Ctx, definition: ResolvedDef, {project_id, conclusion
   if (new Set(conclusions).size < conclusions.length) throw new ApiError('invalid', '同一条结论选了两次，请每条只选一次。');
   const {steps} = definitionOf(ctx.db, project_id);
   const unknown: string[] = [];
+  const known = new Map<string, boolean>();
   const reasons = conclusions.flatMap(id => {
     if (!steps.some(step => step.concludes.includes(id))) {
       unknown.push(id);
       return [`上级项目里没有结论「${id}」。`];
     }
-    const why = whyNotCarried(ctx, project_id, id);
+    const why = whyNotCarried(ctx, project_id, id, known);
     return why ? [`上级项目的结论「${id}」${why}。`] : [];
   });
   if (unknown.length) throw new ApiError('invalid', '有些结论上级项目里没有，请重新选。', {ids: unknown, reasons});

@@ -481,6 +481,46 @@ test('隔几级的上级结论没确认：下面各级都不能确认，也不�
   await carry(f, ['甲.1'], {from: down.project_id});
 });
 
+test('隔四级、每级都带八条结论，也很快查完', async t => {
+  const ids = Array.from({length: 8}, (_, index) => `甲.${index + 1}`);
+  const modules = moduleVariant(t, (step, definition) => {
+    definition.steps = [step('T1'), step('T2')];
+    step('T2').concludes = ids;
+    definition.confirm_points = [{id: 'P1', title: '一起确认', conclusions: ids}];
+    definition.types = [];
+  });
+  const f = await bench(t, {modules});
+  const judge = async (project: ReturnType<typeof on>, summary: string) => {
+    const {latest_version} = await project.step('T2');
+    await send(f.owner, 'saveUserResult', {project_id: project.project_id, step_id: 'T2', expected_version: latest_version ?? 0,
+      result: {...resultOf('T2'), conclusions: Object.fromEntries(ids.map(id => [id, {summary}]))}, origin: 'user'});
+  };
+  const levels = [on(f, f.projectId)];
+  await levels[0].deliver('T1');
+  await judge(levels[0], '第一稿');
+  const first = await levels[0].confirm('P1');
+
+  const start = performance.now();
+  for (let level = 1; level <= 4; level++) {
+    levels.push(await childOf(f, ids, {from: levels.at(-1)!.project_id}));
+    await levels[level].deliver('T1', fromParent());
+    await judge(levels[level], '第一稿');
+    if (level < 4) await levels[level].confirm('P1');
+  }
+  const {confirmation_id} = await send(f.owner, 'requestConfirmation', {project_id: levels[4].project_id, point_id: 'P1'});
+  const card = () => call(f.owner, 'getConfirmation', {confirmation_id});
+  assert.deepEqual((await card()).blockers, []);
+  assert.equal((await levels[4].progress()).todo[0].can_confirm, true);
+  const spent = performance.now() - start;
+  assert.ok(spent < 5000, `用了 ${Math.round(spent)} 毫秒`);
+
+  // 最上面的改了还没确认：一条不漏地拦住
+  await levels[0].withdraw(first);
+  await judge(levels[0], '第二稿');
+  await levels[1].acknowledge('T1');
+  assert.deepEqual((await card()).blockers, ids.map(id => `上级项目的结论「${id}」依据的内容还没有确认。`));
+});
+
 test('上级项目里前面的结论没确认：后面的结论不能带，带下去的也不能确认', async t => {
   const {f, up, first} = await ready(t);
   const down = await childOf(f, ['甲.2']);

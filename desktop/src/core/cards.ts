@@ -132,14 +132,14 @@ export function whyNotReady(ctx: Read, point: Point): string[] {
 }
 
 // 前面的都要先确认；同一张卡上的一起确认，不用等
-function unconfirmedUpstream(ctx: Read, point: Point): string[] {
+function unconfirmedUpstream(ctx: Read, point: Point, known: Map<string, boolean>): string[] {
   const items = itemsOf(point);
   return neededConclusions(ctx, point.project_id, items.map(item => item.step_id)).flatMap(({id, project_id}) => {
     const ours = project_id === point.project_id;
     if (ours && items.some(item => item.conclusion === id)) return [];
     if (conclusionState(ctx, project_id, id) !== '已确认') return [`${ours ? '前面' : '上级项目'}的结论「${id}」还没有确认。`];
     // 更上级的项目，看卡的人未必在里面，只说直接上级的这一条
-    return ours || restsOnConfirmed(ctx, project_id, id) ? [] : [`上级项目的结论「${id}」依据的内容还没有确认。`];
+    return ours || restsOnConfirmed(ctx, project_id, id, known) ? [] : [`上级项目的结论「${id}」依据的内容还没有确认。`];
   });
 }
 
@@ -153,15 +153,15 @@ export const cardRow = (db: DatabaseSync, id: string): CardRow => readCard(db.pr
 export const openCards = (db: DatabaseSync, projectId: string): CardRow[] =>
   db.prepare(`${CARD} WHERE project_id = ? AND status = 'open' ORDER BY rowid`).all(projectId).map(readCard);
 
-// 卡片作废是当场比出来的，等发新卡时才写进库
-export function cardState(ctx: Read, card: CardRow): Pick<Card, 'status' | 'blockers'> {
+// 卡片作废是当场比出来的，等发新卡时才写进库。一次看好几张卡时传同一个 known，见 restsOnConfirmed
+export function cardState(ctx: Read, card: CardRow, known = new Map<string, boolean>()): Pick<Card, 'status' | 'blockers'> {
   if (card.status === 'outdated') return {status: 'outdated', blockers: ['这张确认卡已经换成新的一张，请看新的那张。']};
   if (card.status !== 'open') return {status: card.status, blockers: ['这张确认卡已经处理过。']};
   const point = pointOf(ctx, card.project_id, card.point_id)!;
   if (fingerprintOf(ctx, point) !== card.fingerprint) {
     return {status: 'outdated', blockers: ['卡片发出后，内容或依据又变了，请重新看过再确认。']};
   }
-  return {status: 'open', blockers: [...whyNotReady(ctx, point), ...unconfirmedUpstream(ctx, point)]};
+  return {status: 'open', blockers: [...whyNotReady(ctx, point), ...unconfirmedUpstream(ctx, point, known)]};
 }
 
 // 还没销掉的事。决定以后只认决定时存下的：上游后来重新交回，不能改写已经确认过的卡

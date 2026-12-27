@@ -56,9 +56,15 @@ export function neededConclusions(ctx: Read, projectId: string, stepIds: string[
 }
 
 // 别的项目要用这条结论时还要看：写它的那一步依据的内容是不是都已确认。
-// 依据里又有更上一级的结论，就接着往上看，不管隔几级
-export function restsOnConfirmed(ctx: Read, projectId: string, conclusion: string): boolean {
+// 依据里又有更上一级的结论，就接着往上看，不管隔几级。
+// 查过的记在 known 里，一次要查好几条时共用一份，不然每多一级都要成倍地重查
+export function restsOnConfirmed(ctx: Read, projectId: string, conclusion: string, known: Map<string, boolean>): boolean {
+  const key = `${projectId}:${conclusion}`;
+  const earlier = known.get(key);
+  if (earlier !== undefined) return earlier;
   const writer = definitionOf(ctx.db, projectId).steps.find(step => step.concludes.includes(conclusion))!;
-  return neededConclusions(ctx, projectId, [writer.id]).every(({id, project_id}) =>
-    conclusionState(ctx, project_id, id) === '已确认' && (project_id === projectId || restsOnConfirmed(ctx, project_id, id)));
+  const confirmed = neededConclusions(ctx, projectId, [writer.id]).every(({id, project_id}) =>
+    conclusionState(ctx, project_id, id) === '已确认' && (project_id === projectId || restsOnConfirmed(ctx, project_id, id, known)));
+  known.set(key, confirmed);
+  return confirmed;
 }

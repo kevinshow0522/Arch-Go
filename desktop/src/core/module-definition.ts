@@ -278,6 +278,7 @@ function applyType(module: ModuleDef, type: TypeDef | null): {def: ResolvedDef; 
   const lastAt = new Map<string, string>(); // 同一个位置后面插多步时，保持书写顺序
   for (const {place_after, ...step} of change.add_steps) {
     const at = def.steps.findIndex(s => s.id === (lastAt.get(place_after) ?? place_after));
+    if (change.remove_steps.includes(step.id)) problems.push(`步骤 ${step.id}：同一个编号又新增又去掉，新的这一步请换个编号`);
     if (at < 0) problems.push(`步骤 ${step.id}：place_after 里的步骤「${place_after}」不存在`);
     def.steps.splice(at < 0 ? def.steps.length : at + 1, 0, step);
     lastAt.set(place_after, step.id);

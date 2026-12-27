@@ -243,6 +243,9 @@ const cases: [string, (d: any) => void, RegExp[]][] = [
   ['步骤编号重复', d => { d.steps[4].id = 'T4'; }, [/T4/, /重复/]],
   ['章节不存在', d => { d.steps[0].chapter = '丙'; }, [/丙/, /T1/]],
   ['项目类型新增的确认点要确认被去掉的结论', d => { d.types[0].add_confirm_points[0].conclusions.push('乙.1'); }, [/改造/, /P0/, /乙\.1/]],
+  ['项目类型新增的步骤和去掉的步骤用同一个编号', d => {
+    d.types[0].add_steps.push({...structuredClone(d.steps[4]), place_after: 'T4'});
+  }, [/类型 改造 步骤 T5/, /又新增又去掉/]],
   ['项目类型新增的步骤给了不能用的工具', d => { d.types[0].add_steps[0].tools = ['confirm']; }, [/改造/, /T1x/, /confirm/]],
   ['项目类型新增的步骤多了字段', d => { d.types[0].add_steps[0].source_check = false; }, [/改造/, /T1x/, /source_check/]],
 ];

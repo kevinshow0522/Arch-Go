@@ -221,6 +221,7 @@ export const resultMethods: MethodDef[] = [
       const waiting = (stepId: string) => !['submitted', 'returned'].includes(findTask(db, project_id, stepId).status);
       const open = questionsOf(db, project_id).filter(item => item.answer === null && waiting(item.step_id));
       const known = new Map<string, StaleRef[]>();
+      const confirmed = new Map<string, boolean>();
       const steps = def.steps.map(step => {
         const task = findTask(db, project_id, step.id);
         const claim = liveClaim(ctx, task.id);
@@ -241,7 +242,7 @@ export const resultMethods: MethodDef[] = [
         todo: [
           ...open.map(({answer: _, ...item}) => ({kind: 'question', ...item})),
           ...openCards(db, project_id).flatMap(card => {
-            const {status, blockers} = cardState(ctx, card);
+            const {status, blockers} = cardState(ctx, card, confirmed);
             return status !== 'open' ? [] : [{kind: 'confirmation', confirmation_id: card.id, point_id: card.point_id,
               title: def.confirm_points.find(point => point.id === card.point_id)!.title, requested_at: card.requested_at,
               can_confirm: !blockers.length}];
