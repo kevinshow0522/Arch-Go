@@ -308,9 +308,8 @@ test('带下来的上级结论：工作卡里有内容，能引用，上级改�
   await f.deliver('T1');
   await f.deliver('T2');
   seedConfirmation(f.db, f.projectId, 'T2', '甲.1');
-  const child = (await send(f.owner, 'createProject', {name: '下级', module_id: 'k-test', type_id: null})).project_id;
-  f.db.prepare('UPDATE projects SET parent_id = ? WHERE id = ?').run(f.projectId, child);
-  f.db.prepare('INSERT INTO project_inputs VALUES (?, ?, ?)').run(child, '甲.1', f.projectId);
+  const child = (await send(f.owner, 'createProject',
+    {name: '下级', module_id: 'k-test', type_id: null, parent: {project_id: f.projectId, conclusions: ['甲.1']}})).project_id;
   await send(f.owner, 'authorizeWork', {project_id: child, step_ids: ['T1'], material_ids: [], waived: []});
   const {run_id} = await send(f.owner, 'startRun', {project_id: child, step_id: 'T1'});
   const gpt = f.service.connect((await call(f.owner, 'openRunToken', {run_id})).token);

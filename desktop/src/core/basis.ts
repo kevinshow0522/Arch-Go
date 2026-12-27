@@ -113,6 +113,13 @@ export function conclusionState(ctx: Read, projectId: string, id: string): Concl
   return decided.status === 'confirmed' ? '已确认' : '已撤回确认';
 }
 
+// 别的项目要用这条结论时，它现在有什么不行；已确认又不用重看才是 null
+export function conclusionTrouble(ctx: Read, projectId: string, id: string): Exclude<ConclusionState, '已确认'> | '需要重看' | null {
+  const state = conclusionState(ctx, projectId, id);
+  if (state !== '已确认') return state;
+  return staleRefs(ctx, writerOf(ctx.db, projectId, id)!.id).length ? '需要重看' : null;
+}
+
 export type Authorization = {id: string; material_ids: string[]; waived: string[]};
 
 export function readAuthorization(row: Record<string, unknown>): Authorization {

@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, definitionOf, freezeBasis, neededBy, neverStarted, readAuthorization, staleRefs, taskOf} from '../basis.ts';
+import {conclusionState, conclusionTrouble, definitionOf, freezeBasis, neededBy, neverStarted, readAuthorization,
+  staleRefs, taskOf} from '../basis.ts';
 import type {Authorization, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {StepDef} from '../module-definition.ts';
@@ -133,6 +134,10 @@ function inheritedWaived(db: DatabaseSync, projectId: string, stepIds: string[])
 
 type Missing = {id: string; reason: string};
 
+const PARENT_REASON = {
+  没有: '上级项目还没交回', 已交回: '上级项目还没确认', 已撤回确认: '上级项目的确认已撤回', 需要重看: '上级项目里需要重看',
+};
+
 // 上游还差什么，一次列全
 function missingUpstream(ctx: Ctx, projectId: string, step: StepDef, waived: string[]): Missing[] {
   const {db} = ctx;
@@ -160,14 +165,8 @@ function missingUpstream(ctx: Ctx, projectId: string, step: StepDef, waived: str
     else if (!needed.steps.some(item => item.step.id === writer) && isStale(taskOf(db, projectId, writer)!)) add(id, '需要重看');
   }
   for (const {id, project_id} of needed.parents) {
-    const now = conclusionState(ctx, project_id, id);
-    if (now === '没有') add(id, '上级项目还没交回');
-    else if (now === '已撤回确认') add(id, '上级项目的确认已撤回');
-    else if (now !== '已确认') add(id, '上级项目还没确认');
-    else {
-      const writer = definitionOf(db, project_id).steps.find(item => item.concludes.includes(id))!.id;
-      if (isStale(taskOf(db, project_id, writer)!)) add(id, '上级项目里需要重看');
-    }
+    const trouble = conclusionTrouble(ctx, project_id, id);
+    if (trouble) add(id, PARENT_REASON[trouble]);
   }
   return missing;
 }

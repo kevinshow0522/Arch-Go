@@ -8,7 +8,7 @@ import type {Json} from './errors.ts';
 import {confirmationMethods} from './methods/confirmations.ts';
 import {gptWorkMethods} from './methods/gpt-work.ts';
 import {materialMethods} from './methods/materials.ts';
-import {projectMethods} from './methods/projects.ts';
+import {projectMethods, requireRole, roleIn} from './methods/projects.ts';
 import {resultMethods} from './methods/results.ts';
 import {renewClaims, runMethods, whyOver} from './methods/runs.ts';
 import {GPT_TOOLS} from './module-definition.ts';
@@ -53,8 +53,6 @@ function register(defs: MethodDef[]): ReadonlyMap<string, MethodDef> {
 
 export const METHODS = register([...projectMethods, ...materialMethods, ...runMethods, ...resultMethods, ...gptWorkMethods,
   ...confirmationMethods]);
-
-const RANK: Record<Role, number> = {只读: 1, 成员: 2, 负责人: 3};
 
 function tokenStore(): TokenStore {
   const actors = new Map<string, Actor>(); // 键是凭证的 SHA-256
@@ -141,14 +139,8 @@ function checkRole(ctx: Ctx, def: MethodDef, input: unknown): Role | null {
   const {db, actor} = ctx;
   const need = def.minRole ?? (actor.kind === 'gpt' ? '成员' : null);
   const projectId = actor.kind === 'gpt' ? actor.project_id : def.projectOf(ctx, input);
-  const row = projectId === null ? undefined
-    : db.prepare('SELECT role FROM members WHERE project_id = ? AND user_id = ?').get(projectId, actor.user_id);
-  const role = (row?.role ?? null) as Role | null;
-  if (need === null) return role;
-  // 项目不存在和不是成员必须是同一个回答，否则外人能试出有没有这个项目
-  if (role === null) throw new ApiError('not_found', '找不到这个项目，或者你不在这个项目里。');
-  if (RANK[role] < RANK[need]) throw new ApiError('forbidden', '你在这个项目里的角色不能做这个操作。', {role, need});
-  return role;
+  if (need !== null) return requireRole(db, projectId, actor.user_id, need);
+  return projectId === null ? null : roleIn(db, projectId, actor.user_id);
 }
 
 function runOnce(ctx: Ctx, def: MethodDef, requestId: string, raw: Json, input: unknown): string {
