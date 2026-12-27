@@ -2,6 +2,8 @@ import {createHash} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import type {Json} from './errors.ts';
 import type {ResolvedDef, StepDef} from './module-definition.ts';
+import {citedPlaces} from './result-schema.ts';
+import type {Result, Source} from './result-schema.ts';
 import type {Ctx} from './service.ts';
 
 export type Ref = {
@@ -14,7 +16,8 @@ export type Ref = {
 type RefKey = Pick<Ref, 'kind' | 'id' | 'project_id'>;
 export type StaleRef = {ref: Ref; reason: '有新版' | '已撤回确认' | '上游已退回' | '上游要重看'; cited_at: string[]};
 export type ConclusionState = '没有' | '已交回' | '已确认' | '已撤回确认';
-export type Task = {id: string; project_id: string; step_id: string; status: string; submitted_version: number | null};
+export type Task = {id: string; project_id: string; step_id: string; status: string; submitted_version: number | null;
+  returned_reason: string | null}; // 退回后一直留着，交回时才清掉
 
 // 键排好序的 JSON，内容相同就得到同样的文字
 function canonical(value: Json): string {
@@ -31,7 +34,7 @@ export function definitionOf(db: DatabaseSync, projectId: string): ResolvedDef {
   return JSON.parse(String(db.prepare('SELECT definition FROM projects WHERE id = ?').get(projectId)!.definition));
 }
 
-const TASK = 'SELECT id, project_id, step_id, status, submitted_version FROM tasks';
+const TASK = 'SELECT id, project_id, step_id, status, submitted_version, returned_reason FROM tasks';
 
 export function taskOf(db: DatabaseSync, projectId: string, stepId: string): Task | null {
   return (db.prepare(`${TASK} WHERE project_id = ? AND step_id = ?`).get(projectId, stepId) ?? null) as Task | null;
@@ -58,6 +61,14 @@ function submittedPayload(db: DatabaseSync, task: Task): any {
 const conclusionIn = (payload: any, id: string): Json =>
   payload?.conclusions && Object.hasOwn(payload.conclusions, id) ? payload.conclusions[id] : null;
 
+// 上游的成果或结论现在交回的内容；资料和回答不归这里管
+export function submittedContent(ctx: Pick<Ctx, 'db'>, ref: RefKey): {version: number; content: Json} | null {
+  const task = producerOf(ctx.db, ref);
+  const payload = task && submittedPayload(ctx.db, task);
+  const content = ref.kind === 'result' ? payload : conclusionIn(payload, ref.id);
+  return content === null ? null : {version: task!.submitted_version!, content};
+}
+
 // 同一条依据现在是哪一版；现在没有就是 null
 export function currentRef(ctx: Pick<Ctx, 'db'>, ref: RefKey): Ref | null {
   const {db} = ctx;
@@ -76,10 +87,8 @@ export function currentRef(ctx: Pick<Ctx, 'db'>, ref: RefKey): Ref | null {
       WHERE q.id = ? AND q.project_id = ? ORDER BY a.version DESC LIMIT 1`).get(ref.id, ref.project_id);
     return row ? at(row.version, digest(JSON.parse(String(row.payload)))) : null;
   }
-  const task = producerOf(db, ref);
-  const payload = task && submittedPayload(db, task);
-  const content = ref.kind === 'result' ? payload : conclusionIn(payload, ref.id);
-  return content === null ? null : at(task!.submitted_version, digest(content));
+  const submitted = submittedContent(ctx, ref);
+  return submitted && at(submitted.version, digest(submitted.content));
 }
 
 export function conclusionState(ctx: Pick<Ctx, 'db'>, projectId: string, id: string): ConclusionState {
@@ -114,8 +123,9 @@ export function neededBy(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef,
   return {
     steps: step.after.filter(id => !skipped(id)).map(id => {
       const upstream = steps.find(item => item.id === id)!;
-      // 列了它的结论，就只用这几条，不算用了整份成果
-      return {step: upstream, whole: !upstream.concludes.some(item => listed.includes(item))};
+      // 列了它的结论，就只用这几条，不算用了整份成果；还用了它的表就算，不然表改了没人知道
+      const usesTable = step.inputs.tables.some(table => Object.hasOwn(upstream.output.tables, table));
+      return {step: upstream, whole: usesTable || !upstream.concludes.some(item => listed.includes(item))};
     }),
     conclusions: step.inputs.conclusions
       .map(item => ({...item, writer: steps.find(other => other.concludes.includes(item.id))!.id}))
@@ -125,26 +135,97 @@ export function neededBy(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef,
   };
 }
 
-// 现在还没交回的上游不记
+// basis_acks.ref_key 的写法
+export const refKey = (ref: RefKey) => `${ref.kind}:${ref.id}`;
+export const isUpstream = (ref: RefKey) => ref.kind !== 'material' && ref.kind !== 'answer';
+
+function upstreamKeys(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef, waived: string[]): RefKey[] {
+  const needed = neededBy(ctx, projectId, step, waived);
+  return [
+    ...needed.steps.filter(item => item.whole)
+      .map(item => ({kind: 'result' as const, id: taskOf(ctx.db, projectId, item.step.id)!.id, project_id: projectId})),
+    ...needed.conclusions.map(item => ({kind: 'conclusion' as const, id: item.id, project_id: projectId})),
+    ...needed.parents.map(item => ({kind: 'parent' as const, ...item})),
+  ];
+}
+
+// 这一步现在能用的全部依据；还没交回的上游、还没回答的问题不在里面
+export function availableRefs(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef, waived: string[], materialIds: string[]): Ref[] {
+  const questions = ctx.db.prepare('SELECT id FROM questions WHERE project_id = ? ORDER BY rowid').all(projectId);
+  const keys: RefKey[] = [
+    ...upstreamKeys(ctx, projectId, step, waived),
+    ...materialIds.map(id => ({kind: 'material' as const, id, project_id: projectId})),
+    ...questions.map(row => ({kind: 'answer' as const, id: String(row.id), project_id: projectId})),
+  ];
+  return keys.map(key => currentRef(ctx, key)).filter(ref => ref !== null);
+}
+
 export function freezeBasis(ctx: Pick<Ctx, 'db'>, taskId: string, authorizationId: string): Ref[] {
   const {db} = ctx;
   const {project_id, step_id} = db.prepare(`${TASK} WHERE id = ?`).get(taskId) as Task;
   const step = definitionOf(db, project_id).steps.find(item => item.id === step_id)!;
   const {material_ids, waived} = readAuthorization(db.prepare('SELECT * FROM authorizations WHERE id = ?').get(authorizationId)!);
-  const needed = neededBy(ctx, project_id, step, waived);
   const visible = db.prepare('SELECT 1 FROM materials WHERE id = ? AND hidden = 0');
-  const keys: RefKey[] = [
-    ...needed.steps.filter(item => item.whole)
-      .map(item => ({kind: 'result' as const, id: taskOf(db, project_id, item.step.id)!.id, project_id})),
-    ...needed.conclusions.map(item => ({kind: 'conclusion' as const, id: item.id, project_id})),
-    ...needed.parents.map(item => ({kind: 'parent' as const, ...item})),
-    ...material_ids.filter(id => visible.get(id)).map(id => ({kind: 'material' as const, id, project_id})),
-  ];
-  return keys.map(key => currentRef(ctx, key)).filter(ref => ref !== null);
+  return availableRefs(ctx, project_id, step, waived, material_ids.filter(id => visible.get(id)));
 }
 
-// basis_acks.ref_key 的写法
-export const refKey = (ref: RefKey) => `${ref.kind}:${ref.id}`;
+// 做到一半时还缺的上游。从没交回过的按需步骤不算：中途有人开做，不该拦住正在做的
+export function absentUpstream(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef, waived: string[]) {
+  return upstreamKeys(ctx, projectId, step, waived).filter(key => !currentRef(ctx, key)).flatMap(key => {
+    const producer = producerOf(ctx.db, key)!;
+    const {required} = definitionOf(ctx.db, producer.project_id).steps.find(item => item.id === producer.step_id)!;
+    if (!required && producer.returned_reason === null) return [];
+    return [{id: key.kind === 'result' ? producer.step_id : key.id, reason: '还没交回'}];
+  });
+}
+
+export type RefChange = {ref: Ref; change: '有新版' | '没有了' | '新增'};
+
+export function changesBetween(before: Ref[], after: Ref[]): RefChange[] {
+  const old = new Map(before.map(ref => [refKey(ref), ref]));
+  const left = new Set(after.map(refKey));
+  return [
+    ...after.flatMap((ref): RefChange[] => {
+      const earlier = old.get(refKey(ref));
+      if (!earlier) return [{ref, change: '新增'}];
+      return earlier.digest === ref.digest ? [] : [{ref, change: '有新版'}];
+    }),
+    ...before.filter(ref => !left.has(refKey(ref))).map((ref): RefChange => ({ref, change: '没有了'})),
+  ];
+}
+
+// 给人和 GPT 看的写法。用到整份成果时，编号写步骤的，和来源里的写法一致
+export function describeRef(ctx: Pick<Ctx, 'db'>, ref: Ref): {kind: Ref['kind']; id: string; name: string; version: number} {
+  const {db} = ctx;
+  const {kind, id, version} = ref;
+  if (kind === 'material') {
+    const row = db.prepare('SELECT name FROM material_versions WHERE material_id = ? AND version = ?').get(id, version)!;
+    return {kind, id, name: String(row.name), version};
+  }
+  if (kind === 'answer') {
+    const row = db.prepare("SELECT payload ->> 'question' AS name FROM questions WHERE id = ?").get(id)!;
+    return {kind, id, name: String(row.name), version};
+  }
+  if (kind !== 'result') return {kind, id, name: id, version};
+  const {project_id, step_id} = producerOf(db, ref)!;
+  const {title} = definitionOf(db, project_id).steps.find(step => step.id === step_id)!;
+  return {kind, id: step_id, name: title, version};
+}
+
+// 一条来源对应哪些依据。只写了结论编号，看不出是本项目的还是上级带下来的，两种都算
+function sourceKeys(db: DatabaseSync, projectId: string, source: Source): string[] {
+  if ('material_id' in source) return [`material:${source.material_id}`];
+  if ('question_id' in source) return [`answer:${source.question_id}`];
+  if ('conclusion' in source) return [`conclusion:${source.conclusion}`, `parent:${source.conclusion}`];
+  const task = taskOf(db, projectId, source.step);
+  return task ? [`result:${task.id}`] : [];
+}
+
+// 成果里每个写了来源的位置，和它对应的依据
+export function citations(ctx: Pick<Ctx, 'db'>, projectId: string, result: Result): {at: string; source: Source; keys: string[]}[] {
+  return citedPlaces(result).flatMap(({at, source}) =>
+    source ? [{at, source, keys: sourceKeys(ctx.db, projectId, source)}] : []);
+}
 
 // 用了整份成果，其中任何一条结论被撤回都算
 function withdrawn(ctx: Pick<Ctx, 'db'>, ref: Ref, producer: Task): boolean {
@@ -153,16 +234,30 @@ function withdrawn(ctx: Pick<Ctx, 'db'>, ref: Ref, producer: Task): boolean {
   return ids.some(id => conclusionState(ctx, producer.project_id, id) === '已撤回确认');
 }
 
-// 用现状和成果记下的依据比；看交回的那一版，没交回就看最新一版。已经算过的任务记在 known 里
+// 平时看的是哪一版：交回的那一版，没交回就看最新一版
+export function shownVersion(ctx: Pick<Ctx, 'db'>, taskId: string): number | null {
+  const row = ctx.db.prepare(`
+    SELECT coalesce(submitted_version, (SELECT max(version) FROM result_versions WHERE task_id = tasks.id)) AS version
+    FROM tasks WHERE id = ?`).get(taskId);
+  return row?.version == null ? null : Number(row.version);
+}
+
+// 用现状和成果记下的依据比，看 shownVersion 那一版。已经算过的任务记在 known 里
 export function staleRefs(ctx: Pick<Ctx, 'db'>, taskId: string, known = new Map<string, StaleRef[]>()): StaleRef[] {
   const earlier = known.get(taskId);
   if (earlier) return earlier;
+  const version = shownVersion(ctx, taskId);
+  const stale = version === null ? [] : staleRefsOf(ctx, taskId, version, known);
+  known.set(taskId, stale);
+  return stale;
+}
+
+export function staleRefsOf(ctx: Pick<Ctx, 'db'>, taskId: string, version: number, known = new Map<string, StaleRef[]>()): StaleRef[] {
   const {db} = ctx;
-  const result = db.prepare(`
-    SELECT r.version, r.basis FROM result_versions r JOIN tasks t ON t.id = r.task_id
-    WHERE t.id = ? AND (t.submitted_version IS NULL OR r.version = t.submitted_version)
-    ORDER BY r.version DESC LIMIT 1`).get(taskId);
-  const basis: Ref[] = result ? JSON.parse(String(result.basis)) : [];
+  const row = db.prepare(`
+    SELECT r.basis, r.payload, t.project_id FROM result_versions r JOIN tasks t ON t.id = r.task_id
+    WHERE r.task_id = ? AND r.version = ?`).get(taskId, version)!;
+  const basis: Ref[] = JSON.parse(String(row.basis));
   const acknowledged = db.prepare(
     'SELECT 1 FROM basis_acks WHERE task_id = ? AND result_version = ? AND ref_key = ? AND digest = ?');
 
@@ -174,14 +269,19 @@ export function staleRefs(ctx: Pick<Ctx, 'db'>, taskId: string, known = new Map<
     }
     const current = currentRef(ctx, ref);
     if (!current) return '有新版'; // 上游重新交回时去掉了这条结论
-    if (current.digest !== ref.digest && !acknowledged.get(taskId, result!.version, refKey(ref), current.digest)) return '有新版';
+    if (current.digest !== ref.digest && !acknowledged.get(taskId, version, refKey(ref), current.digest)) return '有新版';
     return producer && staleRefs(ctx, producer.id, known).length ? '上游要重看' : null;
   };
 
   const stale = basis.flatMap(ref => {
     const reason = reasonFor(ref);
-    return reason ? [{ref, reason, cited_at: []}] : [];
+    return reason ? [{ref, reason}] : [];
   });
-  known.set(taskId, stale);
-  return stale;
+  if (!stale.length) return [];
+  const cited = citations(ctx, String(row.project_id), JSON.parse(String(row.payload)));
+  return stale.map(({ref, reason}) =>
+    ({ref, reason, cited_at: cited.filter(item => item.keys.includes(refKey(ref))).map(item => item.at)}));
 }
+
+export const describeStale = (ctx: Pick<Ctx, 'db'>, stale: StaleRef[]) =>
+  stale.map(({ref, reason, cited_at}) => ({...describeRef(ctx, ref), reason, cited_at}));

@@ -10,12 +10,12 @@ import type {Ctx, MethodDef} from '../service.ts';
 export const CLAIM_TTL_MS = 15 * 60_000;
 const EXPIRED = '占用过期';
 
-export type Claim = {run_id: string; user_id: string; name: string; expires_at: string};
+export type Claim = {run_id: string; kind: 'work' | 'review'; user_id: string; name: string; expires_at: string};
 
 // 过期的占用等于没有占用。过期不会马上写进库，所以判断有没有人在做，只能用这个函数
 export function liveClaim(ctx: Pick<Ctx, 'db' | 'now'>, taskId: string): Claim | null {
   return (ctx.db.prepare(`
-    SELECT c.run_id, c.user_id, u.name, c.expires_at
+    SELECT c.run_id, r.kind, c.user_id, u.name, c.expires_at
     FROM claims c JOIN runs r ON r.id = c.run_id JOIN users u ON u.id = c.user_id
     WHERE c.task_id = ? AND c.expires_at > ? AND r.ended_at IS NULL`)
     .get(taskId, ctx.now.toISOString()) ?? null) as Claim | null;
@@ -83,7 +83,7 @@ function ownLiveRun(ctx: Ctx, runId: string): Record<string, unknown> {
   return run;
 }
 
-function findTask(db: DatabaseSync, projectId: string, stepId: string): Task {
+export function findTask(db: DatabaseSync, projectId: string, stepId: string): Task {
   const task = taskOf(db, projectId, stepId);
   if (!task) throw new ApiError('not_found', '这个项目里没有这一步。');
   return task;
@@ -95,7 +95,7 @@ function requireAll(wanted: string[], known: string[], message: string): void {
 }
 
 // 最近一份包含这一步的授权
-function latestAuthorization(db: DatabaseSync, projectId: string, stepId: string): Authorization | null {
+export function latestAuthorization(db: DatabaseSync, projectId: string, stepId: string): Authorization | null {
   const row = db.prepare(`
     SELECT * FROM authorizations WHERE project_id = ? AND EXISTS (SELECT 1 FROM json_each(step_ids) WHERE value = ?)
     ORDER BY rowid DESC LIMIT 1`).get(projectId, stepId);

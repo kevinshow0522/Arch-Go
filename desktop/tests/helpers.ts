@@ -139,3 +139,80 @@ export function seedConfirmation(db: DatabaseSync, projectId: string, stepId: st
     VALUES (?, ?, '测试确认点', '测试', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(randomUUID(), projectId, JSON.stringify(items), status, task.created_by, at, ...decided, ...withdrawn);
 }
+
+type Extra = {title?: string; narrative?: string; facts?: Json[]; summary?: string};
+
+// 测试模块里每一步都能交回的一份成果
+export function resultOf(step: string, {title = '成果', narrative = '正文', facts = [], summary = '第一稿'}: Extra = {}): any {
+  const conclusions: Record<string, any> = {
+    T2: {'甲.1': {summary, mainline: {1: `判断：${summary}`}}},
+    T3: {'甲.2': {summary, mainline: {2: `任务：${summary}`}}},
+    T5: {'乙.1': {summary}},
+  };
+  return structuredClone({
+    title, narrative, facts, assumptions: [], questions: [], actions: [],
+    ...step === 'T1' ? {data: {tables: {清单: {columns: ['名称', '数量'], rows: [{cells: {名称: '桌子', 数量: 2}}]}}}} : {},
+    ...conclusions[step] ? {conclusions: conclusions[step]} : {},
+  });
+}
+
+export const fact = (source: Json, mark = '●') => ({text: '一条事实', source, mark});
+
+// 在 fixture 上加：可拨动的时间、开一轮 GPT、直接交一份成果
+export async function bench(t: TestContext, options: {typeId?: string} = {}) {
+  const at = (minutes: number) => new Date(Date.parse('2026-01-01T00:00:00.000Z') + minutes * 60_000);
+  const clock = {now: at(0)};
+  const f = await fixture(t, {...options, now: () => clock.now});
+  const db = f.openDb();
+  const project_id = f.projectId;
+  const progress = () => call(f.reader, 'getProgress', {project_id});
+  const step = async (id: string) => (await progress()).steps.find((item: any) => item.step_id === id);
+  const save = (client: Client, step_id: string, result: Json, o: {[key: string]: Json} = {}) =>
+    send(client, 'saveUserResult', {project_id, step_id, expected_version: 0, result, origin: 'user', ...o});
+  return {
+    ...f, db, clock, at, progress, step, save,
+    async material(name: string, sha: string) {
+      const {material_id} = await send(f.owner, 'registerMaterial',
+        {project_id, name, rel_path: `项目资料/${name}`, sha256: sha.repeat(64), size: 1});
+      return String(material_id);
+    },
+    hide: (material_id: string, hidden = true) => send(f.owner, 'setMaterialHidden', {project_id, material_id, hidden}),
+    authorize: (step_id: string, o: {material_ids?: string[]; waived?: string[]} = {}) =>
+      send(f.owner, 'authorizeWork', {project_id, step_ids: [step_id], material_ids: [], waived: [], ...o}),
+    // 授权、开工、取凭证，返回这一轮的 GPT
+    async round(step_id: string, o: {client?: Client; material_ids?: string[]; waived?: string[]} = {}) {
+      const {client = f.owner, ...rest} = o;
+      await this.authorize(step_id, rest);
+      const {run_id} = await send(client, 'startRun', {project_id, step_id});
+      const gpt = f.service.connect((await call(client, 'openRunToken', {run_id})).token);
+      return {
+        run_id, gpt,
+        card: () => call(gpt, 'gpt.get_work_card'),
+        draft: (result: Json) => send(gpt, 'gpt.save_draft', {result}),
+        submit: (answers: Json = [{item: '有依据', ok: true, note: ''}]) => send(gpt, 'gpt.submit_package', {answers}),
+        stop: () => send(client, 'stopRun', {run_id, reason: '停'}),
+      };
+    },
+    // 用户直接交一份
+    async deliver(step_id: string, extra: Extra | {[key: string]: Json} = {}) {
+      const {latest_version} = await step(step_id);
+      return save(f.owner, step_id, resultOf(step_id, extra), {expected_version: latest_version ?? 0});
+    },
+    // 退回由确认的方法来做，这里直接改库
+    sendBack(step_id: string, reason = '要改') {
+      db.prepare("UPDATE tasks SET submitted_version = NULL, status = 'returned', returned_reason = ? WHERE project_id = ? AND step_id = ?")
+        .run(reason, project_id, step_id);
+    },
+    changeDefinition(edit: (step: (id: string) => any) => void) {
+      const definition = JSON.parse(String(db.prepare('SELECT definition FROM projects WHERE id = ?').get(project_id)!.definition));
+      edit(id => definition.steps.find((item: {id: string}) => item.id === id));
+      db.prepare('UPDATE projects SET definition = ? WHERE id = ?').run(JSON.stringify(definition), project_id);
+    },
+    acknowledge: (step_id: string, client: Client = f.owner) =>
+      send(client, 'acknowledgeChanges', {project_id, step_id, note: '看过'}),
+  };
+}
+export type Bench = Awaited<ReturnType<typeof bench>>;
+
+// 报错里指出的位置
+export const places = (error: ApiError) => (error.details as {problems: {at: string; reason: string}[]}).problems.map(item => item.at);

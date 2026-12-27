@@ -1,0 +1,242 @@
+import type {DatabaseSync} from 'node:sqlite';
+import {z} from 'zod';
+import {absentUpstream, availableRefs, citations, conclusionState, currentRef, definitionOf, describeRef, describeStale, isUpstream,
+  refKey, shownVersion, staleRefs, staleRefsOf} from '../basis.ts';
+import type {Ref, StaleRef, Task} from '../basis.ts';
+import {ApiError} from '../errors.ts';
+import type {ResolvedDef, StepDef} from '../module-definition.ts';
+import {citedPlaces, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
+import type {Problem, Result} from '../result-schema.ts';
+import type {Ctx, MethodDef} from '../service.ts';
+import {endRun, findTask, latestAuthorization, liveClaim} from './runs.ts';
+import type {Claim} from './runs.ts';
+
+const text = z.string().trim().min(1);
+const stepInput = {project_id: text, step_id: text};
+
+export const stepOf = (def: ResolvedDef, stepId: string): StepDef => def.steps.find(step => step.id === stepId)!;
+
+export function latestVersion(db: DatabaseSync, taskId: string): number {
+  return Number(db.prepare('SELECT coalesce(max(version), 0) AS version FROM result_versions WHERE task_id = ?').get(taskId)!.version);
+}
+
+export function addVersion(ctx: Ctx, taskId: string, origin: 'gpt' | 'user' | 'external', result: Result, basis: Ref[]): number {
+  const {db, actor, now} = ctx;
+  const version = latestVersion(db, taskId) + 1;
+  db.prepare(`INSERT INTO result_versions (task_id, version, run_id, origin, payload, basis, created_by, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(taskId, version, actor.kind === 'gpt' ? actor.run_id : null, origin, JSON.stringify(result), JSON.stringify(basis),
+      actor.user_id, now.toISOString());
+  return version;
+}
+
+// 先结束占着它的那一轮，包括早已过期、还没清掉的：以后再结束，会把已交回的改成停下
+export function markSubmitted(ctx: Ctx, taskId: string, version: number): void {
+  const claim = ctx.db.prepare('SELECT run_id FROM claims WHERE task_id = ?').get(taskId);
+  if (claim) endRun(ctx, String(claim.run_id), '已交回');
+  ctx.db.prepare("UPDATE tasks SET status = 'submitted', submitted_version = ?, returned_reason = NULL WHERE id = ?")
+    .run(version, taskId);
+}
+
+const isConfirmed = (ctx: Ctx, projectId: string, step: StepDef) =>
+  step.concludes.some(id => conclusionState(ctx, projectId, id) === '已确认');
+
+export function refuseConfirmed(ctx: Ctx, projectId: string, step: StepDef): void {
+  if (isConfirmed(ctx, projectId, step)) throw new ApiError('blocked', '这一步的结论已经确认，要改请先撤回确认。');
+}
+
+export function refuseAbsent(ctx: Ctx, projectId: string, step: StepDef, waived: string[]): void {
+  const missing = absentUpstream(ctx, projectId, step, waived);
+  if (missing.length) throw new ApiError('blocked', '前面还有没交回的内容，这一步现在不能保存或交回。', {missing});
+}
+
+const badResult = (message: string, problems: Problem[]) => new ApiError('invalid', message, {problems});
+
+export function refuseIncomplete(result: Result, step: StepDef, def: ResolvedDef): void {
+  const problems = missingParts(result, step, def.confirm_points);
+  if (problems.length) throw badResult('成果还不完整，不能交回。', problems);
+}
+
+// 来源不在 available 里的，都不能用
+export function wrongContent(
+  ctx: Ctx, projectId: string, step: StepDef, def: ResolvedDef, result: Result, available: Ref[],
+): Problem[] {
+  const usable = new Set(available.map(refKey));
+  const unknown = citations(ctx, projectId, result).filter(item => !item.keys.some(key => usable.has(key)));
+  return [
+    ...unknown.map(({at, source}) => ({
+      at: `${at}.source`,
+      reason: 'material_id' in source ? '没有这份资料，或者这一步不能用它'
+        : 'question_id' in source ? '没有这个问题，或者还没有回答' : '这一步没有用到这项上游内容',
+    })),
+    ...citedPlaces(result).filter(item => ctx.actor.kind === 'gpt' && item.mark === '✔')
+      .map(({at}) => ({at: `${at}.mark`, reason: '只有人能标 ✔'})),
+    ...wrongParts(result, step, def.confirm_points),
+  ];
+}
+
+export function refuseWrong(problems: Problem[]): void {
+  if (problems.length) throw badResult('成果里有写得不对的地方，没有保存。', problems);
+}
+
+// 成果记下的依据：全部上游，加上实际引用到的资料和回答
+export function basisFor(ctx: Ctx, projectId: string, result: Result, available: Ref[]): Ref[] {
+  const cited = new Set(citations(ctx, projectId, result).flatMap(item => item.keys));
+  return available.filter(ref => isUpstream(ref) || cited.has(refKey(ref)));
+}
+
+type Question = {question_id: string; step_id: string; question: string; options: string[]; affects: string;
+  asked_at: string; answer: string | null};
+
+export function questionsOf(db: DatabaseSync, projectId: string): Question[] {
+  return db.prepare(`
+    SELECT q.id, t.step_id, q.payload, q.created_at,
+      (SELECT payload ->> 'answer' FROM answer_versions WHERE question_id = q.id ORDER BY version DESC LIMIT 1) AS answer
+    FROM questions q JOIN tasks t ON t.id = q.task_id WHERE q.project_id = ? ORDER BY q.rowid`).all(projectId)
+    .map(row => ({question_id: String(row.id), step_id: String(row.step_id), ...JSON.parse(String(row.payload)),
+      asked_at: String(row.created_at), answer: row.answer === null ? null : String(row.answer)}));
+}
+
+type State = '还没做' | '正在做' | '等你' | '停下了' | '做完了' | '需要重看' | '已退回';
+
+function stateOf(task: Task, working: boolean, asking: boolean, stale: StaleRef[]): State {
+  if (asking) return '等你';
+  if (working) return '正在做';
+  if (task.status === 'returned') return '已退回';
+  if (task.status === 'submitted') return stale.length ? '需要重看' : '做完了';
+  return task.status === 'todo' ? '还没做' : '停下了';
+}
+
+const showClaim = ({run_id, user_id, name, expires_at}: Claim) => ({run_id, user_id, name, expires_at});
+
+export const resultMethods: MethodDef[] = [
+  {
+    name: 'answerQuestion', who: 'user', write: true, minRole: '成员',
+    input: z.strictObject({question_id: text, answer: text}),
+    projectOf(ctx, {question_id}) {
+      const question = ctx.db.prepare('SELECT project_id FROM questions WHERE id = ?').get(question_id);
+      return question ? String(question.project_id) : null;
+    },
+    run(ctx, {question_id, answer}) {
+      const {db, actor, now} = ctx;
+      const {version} = db.prepare('SELECT count(*) + 1 AS version FROM answer_versions WHERE question_id = ?').get(question_id)!;
+      db.prepare('INSERT INTO answer_versions (question_id, version, payload, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(question_id, version, JSON.stringify({answer}), actor.user_id, now.toISOString());
+      const {task_id} = db.prepare('SELECT task_id FROM questions WHERE id = ?').get(question_id)!;
+      db.prepare(`UPDATE tasks SET status = ? WHERE id = ? AND status = 'waiting' AND NOT EXISTS (
+        SELECT 1 FROM questions q WHERE q.task_id = tasks.id
+          AND NOT EXISTS (SELECT 1 FROM answer_versions a WHERE a.question_id = q.id))`)
+        .run(liveClaim(ctx, String(task_id)) ? 'running' : 'paused', task_id);
+      return {version: Number(version)};
+    },
+  },
+  {
+    name: 'saveUserResult', who: 'user', write: true, minRole: '成员',
+    input: z.strictObject({...stepInput, expected_version: z.int().nonnegative(), // 看到的最新一版，还没有成果就是 0
+      result: resultSchema, origin: z.enum(['user', 'external'])}),
+    projectOf: (_, input) => input.project_id,
+    run(ctx, {project_id, step_id, expected_version, result, origin}) {
+      const {db} = ctx;
+      const task = findTask(db, project_id, step_id);
+      const def = definitionOf(db, project_id);
+      const step = stepOf(def, step_id);
+      const claim = liveClaim(ctx, task.id);
+      if (claim) throw new ApiError('busy', '这一步正有人在做或复核，请等这一轮结束，或者先停下再改。', showClaim(claim));
+      refuseConfirmed(ctx, project_id, step);
+      const latest = latestVersion(db, task.id);
+      if (latest !== expected_version) {
+        throw new ApiError('changed', '这一步的成果已经有了更新的一版，请看过再改。', {latest_version: latest});
+      }
+
+      const waived = latestAuthorization(db, project_id, step_id)?.waived ?? [];
+      if (origin === 'user') refuseAbsent(ctx, project_id, step, waived);
+      const materials = db.prepare('SELECT id FROM materials WHERE project_id = ?').all(project_id).map(row => String(row.id));
+      const available = availableRefs(ctx, project_id, step, waived, materials);
+      refuseWrong([
+        ...wrongContent(ctx, project_id, step, def, result, available),
+        ...missingParts(result, step, def.confirm_points),
+      ]);
+      const version = addVersion(ctx, task.id, origin, result, basisFor(ctx, project_id, result, available));
+      markSubmitted(ctx, task.id, version);
+      return {version};
+    },
+  },
+  {
+    name: 'readResult', who: 'user', write: false, minRole: '只读',
+    input: z.strictObject({...stepInput, version: z.int().positive().optional()}),
+    projectOf: (_, input) => input.project_id,
+    run(ctx, {project_id, step_id, version}) {
+      const {db} = ctx;
+      const task = findTask(db, project_id, step_id);
+      const row = db.prepare(`
+        SELECT r.*, u.name FROM result_versions r JOIN users u ON u.id = r.created_by WHERE r.task_id = ? AND r.version = ?`)
+        .get(task.id, version ?? shownVersion(ctx, task.id));
+      if (!row) throw new ApiError('not_found', version ? '没有这一版成果。' : '这一步还没有成果。');
+      const basis: Ref[] = JSON.parse(String(row.basis));
+      return {
+        step_id, version: Number(row.version), latest_version: latestVersion(db, task.id), submitted_version: task.submitted_version,
+        origin: String(row.origin),
+        author: {user_id: String(row.created_by), name: String(row.name)},
+        created_at: String(row.created_at),
+        result: JSON.parse(String(row.payload)),
+        basis: basis.map(ref => describeRef(ctx, ref)),
+        stale: describeStale(ctx, staleRefsOf(ctx, task.id, Number(row.version))),
+      };
+    },
+  },
+  {
+    name: 'getProgress', who: 'user', write: false, minRole: '只读',
+    input: z.strictObject({project_id: text}),
+    projectOf: (_, input) => input.project_id,
+    run(ctx, {project_id}) {
+      const {db} = ctx;
+      const def = definitionOf(db, project_id);
+      const open = questionsOf(db, project_id).filter(item => item.answer === null);
+      const known = new Map<string, StaleRef[]>();
+      const steps = def.steps.map(step => {
+        const task = findTask(db, project_id, step.id);
+        const claim = liveClaim(ctx, task.id);
+        const working = claim?.kind === 'work' ? showClaim(claim) : null;
+        const stale = staleRefs(ctx, task.id, known);
+        return {
+          step_id: step.id, title: step.title,
+          state: stateOf(task, working !== null, open.some(item => item.step_id === step.id), stale),
+          working, reviewing: claim?.kind === 'review' ? showClaim(claim) : null,
+          version: task.submitted_version, latest_version: latestVersion(db, task.id) || null,
+          returned_reason: task.returned_reason,
+          stale: describeStale(ctx, stale),
+        };
+      });
+      const cards = db.prepare(`
+        SELECT id, point_id, requested_at FROM confirmations WHERE project_id = ? AND status = 'open' ORDER BY rowid`).all(project_id);
+      return {
+        steps,
+        todo: [
+          ...open.map(({answer: _, ...item}) => ({kind: 'question', ...item})),
+          ...cards.map(row => ({kind: 'confirmation', confirmation_id: String(row.id), point_id: String(row.point_id),
+            title: def.confirm_points.find(point => point.id === row.point_id)?.title ?? '', requested_at: String(row.requested_at)})),
+        ],
+      };
+    },
+  },
+  {
+    name: 'acknowledgeChanges', who: 'user', write: true, minRole: '成员',
+    input: z.strictObject({...stepInput, note: text}),
+    projectOf: (_, input) => input.project_id,
+    run(ctx, {project_id, step_id, note}) {
+      const {db, actor, now, role} = ctx;
+      const task = findTask(db, project_id, step_id);
+      if (role !== '负责人' && isConfirmed(ctx, project_id, stepOf(definitionOf(db, project_id), step_id))) {
+        throw new ApiError('forbidden', '这一步的结论已经确认，只有负责人能决定不用改。');
+      }
+      const updated = staleRefs(ctx, task.id).filter(item => item.reason === '有新版')
+        .map(item => currentRef(ctx, item.ref)).filter(ref => ref !== null);
+      if (!updated.length) throw new ApiError('blocked', '没有可以点“看过，不用改”的变化。');
+      const add = db.prepare(`INSERT INTO basis_acks (task_id, result_version, ref_key, digest, note, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      const version = shownVersion(ctx, task.id);
+      for (const ref of updated) add.run(task.id, version, refKey(ref), ref.digest, note, actor.user_id, now.toISOString());
+      return null;
+    },
+  },
+];
