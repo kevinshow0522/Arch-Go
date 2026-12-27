@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import type {TestContext} from 'node:test';
 import type {ApiError, Json} from '../../src/core/errors.ts';
-import {bench, call, fact, moduleVariant, places, rejects, resultOf, send} from '../helpers.ts';
+import {bench, call, fact, moduleVariant, places, rejects, resultOf, seedResult, send} from '../helpers.ts';
 import type {Bench} from '../helpers.ts';
 
 // 甲段的三步都交回，资料由 T2 引用
@@ -518,6 +518,92 @@ test('整份用到的上游写的结论，中间的步骤跳过了也要先确�
   await f.confirm(await f.request('P1'));
   await f.deliver('T3');
   assert.deepEqual((await f.showCard(await f.request('P2'))).blockers, ['前面的结论「甲.0」还没有确认。']);
+});
+
+test('单列一条结论，写它的步骤前面的结论也要先确认，中间的步骤跳过了也一样', async t => {
+  const modules = moduleVariant(t, (step, definition) => {
+    definition.steps.unshift({...structuredClone(step('T1')), id: 'T0', title: '摸底', concludes: ['甲.0'], output: {}});
+    step('T1').after = ['T0'];
+    step('T1').concludes = ['甲.9', '甲.8'];
+    step('T3').inputs.conclusions = [{id: '甲.9', state: '已交回'}];
+    definition.confirm_points.unshift(...['甲.0', '甲.9', '甲.8'].map(id => ({id: `P${id}`, title: `确认${id}`, conclusions: [id]})));
+    definition.types = [];
+  });
+  const f = await bench(t, {modules});
+  const survey = (summary: string, expected_version: number) =>
+    f.save(f.owner, 'T0', {...resultOf('T0'), conclusions: {'甲.0': {summary}}}, {expected_version});
+  await survey('现状', 0);
+  await f.save(f.owner, 'T1', {...resultOf('T1'), conclusions: {'甲.9': {summary: '规模'}, '甲.8': {summary: '没人用'}}});
+  const before = await f.request('P甲.0');
+  await f.confirm(before);
+  await f.confirm(await f.request('P甲.9'));
+  await f.authorize('T3', {waived: ['T2']});
+  await f.save(f.owner, 'T3', resultOf('T3'), {origin: 'external'});
+
+  await f.withdraw(before);
+  await survey('现状改了', 1);
+  await f.acknowledge('T1');
+  const card = await f.request('P2');
+  // 甲.8 也是 T1 写的，但 T3 没有用，不用等
+  assert.deepEqual((await f.showCard(card)).blockers, ['前面的结论「甲.0」还没有确认。']);
+  await rejects(f.confirm(card), 'blocked');
+  await f.confirm(await f.request('P甲.0'));
+  await f.confirm(card);
+});
+
+for (const [uses, inputs] of [['用了更前面的表', {tables: ['清单']}], ['列了更前面的结论', {conclusions: [{id: '甲.0', state: '已交回'}]}],
+  ['没有用更前面的', {}]] as const) {
+  const free = uses === '没有用更前面的';
+  test(`前面的步骤跳过了一步、${uses}：${free ? '不用等那条结论' : '那条结论也要先确认'}`, async t => {
+    const modules = moduleVariant(t, (step, definition) => {
+      step('T1').concludes = ['甲.0'];
+      step('T3').concludes = [];
+      step('T3').inputs = inputs;
+      step('T5').after = ['T3'];
+      step('T5').inputs = {};
+      definition.steps = definition.steps.filter((item: {id: string}) => item.id !== 'T4');
+      definition.confirm_points.splice(1, 1, {id: 'P0', title: '确认现状', conclusions: ['甲.0']});
+      definition.types = [];
+    });
+    const f = await bench(t, {modules});
+    await f.save(f.owner, 'T1', {...resultOf('T1'), conclusions: {'甲.0': {summary: '现状'}}});
+    await f.deliver('T2');
+    await f.authorize('T3', {waived: ['T2']});
+    await f.save(f.owner, 'T3', resultOf('T4'), {origin: 'external'});
+    await f.deliver('T5');
+    const card = await f.request('P3');
+    assert.deepEqual((await f.showCard(card)).blockers, free ? [] : ['前面的结论「甲.0」还没有确认。']);
+    if (!free) {
+      await rejects(f.confirm(card), 'blocked');
+      await f.confirm(await f.request('P0'));
+    }
+    await f.confirm(card);
+  });
+}
+
+test('四十步层层交叉、每步都跳过一条结论，也很快找完', async t => {
+  const layers = Array.from({length: 20}, (_, layer) => ['左', '右'].map(side => `${side}${layer}`));
+  const modules = moduleVariant(t, (step, definition) => {
+    const make = (id: string, after: string[]) =>
+      ({...structuredClone(step('T1')), id, title: id, after, inputs: {}, output: {}, concludes: [`甲.${id}`]});
+    definition.steps = [...layers.flatMap((ids, layer) => ids.map(id => make(id, layers[layer - 1] ?? []))), make('末', layers.at(-1)!)];
+    definition.confirm_points = [...layers.flat(), '末'].map(id => ({id: `P${id}`, title: id, conclusions: [`甲.${id}`]}));
+    definition.types = [];
+  });
+  const f = await bench(t, {modules});
+  for (const [layer, ids] of [...layers, ['末']].entries()) {
+    for (const [side, id] of ids.entries()) {
+      // 左边跳过上一层右边的结论，右边跳过左边的：每条路跳过的都不一样
+      const waived = layer > 0 && id !== '末' ? [`甲.${layers[layer - 1][1 - side]}`] : [];
+      seedResult(f.db, f.projectId, id, {...resultOf(id), conclusions: {[`甲.${id}`]: {summary: id}}}, {waived});
+    }
+  }
+  const card = await f.request('P末');
+  const start = performance.now();
+  const {blockers} = await f.showCard(card);
+  assert.ok(performance.now() - start < 5000);
+  // 每条结论都有一条路没跳过它
+  assert.deepEqual(blockers.toSorted(), layers.flat().map(id => `前面的结论「甲.${id}」还没有确认。`).toSorted());
 });
 
 test('前面的步骤跳过了什么，写在后面的卡上；后来补做、确认了也照样写着', async t => {

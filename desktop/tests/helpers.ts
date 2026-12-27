@@ -126,15 +126,15 @@ export function throws(run: () => unknown, code: ErrorCode): ApiError {
 
 // 只给测试用：绕过服务，直接往库里写一版成果。submit 为 false 时只是草稿；不写 basis 就记下现在全部要用的上游
 export function seedResult(db: DatabaseSync, projectId: string, stepId: string, payload: {[key: string]: Json} = {},
-  {basis, submit = true}: {basis?: Json; submit?: boolean} = {}): {task_id: string; version: number} {
+  {basis, waived = [], submit = true}: {basis?: Json; waived?: string[]; submit?: boolean} = {}): {task_id: string; version: number} {
   const task = db.prepare(`SELECT t.id, p.created_by FROM tasks t JOIN projects p ON p.id = t.project_id
     WHERE p.id = ? AND t.step_id = ?`).get(projectId, stepId)!;
   const taskId = String(task.id);
   const version = 1 + Number(db.prepare('SELECT count(*) AS n FROM result_versions WHERE task_id = ?').get(taskId)!.n);
   const step = definitionOf(db, projectId).steps.find(item => item.id === stepId)!;
-  const recorded = basis ?? currentUpstream({db, now: new Date()}, projectId, step, []);
-  db.prepare("INSERT INTO result_versions VALUES (?, ?, NULL, 'user', ?, ?, '[]', ?, '2026-01-01T00:00:00.000Z')")
-    .run(taskId, version, JSON.stringify(payload), JSON.stringify(recorded), task.created_by);
+  const recorded = basis ?? currentUpstream({db, now: new Date()}, projectId, step, waived);
+  db.prepare("INSERT INTO result_versions VALUES (?, ?, NULL, 'user', ?, ?, ?, ?, '2026-01-01T00:00:00.000Z')")
+    .run(taskId, version, JSON.stringify(payload), JSON.stringify(recorded), JSON.stringify(waived), task.created_by);
   if (submit) db.prepare("UPDATE tasks SET submitted_version = ?, status = 'submitted' WHERE id = ?").run(version, taskId);
   return {task_id: taskId, version};
 }

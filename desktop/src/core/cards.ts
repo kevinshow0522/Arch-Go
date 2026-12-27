@@ -96,39 +96,53 @@ function skipsBehind(db: DatabaseSync, projectId: string, def: ResolvedDef, item
   ])];
 }
 
-// 确认这张卡之前，要先确认的结论。卡上的步骤自己要用的，不管中间的步骤跳过了什么，都要确认。
-// 其余的从它们直接要用的步骤一步步往前找，碰到写明跳过的就停；每一步写明的跳过，只管它前面的。
+// 确认这张卡之前，要先确认的结论。卡上的步骤和前面的步骤一样找：排在它前面的、它用了整份成果的、
+// 它列的结论和写这些结论的步骤，还有它用的上级结论。
+// 一步写明跳过的，只在从它往前的路上不找；别的路用到了照样要确认。
 // 没做的按需步骤写的结论不算，它前面的照算
 function neededConclusions(ctx: Read, projectId: string, def: ResolvedDef, items: Item[]): Conclusion[] {
   const {db} = ctx;
+  const byId = new Map(def.steps.map(step => [step.id, step]));
   const found = new Map<string, Conclusion>();
-  const seen = new Set<string>();
   const add = (item: Conclusion) => found.set(`${item.project_id}:${item.id}`, item);
 
-  const visit = (id: string, waived: string[]) => {
-    const key = JSON.stringify([id, [...waived].sort()]);
-    if (waived.includes(id) || seen.has(key)) return;
-    seen.add(key);
-    const step = def.steps.find(item => item.id === id)!;
+  const look = (id: string) => {
+    const step = byId.get(id)!;
     const task = taskOf(db, projectId, id)!;
     const own = task.submitted_version === null ? [] : versionAt(db, task.id, task.submitted_version).waived;
-    const further = [...new Set([...waived, ...own])];
-    if (!neverStarted(ctx, task.id, step)) {
-      step.concludes.filter(item => !waived.includes(item)).forEach(item => add({id: item, project_id: projectId}));
-      parentInputs(db, projectId, step).filter(item => !further.includes(item.id)).forEach(add);
-    }
-    for (const before of step.after) visit(before, further);
+    const started = !neverStarted(ctx, task.id, step);
+    const {steps, conclusions, parents} = started ? neededBy(ctx, projectId, step, own) : {steps: [], conclusions: [], parents: []};
+    const behind = [...upstream(byId, id)].map(item => byId.get(item)!);
+    return {
+      own, started, conclusions, parents,
+      concludes: step.concludes,
+      before: new Set([...step.after, ...steps.map(item => item.step.id)]),
+      // 从这一步往前还碰得到的编号
+      ahead: new Set([...behind.flatMap(item => [item.id, ...item.concludes]),
+        ...[step, ...behind].flatMap(item => parentInputs(db, projectId, item).map(parent => parent.id))]),
+    };
+  };
+  const looked = new Map<string, ReturnType<typeof look>>(); // 同一步会从好几条路走到，库只查一次
+  const at = (id: string) => looked.get(id) ?? looked.set(id, look(id)).get(id)!;
+
+  const visited = new Map<string, Set<string>[]>();
+  const visit = (id: string, skippedAfter: Iterable<string>) => {
+    const {own, before, conclusions, parents, ahead} = at(id);
+    // 前面已经碰不到的跳过不用再带，不然每条路都不一样，步骤一多就找不完
+    const waived = new Set([...skippedAfter, ...own].filter(item => ahead.has(item)));
+    const earlier = visited.get(id) ?? [];
+    if (earlier.some(fewer => [...fewer].every(item => waived.has(item)))) return; // 跳过得更少的那次已经找全了
+    visited.set(id, [...earlier, waived]);
+
+    const steps = [...before].filter(item => !waived.has(item));
+    const listed = conclusions.filter(item => !waived.has(item.id) && !waived.has(item.writer));
+    const written = steps.flatMap(item => at(item).started ? at(item).concludes : []).filter(item => !waived.has(item));
+    for (const item of [...listed.map(item => item.id), ...written]) add({id: item, project_id: projectId});
+    parents.filter(item => !waived.has(item.id)).forEach(add);
+    for (const item of new Set([...steps, ...listed.map(item => item.writer)])) visit(item, waived);
   };
 
-  for (const {step, waived} of versionsOn(db, def, items)) {
-    const needed = neededBy(ctx, projectId, step, waived);
-    const whole = needed.steps.filter(item => item.whole).map(item => item.step);
-    const written = whole.flatMap(item => item.concludes).filter(id => !waived.includes(id));
-    for (const id of [...needed.conclusions.map(item => item.id), ...written]) add({id, project_id: projectId});
-    needed.parents.forEach(add);
-    // 隔了几步、但用到它的表的，不在 after 里，也要从它往前找
-    for (const id of new Set([...step.after, ...whole.map(item => item.id)])) visit(id, waived);
-  }
+  for (const {step} of versionsOn(db, def, items)) visit(step.id, []);
   return [...found.values()];
 }
 
