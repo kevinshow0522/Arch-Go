@@ -5,6 +5,7 @@ import {digest} from './basis.ts';
 import {openDatabase, transaction} from './database.ts';
 import {ApiError} from './errors.ts';
 import type {Json} from './errors.ts';
+import {confirmationMethods} from './methods/confirmations.ts';
 import {gptWorkMethods} from './methods/gpt-work.ts';
 import {materialMethods} from './methods/materials.ts';
 import {projectMethods} from './methods/projects.ts';
@@ -50,7 +51,8 @@ function register(defs: MethodDef[]): ReadonlyMap<string, MethodDef> {
   return methods;
 }
 
-export const METHODS = register([...projectMethods, ...materialMethods, ...runMethods, ...resultMethods, ...gptWorkMethods]);
+export const METHODS = register([...projectMethods, ...materialMethods, ...runMethods, ...resultMethods, ...gptWorkMethods,
+  ...confirmationMethods]);
 
 const RANK: Record<Role, number> = {只读: 1, 成员: 2, 负责人: 3};
 

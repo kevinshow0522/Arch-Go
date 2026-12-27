@@ -3,7 +3,9 @@ import {z} from 'zod';
 import {absentUpstream, availableRefs, citations, conclusionState, currentRef, definitionOf, describeRef, describeStale, isUpstream,
   outdatedRefs, refKey, shownVersion, staleRefs, staleRefsOf} from '../basis.ts';
 import type {Ref, StaleRef, Task} from '../basis.ts';
+import {cardState, openCards} from '../cards.ts';
 import {ApiError} from '../errors.ts';
+import type {Json} from '../errors.ts';
 import type {ResolvedDef, StepDef} from '../module-definition.ts';
 import {checkMarks, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
 import type {Problem, Result} from '../result-schema.ts';
@@ -78,6 +80,12 @@ export function refuseWrong(problems: Problem[]): void {
   if (problems.length) throw badResult('成果里有写得不对的地方，没有保存。', problems);
 }
 
+// 成果由 wrongContent 查，GPT 写的别的文字用这个查
+export function refuseMarks(input: Json): void {
+  const problems = checkMarks(input);
+  if (problems.length) throw new ApiError('invalid', '只有人能标 ✔，请换个写法。', {problems});
+}
+
 // 成果记下的依据：全部上游，加上实际引用到的资料和回答
 export function basisFor(ctx: Ctx, projectId: string, result: Result, available: Ref[]): Ref[] {
   const cited = new Set(citations(ctx, projectId, result).flatMap(item => item.keys));
@@ -94,6 +102,13 @@ export function questionsOf(db: DatabaseSync, projectId: string): Question[] {
     FROM questions q JOIN tasks t ON t.id = q.task_id WHERE q.project_id = ? ORDER BY q.rowid`).all(projectId)
     .map(row => ({question_id: String(row.id), step_id: String(row.step_id), ...JSON.parse(String(row.payload)),
       asked_at: String(row.created_at), answer: row.answer === null ? null : String(row.answer)}));
+}
+
+// GPT 交回这一版时对验收清单的回答；用户自己交的没有
+export function checklistAnswers(db: DatabaseSync, taskId: string, version: number): Json {
+  const row = db.prepare(`
+    SELECT payload FROM run_notes WHERE task_id = ? AND kind = 'submission' AND payload ->> 'version' = ?`).get(taskId, version);
+  return row ? JSON.parse(String(row.payload)).answers : null;
 }
 
 type State = '还没做' | '正在做' | '等你' | '停下了' | '做完了' | '需要重看' | '已退回';
@@ -184,6 +199,7 @@ export const resultMethods: MethodDef[] = [
         author: {user_id: String(row.created_by), name: String(row.name)},
         created_at: String(row.created_at),
         result: JSON.parse(String(row.payload)),
+        answers: checklistAnswers(db, task.id, Number(row.version)),
         basis: basis.map(ref => describeRef(ctx, ref)),
         stale: describeStale(ctx, staleRefsOf(ctx, task.id, Number(row.version))),
       };
@@ -211,17 +227,20 @@ export const resultMethods: MethodDef[] = [
           working, reviewing: claim?.kind === 'review' ? showClaim(claim) : null,
           version: task.submitted_version, latest_version: latestVersion(db, task.id) || null,
           returned_reason: task.returned_reason,
+          conclusions: step.concludes.map(id => ({id, state: conclusionState(ctx, project_id, id)})),
           stale: describeStale(ctx, stale),
         };
       });
-      const cards = db.prepare(`
-        SELECT id, point_id, requested_at FROM confirmations WHERE project_id = ? AND status = 'open' ORDER BY rowid`).all(project_id);
       return {
         steps,
         todo: [
           ...open.map(({answer: _, ...item}) => ({kind: 'question', ...item})),
-          ...cards.map(row => ({kind: 'confirmation', confirmation_id: String(row.id), point_id: String(row.point_id),
-            title: def.confirm_points.find(point => point.id === row.point_id)?.title ?? '', requested_at: String(row.requested_at)})),
+          ...openCards(db, project_id).flatMap(card => {
+            const {status, blockers} = cardState(ctx, card);
+            return status !== 'open' ? [] : [{kind: 'confirmation', confirmation_id: card.id, point_id: card.point_id,
+              title: def.confirm_points.find(point => point.id === card.point_id)!.title, requested_at: card.requested_at,
+              can_confirm: !blockers.length}];
+          }),
         ],
       };
     },

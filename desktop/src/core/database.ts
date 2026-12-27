@@ -95,7 +95,7 @@ CREATE TABLE runs (
   point_id TEXT,
   kind TEXT NOT NULL CHECK (kind IN ('work', 'review')),
   authorization_id TEXT REFERENCES authorizations (id),
-  basis TEXT NOT NULL CHECK (json_valid(basis)),
+  basis TEXT NOT NULL CHECK (json_valid(basis)), -- 做包记依据，复核记读到的卡片摘要
   user_id TEXT NOT NULL REFERENCES users (id),
   started_at TEXT NOT NULL,
   ended_at TEXT,
@@ -142,7 +142,7 @@ CREATE TABLE run_notes (
   id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL REFERENCES runs (id),
   task_id TEXT REFERENCES tasks (id),
-  kind TEXT NOT NULL CHECK (kind IN ('progress', 'deviation', 'review')),
+  kind TEXT NOT NULL CHECK (kind IN ('progress', 'deviation', 'submission', 'review')),
   payload TEXT NOT NULL CHECK (json_valid(payload)),
   created_by TEXT NOT NULL REFERENCES users (id),
   created_at TEXT NOT NULL,

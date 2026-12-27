@@ -5,6 +5,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {TestContext} from 'node:test';
+import type {Card} from '../src/core/cards.ts';
 import {openDatabase} from '../src/core/database.ts';
 import {ApiError} from '../src/core/errors.ts';
 import type {ErrorCode, Json} from '../src/core/errors.ts';
@@ -32,10 +33,10 @@ export function tempDir(t: TestContext): {dir: string; closers: {close(): void}[
 }
 
 // 在测试模块上改几处，另存成一份模块来加载，这样也经过加载时的检查
-export function moduleVariant(t: TestContext, edit: (step: (id: string) => any) => void): ModuleSet {
+export function moduleVariant(t: TestContext, edit: (step: (id: string) => any, definition: any) => void): ModuleSet {
   const root = tempDir(t).dir;
   const definition = JSON.parse(readFileSync(path.join(fixtures, 'modules', 'k-test', 'module.json'), 'utf8'));
-  edit(id => definition.steps.find((item: {id: string}) => item.id === id));
+  edit(id => definition.steps.find((item: {id: string}) => item.id === id), definition);
   mkdirSync(path.join(root, 'k-test'));
   writeFileSync(path.join(root, 'k-test', 'module.json'), JSON.stringify(definition));
   return loadModules({moduleRoots: [root], skillRoots: [skillRoot]});
@@ -217,6 +218,19 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
       const definition = JSON.parse(String(db.prepare('SELECT definition FROM projects WHERE id = ?').get(project_id)!.definition));
       edit(id => definition.steps.find((item: {id: string}) => item.id === id));
       db.prepare('UPDATE projects SET definition = ? WHERE id = ?').run(JSON.stringify(definition), project_id);
+    },
+    request: async (point_id: string, client: Client = f.member): Promise<string> =>
+      (await send(client, 'requestConfirmation', {project_id, point_id})).confirmation_id,
+    showCard: (confirmation_id: string, client: Client = f.reader): Promise<Card> =>
+      call(client, 'getConfirmation', {confirmation_id}) as Promise<any>,
+    confirm: (confirmation_id: string, client: Client = f.owner) => send(client, 'confirm', {confirmation_id}),
+    withdraw: (confirmation_id: string) => send(f.owner, 'withdrawConfirmation', {confirmation_id, reason: '要改'}),
+    mainline: (version?: number) => call(f.reader, 'getMainline', {project_id, ...version ? {version} : {}}),
+    // 开一轮复核并取凭证
+    async review(point_id: string, client: Client = f.member) {
+      const {run_id, expires_at} = await send(client, 'startReview', {project_id, point_id});
+      const gpt = f.service.connect((await call(client, 'openRunToken', {run_id})).token);
+      return {run_id, expires_at, gpt, save: (items: Json = []) => send(gpt, 'gpt.save_review', {items})};
     },
     acknowledge: (step_id: string, client: Client = f.owner) =>
       send(client, 'acknowledgeChanges', {project_id, step_id, note: '看过'}),

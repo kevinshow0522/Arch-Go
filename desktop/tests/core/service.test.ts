@@ -204,12 +204,13 @@ test('用户方法里只有这几个不查角色', () => {
 test('每个写方法都要求 request_id', async t => {
   const f = await fixture(t);
   const {client} = await gptRun(f);
+  const reviewer = (await gptRun(f, {kind: 'review', step: 'T2'})).client;
   const missing = (error: {details: Json}) => (error.details as {fields: string[]}).fields.includes('request_id');
   let writes = 0;
   for (const m of METHODS.values()) {
     if (!m.write) continue;
     writes++;
-    const caller = m.who === 'gpt' ? client : f.owner;
+    const caller = m.who === 'user' ? f.owner : m.name === 'gpt.save_review' ? reviewer : client;
     assert.ok(missing(await rejects(call(caller, m.name), 'invalid')), m.name);
     assert.ok(missing(await rejects(call(caller, m.name, {request_id: '不是编号'}), 'invalid')), m.name);
     assert.ok(!missing(await rejects(call(caller, m.name, {request_id: randomUUID(), 多余: 1}), 'invalid')), m.name);

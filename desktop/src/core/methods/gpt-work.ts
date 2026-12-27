@@ -6,11 +6,12 @@ import type {Authorization, Ref, RefChange, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
 import type {ResolvedDef, StepDef} from '../module-definition.ts';
-import {checkMarks, hideMaterials, mainlineColumns, resultSchema} from '../result-schema.ts';
+import {hideMaterials, mainlineColumns, resultSchema} from '../result-schema.ts';
 import type {Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
+import {reviewCard} from './confirmations.ts';
 import {addVersion, basisFor, latestVersion, markSubmitted, questionsOf, refuseAbsent, refuseConfirmed, refuseIncomplete,
-  refuseWrong, stepOf, wrongContent} from './results.ts';
+  refuseMarks, refuseWrong, stepOf, wrongContent} from './results.ts';
 
 const text = z.string().trim().min(1);
 const texts = z.array(text);
@@ -22,7 +23,7 @@ type Round = {run_id: string; project_id: string; task: Task; def: ResolvedDef; 
 function roundOf(ctx: Ctx): Round {
   const {db, actor} = ctx;
   if (actor.kind !== 'gpt' || actor.run_kind !== 'work') {
-    throw new ApiError('blocked', '这一轮是复核，没有工作卡，请直接读成果。');
+    throw new ApiError('blocked', '这一轮是复核，不能做这一步的内容。');
   }
   const {run_id, project_id, task_id} = actor;
   const {step_id} = db.prepare('SELECT step_id FROM tasks WHERE id = ?').get(task_id)!;
@@ -69,14 +70,13 @@ function upstreamContent(ctx: Ctx, basis: Ref[], allowed: Set<string>): Json {
   });
 }
 
-// allowed 是这一轮能看的资料；别的只说哪里过期了，不说是哪一份
+// allowed 是这一轮能看的资料
 function latestDraft(ctx: Ctx, taskId: string, allowed: Set<string>): Json {
   const version = latestVersion(ctx.db, taskId);
   if (!version) return null;
   const row = ctx.db.prepare('SELECT origin, payload FROM result_versions WHERE task_id = ? AND version = ?').get(taskId, version)!;
-  const stale = describeStale(ctx, staleRefsOf(ctx, taskId, version)).map(item =>
-    item.kind === 'material' && !allowed.has(item.id) ? {reason: item.reason, cited_at: item.cited_at} : item);
-  return {version, origin: String(row.origin), result: hideMaterials(JSON.parse(String(row.payload)), allowed), stale};
+  return {version, origin: String(row.origin), result: hideMaterials(JSON.parse(String(row.payload)), allowed),
+    stale: describeStale(ctx, staleRefsOf(ctx, taskId, version), allowed)};
 }
 
 function latestProgress(ctx: Ctx, taskId: string): Json {
@@ -85,14 +85,7 @@ function latestProgress(ctx: Ctx, taskId: string): Json {
   return row ? {...JSON.parse(String(row.payload)), saved_at: String(row.created_at)} : null;
 }
 
-// 成果由 checkDraft 查，别的文字用这个查
-function refuseMarks(input: Json): void {
-  const problems = checkMarks(input);
-  if (problems.length) throw new ApiError('invalid', '只有人能标 ✔，请换个写法。', {problems});
-}
-
-function addNote(ctx: Ctx, kind: 'progress' | 'deviation', payload: Json): null {
-  refuseMarks(payload);
+function addNote(ctx: Ctx, kind: 'progress' | 'deviation' | 'submission', payload: Json): null {
   const {run_id, task} = roundOf(ctx);
   ctx.db.prepare('INSERT INTO run_notes (id, run_id, task_id, kind, payload, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(randomUUID(), run_id, task.id, kind, JSON.stringify(payload), ctx.actor.user_id, ctx.now.toISOString());
@@ -124,7 +117,8 @@ export const gptWorkMethods: MethodDef[] = [
     name: 'gpt.get_work_card', write: false,
     input: z.strictObject({}),
     run(ctx) {
-      const {db} = ctx;
+      const {db, actor} = ctx;
+      if (actor.kind === 'gpt' && actor.run_kind === 'review') return reviewCard(ctx);
       const round = roundOf(ctx);
       const {step, def, task, project_id} = round;
       const basis = freezeBasis(ctx, task.id, round.authorization.id);
@@ -161,12 +155,18 @@ export const gptWorkMethods: MethodDef[] = [
   gptMethod({
     name: 'gpt.save_progress', write: true,
     input: z.strictObject({done: texts, next: text, blockers: texts}),
-    run: (ctx, input) => addNote(ctx, 'progress', input),
+    run(ctx, input) {
+      refuseMarks(input);
+      return addNote(ctx, 'progress', input);
+    },
   }),
   gptMethod({
     name: 'gpt.report_deviation', write: true,
     input: z.strictObject({what: text, why: text}),
-    run: (ctx, input) => addNote(ctx, 'deviation', input),
+    run(ctx, input) {
+      refuseMarks(input);
+      return addNote(ctx, 'deviation', input);
+    },
   }),
   gptMethod({
     name: 'gpt.save_draft', write: true,
@@ -215,6 +215,7 @@ export const gptWorkMethods: MethodDef[] = [
       refuseIncomplete(result, step, def);
       checkAnswers(step.checklist, answers);
       refuseConfirmed(ctx, project_id, step);
+      addNote(ctx, 'submission', {version, answers});
       markSubmitted(ctx, task.id, version);
       return {version};
     },

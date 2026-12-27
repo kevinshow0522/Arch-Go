@@ -51,11 +51,29 @@ export function renewClaims(ctx: Pick<Ctx, 'db' | 'now'>, runId: string): string
   return expires;
 }
 
+// 给这一轮占住这些任务，返回到期时间。先要查过没有人在占：这时还留着的占用，都是过期的
+export function claimTasks(ctx: Pick<Ctx, 'db' | 'now' | 'actor'>, runId: string, taskIds: string[]): string {
+  const {db, now, actor} = ctx;
+  const expires = new Date(now.getTime() + CLAIM_TTL_MS).toISOString();
+  for (const taskId of taskIds) {
+    const expired = db.prepare('SELECT run_id FROM claims WHERE task_id = ?').get(taskId);
+    if (expired) endRun(ctx, String(expired.run_id), EXPIRED);
+    db.prepare('INSERT INTO claims (task_id, run_id, user_id, expires_at) VALUES (?, ?, ?, ?)')
+      .run(taskId, runId, actor.user_id, expires);
+  }
+  return expires;
+}
+
 // 这一轮已经不算数时该怎么说；还在进行就返回 null
 export function whyOver(db: DatabaseSync, runId: string, now: Date): ApiError | null {
   if (isLive(db, runId, now)) return null;
-  const run = db.prepare('SELECT ended_at, end_reason FROM runs WHERE id = ?').get(runId)!;
-  return new ApiError('forbidden', run.ended_at === null || run.end_reason === EXPIRED
+  const run = db.prepare('SELECT kind, ended_at, end_reason FROM runs WHERE id = ?').get(runId)!;
+  const expired = run.ended_at === null || run.end_reason === EXPIRED;
+  if (run.kind === 'review') {
+    return new ApiError('forbidden', expired ? '这一轮复核已经结束，因为有一段时间没有动静。要复核请重新开始。'
+      : '这一轮复核已经结束。要再复核请重新开始。');
+  }
+  return new ApiError('forbidden', expired
     ? '这一轮已经结束，因为有一段时间没有动静。草稿还在，点“继续”就能接着做。'
     : '这一轮已经结束，不能再写了。草稿还在，要接着做请重新开始这一步。');
 }
@@ -94,11 +112,13 @@ function requireAll(wanted: string[], known: string[], message: string): void {
   if (unknown.length) throw new ApiError('not_found', message, {ids: unknown});
 }
 
-// 最近一份包含这一步的授权
-export function latestAuthorization(db: DatabaseSync, projectId: string, stepId: string): Authorization | null {
+// 最近一份包含这一步的授权；给了 until 就只看到那时为止的
+export function latestAuthorization(db: DatabaseSync, projectId: string, stepId: string,
+  until: string | null = null): Authorization | null {
   const row = db.prepare(`
     SELECT * FROM authorizations WHERE project_id = ? AND EXISTS (SELECT 1 FROM json_each(step_ids) WHERE value = ?)
-    ORDER BY rowid DESC LIMIT 1`).get(projectId, stepId);
+      AND created_at <= coalesce(?, created_at)
+    ORDER BY rowid DESC LIMIT 1`).get(projectId, stepId, until);
   return row ? readAuthorization(row) : null;
 }
 
@@ -189,7 +209,8 @@ export const runMethods: MethodDef[] = [
       const task = findTask(db, project_id, step_id);
       const claim = liveClaim(ctx, task.id);
       if (claim) {
-        const message = claim.user_id === actor.user_id ? '你已经在做这一步了，请接着做，或者先停下。' : '这一步正有人在做，请等他做完。';
+        const message = claim.kind === 'review' ? '这一步正在复核，请等复核结束，或者先停下复核。'
+          : claim.user_id === actor.user_id ? '你已经在做这一步了，请接着做，或者先停下。' : '这一步正有人在做，请等他做完。';
         throw new ApiError('busy', message, {name: claim.name, run_id: claim.run_id, expires_at: claim.expires_at});
       }
 
@@ -207,17 +228,12 @@ export const runMethods: MethodDef[] = [
           : '前面还有没准备好的内容，暂时不能开始这一步。', {missing});
       }
 
-      // 走到这里还有占用，就是上一轮过期了
-      const expired = db.prepare('SELECT run_id FROM claims WHERE task_id = ?').get(task.id);
-      if (expired) endRun(ctx, String(expired.run_id), EXPIRED);
       const runId = randomUUID();
       db.prepare(`INSERT INTO runs (id, project_id, task_id, kind, authorization_id, basis, user_id, started_at)
         VALUES (?, ?, ?, 'work', ?, ?, ?, ?)`)
         .run(runId, project_id, task.id, authorization.id, JSON.stringify(freezeBasis(ctx, task.id, authorization.id)),
           actor.user_id, now.toISOString());
-      const expires = new Date(now.getTime() + CLAIM_TTL_MS).toISOString();
-      db.prepare('INSERT INTO claims (task_id, run_id, user_id, expires_at) VALUES (?, ?, ?, ?)')
-        .run(task.id, runId, actor.user_id, expires);
+      const expires = claimTasks(ctx, runId, [task.id]);
       db.prepare("UPDATE tasks SET status = 'running' WHERE id = ?").run(task.id);
       return {run_id: runId, task_id: task.id, expires_at: expires};
     },

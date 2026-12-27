@@ -485,26 +485,29 @@ test('进度只用这几个词，并说明谁在做、谁在复核', async t => 
   assert.deepEqual([await state('T1'), (await f.step('T1')).returned_reason], ['已退回', '缺数量']);
   await f.deliver('T1');
 
-  const {id} = f.db.prepare("SELECT id FROM tasks WHERE step_id = 'T1'").get()!;
-  const review = randomUUID();
-  f.db.prepare(`INSERT INTO runs (id, project_id, point_id, kind, basis, user_id, started_at)
-    VALUES (?, ?, 'P1', 'review', '[]', ?, ?)`).run(review, f.projectId, f.users.member, f.at(16).toISOString());
-  f.db.prepare('INSERT INTO claims VALUES (?, ?, ?, ?)').run(id, review, f.users.member, f.at(31).toISOString());
-  const reviewed = await f.step('T1');
-  assert.deepEqual([reviewed.state, reviewed.working, reviewed.reviewing.name], ['做完了', null, '钱乙']);
-  await rejects(f.save(f.owner, 'T1', resultOf('T1'), {expected_version: 2}), 'busy');
-  const reviewer = f.service.connect((await call(f.member, 'openRunToken', {run_id: review})).token);
-  await rejects(call(reviewer, 'gpt.get_work_card'), 'blocked');
+  await f.deliver('T2');
+  const review = await f.review('P1');
+  const reviewed = await f.step('T2');
+  assert.deepEqual([reviewed.state, reviewed.working], ['做完了', null]);
+  assert.deepEqual(reviewed.reviewing, {run_id: review.run_id, user_id: f.users.member, name: '钱乙', expires_at: f.at(31).toISOString()});
 });
 
 test('进度里列出待确认的卡', async t => {
   const f = await bench(t);
   await f.deliver('T1');
   await f.deliver('T2');
-  seedConfirmation(f.db, f.projectId, 'T2', '甲.1', 'confirmed');
+  await f.deliver('T3');
+  const states = async () => (await f.progress()).steps.map((item: any) => item.conclusions);
   assert.deepEqual((await f.progress()).todo, []);
-  f.db.prepare("UPDATE confirmations SET point_id = 'P1', status = 'open'").run();
-  const {todo} = await f.progress();
-  assert.deepEqual(todo.map((item: any) => [item.kind, item.point_id, item.title]), [['confirmation', 'P1', '确认判断']]);
+  const [first, second] = [await f.request('P1'), await f.request('P2')];
+  const card = {kind: 'confirmation', requested_at: f.at(0).toISOString()};
+  const later = {...card, confirmation_id: second, point_id: 'P2', title: '确认任务'};
+  assert.deepEqual((await f.progress()).todo,
+    [{...card, confirmation_id: first, point_id: 'P1', title: '确认判断', can_confirm: true}, {...later, can_confirm: false}]);
+  await f.confirm(first);
+  assert.deepEqual((await f.progress()).todo, [{...later, can_confirm: true}]);
+  assert.deepEqual(await states(), [[], [{id: '甲.1', state: '已确认'}], [{id: '甲.2', state: '已交回'}], [], [{id: '乙.1', state: '没有'}]]);
+  await f.deliver('T3', {summary: '第二稿'});
+  assert.deepEqual((await f.progress()).todo, [], '内容变了的卡不再列出');
   await rejects(call(f.outsider, 'getProgress', {project_id: f.projectId}), 'not_found');
 });

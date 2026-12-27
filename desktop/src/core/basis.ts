@@ -112,30 +112,49 @@ export function readAuthorization(row: Record<string, unknown>): Authorization {
   return {id: String(row.id), material_ids: JSON.parse(String(row.material_ids)), waived: JSON.parse(String(row.waived))};
 }
 
-// 这一步要用的上游，去掉写明跳过的和没做的按需步骤。去掉一步，它写的结论也一起去掉
-export function neededBy(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef, waived: string[]) {
-  const {steps} = definitionOf(ctx.db, projectId);
-  const skipped = (id: string) => waived.includes(id)
-    || (!steps.find(item => item.id === id)!.required && taskOf(ctx.db, projectId, id)!.status === 'todo');
+// 定义里这一步直接要用的本项目上游，不管有没有跳过
+function directUpstream(steps: StepDef[], step: StepDef) {
   const listed = step.inputs.conclusions.map(item => item.id);
-  const parents = step.inputs.from_parent
-    ? ctx.db.prepare('SELECT conclusion AS id, parent_id FROM project_inputs WHERE project_id = ? ORDER BY rowid').all(projectId)
-    : [];
   const before = upstream(new Map(steps.map(item => [item.id, item])), step.id);
   return {
     // 紧接着的上一步，和隔了几步、但用到它的表的。
     // 列了它的结论，就只用这几条，不算用了整份成果；用了它的表就算，不然表改了没人知道
-    steps: steps.filter(item => before.has(item.id) && !skipped(item.id)).flatMap(item => {
+    steps: steps.filter(item => before.has(item.id)).flatMap(item => {
       const usesTable = step.inputs.tables.some(table => Object.hasOwn(item.output.tables, table));
       if (!usesTable && !step.after.includes(item.id)) return [];
       return [{step: item, whole: usesTable || !item.concludes.some(id => listed.includes(id))}];
     }),
     conclusions: step.inputs.conclusions
-      .map(item => ({...item, writer: steps.find(other => other.concludes.includes(item.id))!.id}))
-      .filter(item => !waived.includes(item.id) && !skipped(item.writer)),
-    parents: parents.map(row => ({id: String(row.id), project_id: String(row.parent_id)}))
-      .filter(item => !waived.includes(item.id)),
+      .map(item => ({...item, writer: steps.find(other => other.concludes.includes(item.id))!.id})),
   };
+}
+
+function parentInputs(db: DatabaseSync, projectId: string, step: StepDef): {id: string; project_id: string}[] {
+  if (!step.inputs.from_parent) return [];
+  return db.prepare('SELECT conclusion, parent_id FROM project_inputs WHERE project_id = ? ORDER BY rowid').all(projectId)
+    .map(row => ({id: String(row.conclusion), project_id: String(row.parent_id)}));
+}
+
+// 这一步要用的上游，去掉写明跳过的和没做的按需步骤。去掉一步，它写的结论也一起去掉
+export function neededBy(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef, waived: string[]) {
+  const {steps} = definitionOf(ctx.db, projectId);
+  const skipped = (id: string) => waived.includes(id)
+    || (!steps.find(item => item.id === id)!.required && taskOf(ctx.db, projectId, id)!.status === 'todo');
+  const direct = directUpstream(steps, step);
+  return {
+    steps: direct.steps.filter(item => !skipped(item.step.id)),
+    conclusions: direct.conclusions.filter(item => !waived.includes(item.id) && !skipped(item.writer)),
+    parents: parentInputs(ctx.db, projectId, step).filter(item => !waived.includes(item.id)),
+  };
+}
+
+// 写明跳过的里面，这一步本来直接要用的，写成给人看的名字。一份授权可以管好几步，别的步骤才用的不算
+export function skippedNames(ctx: Pick<Ctx, 'db'>, projectId: string, step: StepDef, waived: string[]): string[] {
+  const {steps, conclusions} = directUpstream(definitionOf(ctx.db, projectId).steps, step);
+  const names = new Map(steps.map(item => [item.step.id, `「${item.step.title}」`]));
+  for (const {id} of parentInputs(ctx.db, projectId, step)) names.set(id, `上级项目的结论「${id}」`);
+  for (const {id} of conclusions) names.set(id, `结论「${id}」`);
+  return waived.flatMap(id => names.get(id) ?? []);
 }
 
 // basis_acks.ref_key 的写法
@@ -301,5 +320,9 @@ export function staleRefsOf(ctx: Pick<Ctx, 'db'>, taskId: string, version: numbe
     ({ref, reason, cited_at: cited.filter(item => item.keys.includes(refKey(ref))).map(item => item.at)}));
 }
 
-export const describeStale = (ctx: Pick<Ctx, 'db'>, stale: StaleRef[]) =>
-  stale.map(({ref, reason, cited_at}) => ({...describeRef(ctx, ref), reason, cited_at}));
+// 给 GPT 看时传 allowed，是它能看的资料；别的只说哪里过期了，不说是哪一份
+export const describeStale = (ctx: Pick<Ctx, 'db'>, stale: StaleRef[], allowed?: Set<string>) =>
+  stale.map(({ref, reason, cited_at}) => {
+    const hidden = allowed !== undefined && ref.kind === 'material' && !allowed.has(ref.id);
+    return {...hidden ? {} : describeRef(ctx, ref), reason, cited_at};
+  });
