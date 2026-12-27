@@ -1,0 +1,298 @@
+import {closeSync, existsSync, mkdirSync, openSync, readSync} from 'node:fs';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {ApiError} from './errors.ts';
+
+const VERSION = 4;
+const BUSY_MS = 5000;
+
+// 这些表每行一个版本，只能加行
+const APPEND_ONLY = ['material_versions', 'result_versions', 'basis_acks', 'run_notes', 'answer_versions', 'mainline_versions'];
+
+const SCHEMA = `
+CREATE TABLE users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL CHECK (name <> ''),
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL CHECK (name <> ''),
+  module_id TEXT NOT NULL,
+  type_id TEXT,
+  definition TEXT NOT NULL CHECK (json_valid(definition)),
+  parent_id TEXT REFERENCES projects (id),
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE project_inputs (
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  conclusion TEXT NOT NULL,
+  parent_id TEXT NOT NULL REFERENCES projects (id),
+  PRIMARY KEY (project_id, conclusion)
+) STRICT;
+
+CREATE TABLE members (
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  user_id TEXT NOT NULL REFERENCES users (id),
+  role TEXT NOT NULL CHECK (role IN ('负责人', '成员', '只读')),
+  PRIMARY KEY (project_id, user_id)
+) STRICT;
+
+CREATE TABLE files (
+  sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64),
+  size INTEGER NOT NULL CHECK (size >= 0)
+) STRICT;
+
+CREATE TABLE materials (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
+  latest INTEGER NOT NULL CHECK (latest >= 1)
+) STRICT;
+
+CREATE TABLE material_versions (
+  material_id TEXT NOT NULL REFERENCES materials (id),
+  version INTEGER NOT NULL CHECK (version >= 1),
+  sha256 TEXT NOT NULL REFERENCES files (sha256),
+  name TEXT NOT NULL,
+  rel_path TEXT NOT NULL,
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (material_id, version)
+) STRICT;
+
+CREATE TABLE tasks (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  step_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'todo'
+    CHECK (status IN ('todo', 'running', 'waiting', 'paused', 'submitted', 'returned')),
+  submitted_version INTEGER,
+  returned_reason TEXT,
+  UNIQUE (project_id, step_id),
+  FOREIGN KEY (id, submitted_version) REFERENCES result_versions (task_id, version)
+) STRICT;
+
+CREATE TABLE authorizations (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  step_ids TEXT NOT NULL CHECK (json_valid(step_ids)),
+  material_ids TEXT NOT NULL CHECK (json_valid(material_ids)),
+  waived TEXT NOT NULL CHECK (json_valid(waived)),
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE runs (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  task_id TEXT REFERENCES tasks (id),
+  point_id TEXT,
+  kind TEXT NOT NULL CHECK (kind IN ('work', 'review')),
+  authorization_id TEXT REFERENCES authorizations (id),
+  basis TEXT NOT NULL CHECK (json_valid(basis)),
+  user_id TEXT NOT NULL REFERENCES users (id),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  end_reason TEXT,
+  CHECK (kind <> 'work' OR (task_id IS NOT NULL AND authorization_id IS NOT NULL)),
+  CHECK (kind <> 'review' OR point_id IS NOT NULL),
+  CHECK (end_reason IS NULL OR ended_at IS NOT NULL)
+) STRICT;
+
+CREATE TABLE claims (
+  task_id TEXT PRIMARY KEY REFERENCES tasks (id),
+  run_id TEXT NOT NULL REFERENCES runs (id),
+  user_id TEXT NOT NULL REFERENCES users (id),
+  expires_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE result_versions (
+  task_id TEXT NOT NULL REFERENCES tasks (id),
+  version INTEGER NOT NULL CHECK (version >= 1),
+  run_id TEXT REFERENCES runs (id),
+  origin TEXT NOT NULL CHECK (origin IN ('gpt', 'user', 'external')),
+  payload TEXT NOT NULL CHECK (json_valid(payload)),
+  basis TEXT NOT NULL CHECK (json_valid(basis)),
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (task_id, version),
+  CHECK (origin <> 'gpt' OR run_id IS NOT NULL)
+) STRICT;
+
+CREATE TABLE basis_acks (
+  task_id TEXT NOT NULL,
+  result_version INTEGER NOT NULL,
+  ref_key TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  note TEXT NOT NULL,
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (task_id, result_version, ref_key, digest),
+  FOREIGN KEY (task_id, result_version) REFERENCES result_versions (task_id, version)
+) STRICT;
+
+CREATE TABLE run_notes (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs (id),
+  task_id TEXT REFERENCES tasks (id),
+  kind TEXT NOT NULL CHECK (kind IN ('progress', 'deviation', 'review')),
+  payload TEXT NOT NULL CHECK (json_valid(payload)),
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL,
+  CHECK (kind = 'review' OR task_id IS NOT NULL)
+) STRICT;
+
+CREATE TABLE questions (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  task_id TEXT NOT NULL REFERENCES tasks (id),
+  run_id TEXT NOT NULL REFERENCES runs (id),
+  payload TEXT NOT NULL CHECK (json_valid(payload)),
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE answer_versions (
+  question_id TEXT NOT NULL REFERENCES questions (id),
+  version INTEGER NOT NULL CHECK (version >= 1),
+  payload TEXT NOT NULL CHECK (json_valid(payload)),
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (question_id, version)
+) STRICT;
+
+CREATE TABLE confirmations (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  point_id TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  items TEXT NOT NULL CHECK (json_valid(items)),
+  status TEXT NOT NULL CHECK (status IN ('open', 'confirmed', 'returned', 'outdated', 'withdrawn')),
+  requested_by TEXT NOT NULL REFERENCES users (id),
+  requested_at TEXT NOT NULL,
+  decided_by TEXT REFERENCES users (id),
+  decided_name TEXT,
+  decided_at TEXT,
+  reason TEXT,
+  withdrawn_by TEXT REFERENCES users (id),
+  withdrawn_at TEXT,
+  withdrawn_reason TEXT,
+  CHECK (status IN ('open', 'outdated')
+    OR (decided_by IS NOT NULL AND decided_name IS NOT NULL AND decided_at IS NOT NULL)),
+  CHECK (status <> 'returned' OR reason IS NOT NULL),
+  CHECK (status <> 'withdrawn'
+    OR (withdrawn_by IS NOT NULL AND withdrawn_at IS NOT NULL AND withdrawn_reason IS NOT NULL))
+) STRICT;
+
+CREATE TABLE mainline_versions (
+  project_id TEXT NOT NULL REFERENCES projects (id),
+  version INTEGER NOT NULL CHECK (version >= 1),
+  columns TEXT NOT NULL CHECK (json_valid(columns)),
+  confirmation_id TEXT NOT NULL REFERENCES confirmations (id),
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, version)
+) STRICT;
+
+CREATE TABLE requests (
+  id TEXT PRIMARY KEY,
+  actor TEXT NOT NULL,
+  method TEXT NOT NULL,
+  input_sha256 TEXT NOT NULL,
+  response TEXT NOT NULL CHECK (json_valid(response)),
+  created_at TEXT NOT NULL
+) STRICT;
+
+${APPEND_ONLY.flatMap(table => ['UPDATE', 'DELETE'].map(action => `
+CREATE TRIGGER ${table}_no_${action.toLowerCase()} BEFORE ${action} ON ${table}
+BEGIN SELECT RAISE(ABORT, '只能加新版'); END;`)).join('')}
+
+PRAGMA user_version = ${VERSION};
+`;
+
+const versionOf = (db: DatabaseSync) => Number(db.prepare('PRAGMA user_version').get()!.user_version);
+const refusal = () => new ApiError('invalid', '这个文件不是本版应用能用的项目库，没有打开，也没有改动它。');
+
+// 用 SQLite 打开别的库会留下 -wal、-shm，所以先直接读文件头，不是本版的库就不碰
+function checkFile(file: string): void {
+  if (!existsSync(file)) return;
+  const header = Buffer.alloc(100);
+  const fd = openSync(file, 'r');
+  let size: number;
+  try {
+    size = readSync(fd, header, 0, header.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  if (size === 0) return;
+  // 文件头前 16 个字节是固定标记，第 60 个字节起是 user_version
+  const ours = size === header.length && header.toString('latin1', 0, 16) === 'SQLite format 3\0'
+    && header.readUInt32BE(60) === VERSION;
+  if (!ours) throw refusal();
+  // 版本号可能已被新版应用改过，但还在 -wal 里
+  if (!existsSync(`${file}-wal`)) return;
+  const db = new DatabaseSync(file, {readOnly: true, timeout: BUSY_MS});
+  try {
+    if (versionOf(db) !== VERSION) throw refusal();
+  } finally {
+    db.close();
+  }
+}
+
+export function transaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const value = fn();
+    db.exec('COMMIT');
+    return value;
+  } catch (error) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function openDatabase(file: string): DatabaseSync {
+  let db: DatabaseSync | undefined;
+  try {
+    const folder = path.dirname(file);
+    if (!existsSync(folder)) mkdirSync(folder, {recursive: true});
+    checkFile(file);
+    db = new DatabaseSync(file, {timeout: BUSY_MS});
+    // 不开 recursive_triggers，INSERT OR REPLACE 就能绕过“只能加新版”
+    db.exec(`PRAGMA busy_timeout=${BUSY_MS}; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON`);
+    if (versionOf(db) !== VERSION) create(db);
+    useWal(db);
+    return db;
+  } catch (error) {
+    db?.close();
+    // 系统报错里有本机路径，不往外带
+    throw error instanceof ApiError ? error : new ApiError('invalid', '项目库打不开。请检查文件夹能不能读写，再试一次。');
+  }
+}
+
+function create(db: DatabaseSync): void {
+  transaction(db, () => {
+    const version = versionOf(db);
+    if (version === VERSION) return; // 等锁的时候，另一个程序已经建好了
+    if (version !== 0 || db.prepare('SELECT 1 FROM sqlite_schema').get()) throw refusal();
+    db.exec(SCHEMA);
+  });
+}
+
+// 别的程序正在开同一个库时，切换到 WAL 会立刻报“锁住”，不理会 busy_timeout，只能自己重试
+function useWal(db: DatabaseSync): void {
+  const deadline = Date.now() + BUSY_MS;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      db.exec('PRAGMA journal_mode=WAL');
+      return;
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      Atomics.wait(pause, 0, 0, 20);
+    }
+  }
+}
