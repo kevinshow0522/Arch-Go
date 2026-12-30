@@ -85,6 +85,7 @@
   --width-materials: 348px;
   --width-reading: 680px;
   --width-form: 720px;
+  --width-welcome: 880px;
   --width-table: 1160px;
   --width-sheet: 660px;
 }
@@ -413,7 +414,24 @@ button.nav-item:hover { background: var(--color-select); }
 .settings p { font-size: var(--text-read); line-height: var(--leading-read); }
 .settings .place p { font-size: var(--text-body); line-height: var(--leading-body); }
 .settings .buttons { margin-top: var(--space-3); }
+.settings .buttons:first-child { margin: 0 0 var(--space-2); }
 .dots { padding-left: var(--space-4); list-style: square; font-size: var(--text-read); line-height: var(--leading-read); }
+
+/* 第一次打开、还没有项目 */
+.welcome { padding: var(--space-6) var(--space-7); }
+.welcome > div { max-width: var(--width-welcome); margin: 0 auto; }
+.welcome h1 { margin-bottom: var(--space-5); font-size: var(--text-page); line-height: var(--leading-tight); }
+.welcome section { display: grid; grid-template-columns: var(--width-progress) minmax(0, 1fr); gap: var(--space-5); padding: var(--space-4) 0; border-top: var(--line-thin) solid var(--color-line); }
+.welcome h2 { font-size: var(--text-read); line-height: var(--leading-read); }
+.welcome p + p, .welcome .toggle, .welcome section .buttons, .welcome .field + p { margin-top: var(--space-2); }
+.welcome .field { width: 100%; }
+.welcome .toggle { width: max-content; font-size: var(--text-body); font-weight: var(--weight-strong); }
+.welcome .toggle input { accent-color: var(--color-accent); }
+.welcome .finish { padding-top: var(--space-4); border-top: var(--line-thin) solid var(--color-line); }
+.start { max-width: var(--width-form); margin-top: var(--space-5); padding-top: var(--space-5); border-top: var(--line-thin) solid var(--color-line); }
+.start h2 { font-size: var(--text-title); line-height: var(--leading-tight); }
+.start p { margin-top: var(--space-2); font-size: var(--text-read); line-height: var(--leading-read); }
+.start .buttons { margin-top: var(--space-5); }
 
 /* 打不开 */
 .stop { flex: 1; min-height: 0; overflow-y: auto; display: grid; place-items: center; padding: var(--space-6); }
@@ -491,18 +509,45 @@ const countOf = (item, here, count) => {
   return text ? `<span class="count">${text}</span>` : '';
 };
 // count 是这个画面里当前项目的待办，不写就用上面的
-const sidebar = (here, count) => `<nav class="sidebar" aria-label="导航">
+const sidebar = (here, count, projects = PROJECTS) => `<nav class="sidebar" aria-label="导航">
   <h2 id="nav-projects">项目</h2>
   <ul aria-labelledby="nav-projects">
     <li><button type="button" class="nav-item" data-go="项目列表" ${here === '项目列表' ? 'aria-current="page"' : ''}>全部项目</button></li>
-    ${PROJECTS.map(item => `<li><button type="button" class="nav-item ${item.child ? 'child' : ''}" data-go="${FLOW}" ${here === item.name ? 'aria-current="page"' : ''}>
+    ${projects.length ? '' : '<li class="nav-item absent">还没有项目</li>'}${projects.map(item => `<li><button type="button" class="nav-item ${item.child ? 'child' : ''}" data-go="${FLOW}" ${here === item.name ? 'aria-current="page"' : ''}>
       ${item.name}${countOf(item, here, count)}</button></li>`).join('')}
   </ul>
   <h2 id="nav-single">单独做一件事</h2>
   <ul aria-labelledby="nav-single">${SINGLE.map(name => `<li class="nav-item absent">${name}<span>还没接入</span></li>`).join('')}</ul>
   <div class="bottom"><button type="button" class="nav-item" data-go="设置" ${here === '设置' ? 'aria-current="page"' : ''}>设置</button></div>
 </nav>`;
-const shell = (here, main, count) => `<div class="app">${sidebar(here, count)}<main class="main">${main}</main></div>`;
+const shell = (here, main, count, projects) => `<div class="app">${sidebar(here, count, projects)}<main class="main">${main}</main></div>`;
+
+// ---------- 第一次打开 ----------
+const firstRun = () => `<main class="scroll welcome"><div>
+  <h1 tabindex="-1">第一次使用 KI Arch</h1>
+  <section><h2><label for="my-name">你的名字</label></h2><div>
+    <input class="field" id="my-name" autocomplete="off" aria-describedby="my-name-note">
+    <p class="note soft" id="my-name-note">事务所里的人会看到这个名字，以后可以在设置里改。</p></div></section>
+  <section><h2>哪些内容会发给 OpenAI</h2><div>
+    <p>GPT 在 OpenAI 的服务器上工作。你和它的对话、它读到的资料页、前面步骤的成果，都会发过去。</p>
+    <p>标了“不给 GPT 看”的资料不会发，你自己搜索和翻看也不会发。</p>
+    <label class="toggle"><input type="checkbox" id="notice-read">我知道了</label></div></section>
+  <section><h2>ChatGPT 账号</h2><div>
+    <p id="login-state">用你自己的 ChatGPT 套餐。不登录也能建项目、导入和搜资料。</p>
+    <div class="buttons"><button type="button" class="button" id="login-now">现在登录</button><span class="note soft" id="login-later">也可以以后在设置里登录</span></div></div></section>
+  <div class="finish buttons"><button type="button" class="button primary" id="first-go" disabled>开始使用</button><span class="note" id="first-missing" role="status"></span></div>
+</div></main>`;
+function checkFirstRun() {
+  const missing = [find('my-name').value.trim() ? '' : '写名字', find('notice-read').checked ? '' : '勾选“我知道了”'].filter(Boolean);
+  find('first-go').disabled = missing.length > 0;
+  find('first-missing').textContent = missing.length ? `还要${missing.join('、')}` : '';
+}
+
+const noProjects = () => shell('项目列表', `<div class="scroll page"><h1 tabindex="-1">项目</h1>
+  <div class="start"><h2>还没有项目</h2>
+    <p>新建一个，选好放资料的文件夹，就可以导入资料、按页查原文。</p>
+    <p>想先看看做起来是什么样子，可以打开示例。里面的项目和资料都是虚构的。</p>
+    <div class="buttons">${go('新建向导-1选类型', '新建项目', 'button primary')}${go(FLOW, '打开示例项目', 'button')}</div></div></div>`, '', []);
 
 // ---------- 项目列表 ----------
 const projectList = () => shell('项目列表', `<div class="scroll page">
@@ -560,7 +605,7 @@ const projectHead = tab => `<header class="project-head">
   <div><h1 tabindex="-1">城南停车楼</h1><div class="small soft">试用项目</div></div>
   <div class="tabs">
     <button type="button" data-go="${FLOW}" ${tab === '流程' ? 'aria-current="page"' : ''}>流程</button>
-    <button type="button" data-go="资料和原文" ${tab === '资料' ? 'aria-current="page"' : ''}>资料 10</button>
+    <button type="button" data-go="资料和原文" ${tab === '资料' ? 'aria-current="page"' : ''}>资料 11</button>
   </div>
   ${tab === '流程' ? '<p class="later" role="status">现在只能看。开始、回答、确认、退回和修改，第 3 步接上</p>' : ''}
 </header>`;
@@ -707,25 +752,28 @@ const flowBlocked = () => project(progress([
   + results('等你处理　2 件', `<div class="first"><div><strong>先确认：机会与服务范围　第 2 版</strong><div class="note">下面的任务书用到了它，它没确认，任务书就不能确认</div></div>${go('项目页-等你', '去确认', 'button primary')}</div>${confirmCard(BRIEF)}`));
 
 // ---------- 项目页：需要重看 ----------
+const [ratio, ...unchanged] = FROM_PLAN('plan3-old');
+const changed = [ratio[0], ratio[1], '2.5', `${ratio[3]}<br><strong class="must">第 2 版改成 2.2</strong>，${go('原文-plan3-new', '看第 2 版')}`];
 const flowStale = () => project(progress([
     ['01 立项', [['整理资料', '做完了', '第 2 版'], ['相关方与机会结论', '做完了', '第 2 版'], ['确认：机会与服务范围', '做完了', '12 月 29 日']]],
-    ['02 任务书', [['使用要求与立项测算', '需要重看', '3 处', true], ['设计任务书', '还没做', '等上一步看过'], ['确认：设计任务书', '还没做']]],
+    ['02 任务书', [['使用要求与立项测算', '需要重看', '1 处变了', true], ['设计任务书', '还没做', '等上一步看过'], ['确认：设计任务书', '还没做']]],
   ])
   + talk('使用要求与立项测算', '需要重看', '',
     record('12/29', '交回第 1 版，用的是规划条件通知书.pdf 第 1 版')
     + record('09:02', '你导入了规划条件通知书.pdf 第 2 版，旧的一版还在')
-    + `<li><time>09:02</time><div><h3 class="big">规划条件有了新版，这一步要重看</h3>
-        <p class="said">这一步有 3 处用了旧版的第 3 页，右边已经圈出来。两版的这一页放在下面，你看看有没有变。</p>
+    + `<li><time>09:02</time><div><h3 class="big">规划条件有了新版，容积率变了</h3>
+        <p class="said">这一步有 3 处用了旧版的第 3 页。对照两版的文字，1 处变了：容积率上限从 2.5 改成 2.2。建筑高度和公共停车位没有变。</p>
         <div class="compare">
-          <figure><figcaption>第 1 版　第 3 页（这一步用的）</figcaption><p>（二）<mark>容积率</mark>不大于 2.5。</p><p>（四）<mark>建筑高度</mark>不大于 24 米。</p><p>（一）<mark>公共停车位</mark>不少于 300 个。</p>${go('原文-plan3-old', '翻到这一页')}</figure>
-          <figure><figcaption>第 2 版　第 3 页（今天导入的）</figcaption><p>（二）<mark>容积率</mark>不大于 2.2。</p><p>（四）<mark>建筑高度</mark>不大于 24 米。</p><p>（一）<mark>公共停车位</mark>不少于 300 个。</p>${go('原文-plan3-new', '翻到这一页')}</figure>
+          <figure><figcaption>第 1 版　第 3 页（这一步用的）</figcaption><p>（二）容积率不大于 <mark>2.5</mark>。</p><p>（四）建筑高度不大于 24 米。</p><p>（一）公共停车位不少于 300 个。</p>${go('原文-plan3-old', '翻到这一页')}</figure>
+          <figure><figcaption>第 2 版　第 3 页（今天导入的）</figcaption><p>（二）容积率不大于 <mark>2.2</mark>。</p><p>（四）建筑高度不大于 24 米。</p><p>（一）公共停车位不少于 300 个。</p>${go('原文-plan3-new', '翻到这一页')}</figure>
         </div>
         <div class="buttons">${later('让 GPT 按新版改', 'button primary')}${later('看过，不用改')}</div>
         <p class="note soft after">选“看过，不用改”，成果不变，会记下是你看过的。</p></div></li>`,
     '说说新版要怎么用')
-  + results('立项测算　第 1 版', `<h3 class="must">这 3 处用了旧版规划条件</h3>
-    <ul class="sheet cloud">${facts(FROM_PLAN('plan3-old'))}</ul>
-    <h3>其余没有受影响</h3><ul class="sheet">${facts([['✔', '停车位', '320 个', source('brief4')], ...OTHERS])}</ul>`, later('修改')), '重看 1');
+  + results('立项测算　第 1 版', `<h3 class="must">变了　1 处</h3>
+    <ul class="sheet cloud">${facts([changed])}</ul>
+    <h3>用了旧版，但没有变　2 处</h3><ul class="sheet">${facts(unchanged)}</ul>
+    <h3>没有用到规划条件</h3><ul class="sheet">${facts([['✔', '停车位', '320 个', source('brief4')], ...OTHERS])}</ul>`, later('修改')), '重看 1');
 
 // ---------- 导入前核对 ----------
 const importRow = (name, folder, size, what) => `<tr><td>${name}</td><td class="soft">${folder}</td><td class="soft">${size}</td><td>${what}</td></tr>`;
@@ -741,9 +789,9 @@ const importCheck = () => shell('城南停车楼', `<div class="scroll page"><di
   <h2>新版　1 份</h2><p>名字一样、从同一个文件夹来，内容变了。用到旧版的步骤会提示重看。</p>
   ${importTable(importRow('规划条件通知书.pdf', '规划局来文', '2.4 MB', '存为第 2 版，第 1 版保留　<button type="button" class="link">改成另存一份</button>'))}
   <h2>新的　5 份</h2><p>项目里没有。</p>
-  ${importTable([['出入口方案比较.pdf', '规划局来文', '6.1 MB', '导入后可以搜文字'], ['商铺面积回复.docx', '甲方来件', '84 KB', '导入后可以搜文字'],
-    ['车位月租询价.xlsx', '甲方来件', '36 KB', '导入后可以搜文字'], ['地块照片.jpg', '踏勘', '4.8 MB', '只能看图，搜不到文字'],
-    ['首层草图.dwg', '工作底图', '1.9 MB', '只登记，不读里面的内容']].map(row => importRow(...row)).join(''))}
+  ${importTable([['出入口方案比较.pdf', '规划局来文', '6.1 MB', '导入后能搜文字'], ['商铺面积回复.docx', '甲方来件', '84 KB', '导入后能搜文字'],
+    ['车位月租询价.xlsx', '甲方来件', '36 KB', '导入后能搜文字'], ['地块照片.jpg', '踏勘', '4.8 MB', '只能看图，搜不到文字'],
+    ['首层草图.dwg', '工作底图', '1.9 MB', '只登记，搜不到文字']].map(row => importRow(...row)).join(''))}
   <h2>已有　2 份</h2><p>内容和项目里的一模一样，不再导入：甲方需求说明.docx、周边停车调查.xlsx。</p>
   <p class="note soft skipped">另外跳过了 3 个：2 个 Word 临时文件，1 个快捷方式。</p>
 </div></div>
@@ -756,17 +804,18 @@ const MATERIALS = [
   {name: '启动会纪要.docx', about: 'Word，14 段', page: 'kickoff6'},
   {name: '周边停车调查.xlsx', about: 'Excel，3 张表', page: 'night'},
   {name: '旧方案汇报.pptx', about: 'PPT，36 页', page: 'old31'},
-  {name: '交通影响评价.pdf', about: 'PDF，46 页', page: 'traffic2', status: '<span class="reading">正在读第 18 页</span>'},
-  {name: '投资估算（内部）.xlsx', about: 'Excel，2 张表', page: 'estimate', status: '不给 GPT 看'},
+  {name: '交通影响评价.pdf', about: 'PDF，46 页', page: 'traffic2'},
+  {name: '地铁站客流报告.pdf', about: 'PDF，62 页', page: 'metro2', status: '<span class="reading">正在取文字，第 23 页</span>'},
+  {name: '投资估算（内部）.xlsx', about: 'Excel，2 张表', page: 'estimate', status: '能搜文字，不给 GPT 看'},
   {name: '现状测绘图.pdf', about: 'PDF，4 页', status: '扫描件，搜不到文字', page: 'survey1', hash: '资料-扫描件'},
-  {name: '地质初勘报告.pdf', about: 'PDF', status: '<span class="attention">读不了：有密码</span>', page: 'locked', hash: '资料-读不了'},
-  {name: '总平面底图.dwg', about: 'CAD 图', status: '没读：只登记', page: 'drawing', hash: '资料-没读'},
+  {name: '地质初勘报告.pdf', about: 'PDF', status: '<span class="attention">有密码，搜不到文字</span>', page: 'locked', hash: '资料-有密码'},
+  {name: '总平面底图.dwg', about: 'CAD 图', status: '只登记，搜不到文字', page: 'drawing', hash: '资料-只登记'},
 ];
 const searchBox = (word = '') => `<div class="search" role="search"><input class="field" type="search" id="find" aria-label="在资料里搜" placeholder="搜资料里的字" value="${word}">
   <button type="button" class="button" data-go="资料和原文">搜索</button></div>`;
 const materialList = (current, canImport = true, twoVersions = false) => `<section aria-label="资料列表">${searchBox()}
   <div class="scroll"><ul>${MATERIALS.map(item => `<li><button type="button" class="material" data-go="${item.hash ?? (item.page ? `原文-${item.page}` : '资料和原文')}" ${item.page === current ? 'aria-current="true"' : ''}>
-    <span class="file">${item.name}</span><span class="about"><span>${item.about}${twoVersions && item.page === 'plan3' ? '，第 2 版' : ''}</span><span>${!canImport && item.page === 'traffic2' ? '读到第 17 页，停下了' : item.status ?? '读过了'}</span></span></button></li>`).join('')}</ul></div>
+    <span class="file">${item.name}</span><span class="about"><span>${item.about}${twoVersions && item.page === 'plan3' ? '，第 2 版' : ''}</span><span>${!canImport && item.page === 'metro2' ? '文字取到第 22 页，停下了' : item.status ?? '能搜文字'}</span></span></button></li>`).join('')}</ul></div>
   <div class="composer"><button type="button" class="button" ${canImport ? 'data-go="导入前核对"' : 'disabled'}>导入资料</button><span class="note soft">${canImport ? '也可以把文件拖进来' : '找到项目文件夹后才能导入'}</span></div></section>`;
 
 const HITS = [
@@ -774,17 +823,18 @@ const HITS = [
   ['甲方需求说明.docx', [['第 3 段', '<mark>停车</mark>楼主要服务地铁换乘的人', 'brief3'], ['第 4 段', '<mark>停车</mark>位按 320 个考虑，白天对外开放', 'brief4'], ['第 6 段', '<mark>停车</mark>费的收法另外商量', 'brief6']]],
   ['启动会纪要.docx', [['第 6 段', '甲方口头提出<mark>停车</mark>位最好做到 400 个', 'kickoff6']]],
   ['周边停车调查.xlsx', [['表“夜间”', '合计，路边<mark>停车</mark> 186 辆', 'night']]],
+  ['交通影响评价.pdf', [['第 12 页', '周边道路<mark>停车</mark>需求以夜间为主', 'traffic12']]],
   ['旧方案汇报.pptx', [['第 31 页', '同类<mark>停车</mark>楼的造价', 'old31']]],
 ];
 const searchResults = `<section aria-label="搜索结果">${searchBox('停车')}
-  <div class="scroll"><p class="found soft">5 份资料里有“停车”，共 8 个地方　${go('原文-plan3', '回到全部资料')}</p>
+  <div class="scroll"><p class="found soft">6 份资料里有“停车”，共 9 个地方　${go('原文-plan3', '回到全部资料')}</p>
   ${HITS.map(([file, hits]) => `<div class="hits"><span class="file">${file}</span>${hits.map(([where, text, page, here]) =>
     `<button type="button" class="hit" data-go="${here ? '资料和原文' : `原文-${page}`}" ${here ? 'aria-current="true"' : ''}><span class="where">${where}</span><span>${text}</span></button>`).join('')}</div>`).join('')}
   <div class="unsearched"><strong>另有 4 份没有搜全，因为：</strong><ul>
     <li>${go('资料-扫描件', '现状测绘图.pdf')}　是扫描件，没有文字可搜</li>
-    <li>${go('资料-读不了', '地质初勘报告.pdf')}　有密码，读不了</li>
-    <li>总平面底图.dwg　只登记，没有读</li>
-    <li>交通影响评价.pdf　还在读，读完的 17 页里没有</li></ul></div></div></section>`;
+    <li>${go('资料-有密码', '地质初勘报告.pdf')}　有密码，取不出文字</li>
+    <li>总平面底图.dwg　只登记，没有取文字</li>
+    <li>地铁站客流报告.pdf　还在取文字，取好的 22 页里没有</li></ul></div></div></section>`;
 
 const withoutCited = text => text.replaceAll(' class="cited"', '');
 const planPage = (ratio, word) => {
@@ -837,6 +887,10 @@ const DOCUMENTS = {
     [['第 2 行', '城南路北侧，路边 71 辆'], ['第 3 行', '城南支路两侧，路边 115 辆'], ['第 4 行', '合计，路边停车 186 辆']], '第 4 行')},
   traffic2: {name: '交通影响评价.pdf', where: '第 2 页，共 46 页', body: () => segments('交通影响评价',
     [['一', '本次评价的范围是地块周边 500 米。'], ['二', '早高峰城南路东行方向车流最大。'], ['三', '出入口宜放在城南支路一侧。']])},
+  metro2: {name: '地铁站客流报告.pdf', where: '第 2 页，共 62 页', body: () => segments('地铁站客流报告',
+    [['一', '早高峰出站的人多数往城南路方向走。'], ['二', '晚上 8 点以后客流明显减少。']])},
+  traffic12: {name: '交通影响评价.pdf', where: '第 12 页，共 46 页', body: () => segments('周边道路',
+    [['一', '城南支路双向两车道，没有非机动车道。'], ['二', '周边道路停车需求以夜间为主。']])},
   estimate: {name: '投资估算（内部）.xlsx', where: '表“汇总”，共 2 张表', text: true, hidden: true, body: () => segments('汇总',
     [['第 2 行', '这份是示例，没有真实数字']])},
   old31: {name: '旧方案汇报.pptx', where: '第 31 页，共 36 页', text: true, body: () => segments('投资匡算',
@@ -867,21 +921,24 @@ const original = key => {
 };
 const scanned = () => library(materialList('survey1'), viewer(viewerTools({name: '现状测绘图.pdf', where: '第 1 页，共 4 页'}).replace('>看文字<', ' disabled>看文字<'),
   `<div class="document scan">${scan}</div>`, '<div class="message plain"><span>这是扫描件，里面没有文字，所以搜不到。页面照样能看，GPT 也是直接看页面。</span></div>'));
-// 只登记、没有读的：说明原因和怎么办
+// 只登记的：说明原因和怎么办
 const drawing = () => library(materialList('drawing'), `<section aria-label="原文"><div class="viewer-tools"><div><strong>总平面底图.dwg</strong><div class="small soft">第 1 版</div></div></div>
-  <div class="scroll"><div class="empty"><h2>没有读：CAD 图现在只登记</h2>
-    <p>文件已经复制到项目资料里，但里面的内容没有读，搜不到，GPT 也看不到。</p>
+  <div class="scroll"><div class="empty"><h2>CAD 图现在只登记</h2>
+    <p>文件已经复制到项目资料里，但搜不到里面的字，GPT 也看不到。</p>
     <p><strong>要让 GPT 看：</strong>从 CAD 里打印成 PDF，再导入进来。</p>
     <div class="buttons"><button type="button" class="button">打开原文件</button></div></div></div></section>`);
 const locked = () => library(materialList('locked'), `<section aria-label="原文"><div class="viewer-tools"><div><strong>地质初勘报告.pdf</strong><div class="small soft">第 1 版</div></div></div>
-  <div class="scroll"><div class="empty"><h2 class="must">读不了：文件有密码</h2>
-    <p>已经登记在项目里，但里面的内容没有读，GPT 也看不到。其他资料不受影响。</p>
+  <div class="scroll"><div class="empty"><h2 class="must">取不出文字：文件有密码</h2>
+    <p>文件已经登记在项目里，但搜不到里面的字，GPT 也看不到。其他资料不受影响。</p>
     <p><strong>怎么办：</strong>用平时看 PDF 的软件打开它，输入密码，另存一份没有密码的，再导入进来。</p>
     <div class="buttons">${go('导入前核对', '导入没有密码的那一份', 'button primary')}<button type="button" class="button">打开原文件</button></div></div></div></section>`);
 
 // ---------- 设置 ----------
 const settings = () => shell('设置', `<div class="scroll page"><div class="settings">
   <h1 tabindex="-1">设置</h1>
+  <section><h2><label for="shown-name">你的名字</label></h2><div>
+    <div class="buttons"><input class="field" id="shown-name" value="周宁" autocomplete="off" aria-describedby="shown-name-note"><button type="button" class="button">改成这个</button></div>
+    <p class="soft" id="shown-name-note">事务所里的人会看到这个名字，例如“周宁在 12 月 29 日确认”。你自己看到的是“你”。</p></div></section>
   <section><h2>ChatGPT 账号</h2><div><p><strong>已登录</strong>　用的是你自己的 ChatGPT 套餐。</p>
     <p class="soft">登录信息加密存在这台电脑上，不放进项目文件夹。</p>
     <div class="buttons"><button type="button" class="button">退出登录</button><button type="button" class="button">换一个账号</button></div></div></section>
@@ -898,7 +955,7 @@ const settings = () => shell('设置', `<div class="scroll page"><div class="set
 // ---------- 出错 ----------
 const folderGone = () => library(materialList('plan3', false),
   viewer(viewerTools({...DOCUMENTS.plan3, text: true, paged: true, folder: false}), `<div class="document text">${withoutCited(planPage('2.5'))}</div>`),
-  `<div class="message" role="alert"><div><strong>找不到这个项目的文件夹</strong><div>可能是移动硬盘没插上。读过的文字还能搜、能看；页面图、原文件和导入要等找到以后。</div></div>
+  `<div class="message" role="alert"><div><strong>找不到这个项目的文件夹</strong><div>可能是移动硬盘没插上。已经取出的文字还能搜、能看；页面图、原文件和导入要等找到以后。</div></div>
     <span class="buttons"><button type="button" class="button primary">再找一次</button><button type="button" class="button">它换了位置</button></span></div>`);
 const tooNew = () => `<main class="stop"><div role="alert"><h1 tabindex="-1">这个应用太旧，打不开现在的数据</h1>
   <p>这台电脑上的数据用更新的 KI Arch 打开过，格式已经变了。为了不弄坏，这次没有打开，什么都没有改。</p>
@@ -909,7 +966,9 @@ const tooNew = () => `<main class="stop"><div role="alert"><h1 tabindex="-1">这
 // ---------- 画面和切换 ----------
 const AS_STANDARD = '左栏按标准项目的步骤画，方便看疏密。试用项目实际只有两步：整理资料、写结论';
 const SCREENS = {
-  '项目列表': [projectList, '七种进度里的六种在这里能看到，“正在做”在下面的项目页'],
+  '第一次打开': [firstRun, '写上名字、勾选“我知道了”，才能点“开始使用”'],
+  '项目列表-还没有项目': [noProjects, ''],
+  '项目列表': [projectList, '七种进度里的六种在这里能看到，“正在做”在“项目页：正常”里'],
   '新建向导-1选类型': [wizardType, ''],
   '新建向导-2起名字': [wizardName, '把名字删空，再点“下一步”，可以看到提示'],
   '新建向导-3选文件夹': [wizardFolder, ''],
@@ -920,8 +979,8 @@ const SCREENS = {
   '导入前核对': [importCheck, '选好“启动会纪要.docx”怎么处理，才能点导入'],
   '资料和原文': [found, '搜“停车”的样子'],
   '资料-扫描件': [scanned, ''],
-  '资料-读不了': [locked, ''],
-  '资料-没读': [drawing, ''],
+  '资料-有密码': [locked, ''],
+  '资料-只登记': [drawing, ''],
   '设置': [settings, ''],
   '出错-项目文件夹不在': [folderGone, ''],
   '出错-数据版本过新': [tooNew, ''],
@@ -937,6 +996,7 @@ function show(moveFocus) {
   find('app').innerHTML = page ? original(page) : SCREENS[name][0]();
   find('mock-screen').value = name;
   find('mock-caption').textContent = page ? '从成果的出处点过来的样子' : SCREENS[name][1];
+  if (name === '第一次打开') checkFirstRun();
   const latest = find('app').querySelector('[data-latest]');
   if (latest) latest.scrollTop = latest.scrollHeight;
   find('app').querySelector('.material[aria-current]')?.scrollIntoView({block: 'nearest'});
@@ -960,15 +1020,21 @@ find('app').addEventListener('click', event => {
     const notice = document.querySelector('.later');
     notice.classList.add('noticed');
     setTimeout(() => notice.classList.remove('noticed'), 1600);
+  } else if (button.id === 'first-go') open('项目列表-还没有项目');
+  else if (button.id === 'login-now') {
+    find('login-state').textContent = '已登录。用的是你自己的 ChatGPT 套餐。';
+    button.remove();
+    find('login-later').textContent = '可以在设置里退出或换账号';
   } else if (button.id === 'name-next') {
     if (find('project-name').value.trim()) open('新建向导-3选文件夹');
     else find('name-missing').textContent = '还没写名字';
   }
 });
+find('app').addEventListener('input', () => { if (find('first-go')) checkFirstRun(); });
 find('app').addEventListener('change', event => {
   if (event.target.name !== 'same-name') return;
   find('import-go').disabled = false;
-  find('import-hint').textContent = '导入后在后台读，可以先去做别的';
+  find('import-hint').textContent = '导入后在后台取文字，可以先去做别的';
 });
 show(false);
 </script>
