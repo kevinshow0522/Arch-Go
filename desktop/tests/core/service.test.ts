@@ -166,8 +166,8 @@ test('这一轮已结束、占用过期或被别人接手：forbidden，说明�
 
   // 同一个任务被另一轮占用
   const next = randomUUID();
-  db.prepare(`INSERT INTO runs SELECT ?, project_id, task_id, point_id, kind, authorization_id, basis, user_id,
-    started_at, NULL, NULL, 0 FROM runs WHERE id = ?`).run(next, run);
+  db.prepare(`INSERT INTO runs (id, project_id, task_id, point_id, kind, authorization_id, basis, user_id, started_at)
+    SELECT ?, project_id, task_id, point_id, kind, authorization_id, basis, user_id, started_at FROM runs WHERE id = ?`).run(next, run);
   db.prepare('UPDATE claims SET run_id = ? WHERE task_id = ?').run(next, task);
   await ended();
   db.prepare('UPDATE claims SET run_id = ? WHERE task_id = ?').run(run, task);

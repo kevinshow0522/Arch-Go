@@ -106,10 +106,10 @@ export function questionsOf(db: DatabaseSync, projectId: string): Question[] {
       asked_at: String(row.created_at), answer: row.answer === null ? null : String(row.answer)}));
 }
 
-// 现在要用户回答的。已交回、已退回和不做了的步骤不等这个回答；退回的重做时会再列出来
+// 现在要用户回答的。已交回和已退回的步骤不等这个回答；重做时会再列出来
 export const questionsToAnswer = (ctx: Ctx, projectId: string): Question[] =>
   questionsOf(ctx.db, projectId).filter(item => item.answer === null
-    && !['submitted', 'returned', 'todo'].includes(statusOf(ctx, findTask(ctx.db, projectId, item.step_id))));
+    && !['submitted', 'returned'].includes(statusOf(ctx, findTask(ctx.db, projectId, item.step_id))));
 
 // GPT 交回这一版时对验收清单的回答；用户自己交的没有
 export function checklistAnswers(db: DatabaseSync, taskId: string, version: number): Json {

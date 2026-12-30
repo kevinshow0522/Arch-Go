@@ -40,7 +40,7 @@ async function setup(t: TestContext, options: {typeId?: string} = {}) {
       seedResult(db, project_id, step, payload, o),
     confirm: (step: string, id: string, status?: 'open' | 'confirmed' | 'withdrawn') =>
       seedConfirmation(db, project_id, step, id, status),
-    ctx: () => ({db, now: clock.now}) as Ctx,
+    ctx: () => ({db, now: clock.now, actor: {kind: 'user', user_id: f.users.owner, name: '赵甲'}}) as Ctx,
     async gpt(client: Client, run_id: string, service = f.service) {
       return service.connect((await call(client, 'openRunToken', {run_id})).token);
     },

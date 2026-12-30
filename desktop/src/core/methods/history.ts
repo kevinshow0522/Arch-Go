@@ -35,7 +35,7 @@ function describeEvent(event: Event): {kind: string; text: string} {
 
 type Entry = {
   at: string;
-  by_name: string; // GPT 做的，写开着这一轮的人
+  by_name: string; // GPT 做的、自动停下的，写开着这一轮的人
   kind: '开工' | '停下' | '续接点' | '提问' | '回答' | '存草稿' | '交回' | '用户修改' | '和方法不一致' | '看过不用改' | '退回'
     | '这一步不做了' | '复核';
   text: string;
@@ -46,20 +46,28 @@ type Row = Record<string, any>;
 const entry = ({at, by_name}: Row, kind: Entry['kind'], text: string, version: number | null = null): Entry =>
   ({at, by_name, kind, text, version});
 
+// 不一定是本人停的：负责人收回、改角色、移出项目也会停下。版本 4 没有记是谁停的，就不说是谁
+function stopEntry(row: Row): Entry {
+  const at = {at: row.stopped_at, by_name: row.stopped_by ?? row.by_name};
+  if (row.reason === EXPIRED) return entry(at, '停下', '有一段时间没有动静，自动停下了');
+  if (row.stopped_by === null) return entry(at, '停下', `${row.by_name}做的这一轮停下了：${row.reason}`);
+  return entry(at, '停下', `停下了${row.own ? '' : `${row.by_name}做的这一轮`}：${row.reason}`);
+}
+
 // 交回后结束的，只写“交回”。过期的一轮要等有人再来才记进库，没记的按占用到期的时间算
 function roundEntries({db, now}: Ctx, task: Task): Entry[] {
   const rows: Row[] = db.prepare(`
     SELECT r.started_at AS at, u.name AS by_name, coalesce(r.ended_at, c.expires_at) AS stopped_at,
       CASE WHEN r.ended_at IS NULL THEN ? ELSE r.end_reason END AS reason,
+      e.name AS stopped_by, r.ended_by = r.user_id AS own,
       EXISTS (SELECT 1 FROM run_notes WHERE run_id = r.id AND kind = 'submission') AS submitted
-    FROM runs r JOIN users u ON u.id = r.user_id LEFT JOIN claims c ON c.run_id = r.id
+    FROM runs r JOIN users u ON u.id = r.user_id LEFT JOIN users e ON e.id = r.ended_by LEFT JOIN claims c ON c.run_id = r.id
     WHERE r.task_id = ? AND r.kind = 'work' ORDER BY r.rowid`).all(EXPIRED, task.id);
   return rows.flatMap(row => {
     const stopped = !row.submitted && row.stopped_at <= now.toISOString();
     return [
       entry(row, '开工', '开始做这一步'),
-      ...stopped ? [entry({...row, at: row.stopped_at}, '停下',
-        row.reason === EXPIRED ? '有一段时间没有动静，自动停下了' : `停下了：${row.reason}`)] : [],
+      ...stopped ? [stopEntry(row)] : [],
     ];
   });
 }
@@ -101,7 +109,9 @@ function resultEntries({db}: Ctx, task: Task): Entry[] {
   return rows.map(row => {
     const {origin, version} = row;
     if (origin === 'gpt') return entry(row, '存草稿', `GPT 存了第 ${version} 版草稿`, version);
-    return entry(row, '用户修改', origin === 'external' ? `登记了外部已有的成果，是第 ${version} 版` : `自己写了第 ${version} 版并交回`, version);
+    // 可能是从头写的，也可能只改了 GPT 草稿里的几个字，库里分不出来
+    return entry(row, '用户修改',
+      origin === 'external' ? `登记了外部已有的成果，是第 ${version} 版` : `交了第 ${version} 版（自己写的或改的）`, version);
   });
 }
 
@@ -120,19 +130,20 @@ function dropEntries({db}: Ctx, task: Task): Entry[] {
   return rows.map(row => entry(row, '这一步不做了', `不做这一步了：${row.reason}`));
 }
 
-// 复核记的是整个确认点。版本 4 没有记当时有哪几步，就按确认点里写着哪些结论算
+// 复核记的是整个确认点。版本 4 没有记当时有哪几步，就算上写它的结论、那时已经有成果的
 function reviewEntries(ctx: Ctx, task: Task): Entry[] {
   const rows: Row[] = ctx.db.prepare(`
-    SELECT n.created_at AS at, u.name AS by_name, n.payload, r.point_id
+    SELECT n.created_at AS at, u.name AS by_name, n.payload, r.point_id,
+      EXISTS (SELECT 1 FROM result_versions WHERE task_id = ? AND created_at <= n.created_at) AS has_result
     FROM run_notes n JOIN runs r ON r.id = n.run_id JOIN users u ON u.id = n.created_by
-    WHERE n.kind = 'review' AND r.project_id = ? ORDER BY n.rowid`).all(task.project_id);
+    WHERE n.kind = 'review' AND r.project_id = ? ORDER BY n.rowid`).all(task.id, task.project_id);
   const def = definitionOf(ctx, task.project_id);
   const {concludes} = stepOf(def, task.step_id);
   return rows.flatMap(row => {
     const {items, steps}: {items: ReviewItem[]; steps?: {step_id: string; version: number}[]} = JSON.parse(row.payload);
     const reviewed = steps?.find(item => item.step_id === task.step_id);
-    const onPoint = () => def.confirm_points.find(point => point.id === row.point_id)!.conclusions.some(id => concludes.includes(id));
-    if (steps ? !reviewed : !onPoint()) return [];
+    const {conclusions} = def.confirm_points.find(point => point.id === row.point_id)!;
+    if (steps ? !reviewed : !row.has_result || !conclusions.some(id => concludes.includes(id))) return [];
     const ours = items.filter(item => item.step_id === null || item.step_id === task.step_id);
     return [entry(row, '复核', ours.length ? `GPT 复核的意见：${ours.map(item => `${item.severity}：${item.text}`).join('；')}`
       : 'GPT 复核过，这一步没有意见', reviewed?.version ?? null)];
@@ -177,7 +188,8 @@ export const historyMethods: MethodDef[] = [
     projectOf: projectOfInput,
     run(ctx, {project_id, step_id}) {
       const task = findTask(ctx.db, project_id, step_id);
-      return [roundEntries, noteEntries, questionEntries, resultEntries, ackEntries, dropEntries, reviewEntries, returnEntries]
+      // 交回在 noteEntries 里，要排在回答和存草稿后面
+      return [roundEntries, questionEntries, resultEntries, noteEntries, ackEntries, dropEntries, reviewEntries, returnEntries]
         .flatMap(read => read(ctx, task))
         .sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0); // 同一刻的，照上面的先后
     },

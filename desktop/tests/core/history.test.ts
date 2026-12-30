@@ -103,12 +103,12 @@ test('人做的事也都在：自己改、外部已有、看过不用改、复�
   await send(f.owner, 'releaseTask', {project_id: f.projectId, step_id: 'T2'});
   assert.deepEqual(lines(await history(f, 'T1')), [
     ['钱乙', '用户修改', '登记了外部已有的成果，是第 1 版', 1],
-    ['赵甲', '用户修改', '自己写了第 2 版并交回', 2],
+    ['赵甲', '用户修改', '交了第 2 版（自己写的或改的）', 2],
     ['赵甲', '看过不用改', '用到的内容变了，看过觉得不用改：看过', 2],
   ]);
   assert.deepEqual(lines(await history(f, 'T2')), [
-    ['钱乙', '用户修改', '自己写了第 1 版并交回', 1],
-    ['赵甲', '用户修改', '自己写了第 2 版并交回', 2],
+    ['钱乙', '用户修改', '交了第 1 版（自己写的或改的）', 1],
+    ['赵甲', '用户修改', '交了第 2 版（自己写的或改的）', 2],
     ['钱乙', '看过不用改', '用到的内容变了，看过觉得不用改：看过', 2],
     ['钱乙', '复核', 'GPT 复核的意见：必须改：补面积；提醒：整体可以', 2],
     ['钱乙', '复核', 'GPT 复核过，这一步没有意见', 2],
@@ -116,7 +116,7 @@ test('人做的事也都在：自己改、外部已有、看过不用改、复�
     ['钱乙', '开工', '开始做这一步', null],
     ['钱乙', '停下', '停下了：停', null],
     ['钱乙', '开工', '开始做这一步', null],
-    ['钱乙', '停下', '停下了：负责人收回', null],
+    ['赵甲', '停下', '停下了钱乙做的这一轮：负责人收回', null],
   ]);
 });
 
@@ -152,6 +152,46 @@ test('太久没动静的一轮：过期就算停下，后来有人接手，写�
   const after = await history(f, 'T1');
   assert.deepEqual(after.slice(0, 2), before);
   assert.deepEqual(after.slice(2).map((item: any) => [item.at, item.by_name, item.kind]), [[f.at(90).toISOString(), '赵甲', '开工']]);
+});
+
+test('被改为只读、移出项目而停下：写明是谁停的，不写成本人停的', async t => {
+  const f = await bench(t);
+  const setMember = (role: string | null) => send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.member, role});
+  for (const role of ['只读', '成员', null]) {
+    if (role !== '成员') await f.round('T1', {client: f.member});
+    await setMember(role);
+  }
+  assert.deepEqual(lines(await history(f, 'T1')).filter(line => line[1] === '停下'), [
+    ['赵甲', '停下', '停下了钱乙做的这一轮：改为只读', null],
+    ['赵甲', '停下', '停下了钱乙做的这一轮：移出项目', null],
+  ]);
+});
+
+test('同一刻的几件事：回答、存草稿都在交回前面', async t => {
+  const f = await bench(t);
+  const round = await f.round('T1');
+  const {question_id} = await send(round.gpt, 'gpt.ask_user', {question: '做几层？', options: [], affects: '清单'});
+  await send(f.owner, 'answerQuestion', {question_id, answer: '两层'});
+  await round.draft(resultOf('T1'));
+  await round.submit();
+  assert.deepEqual((await history(f, 'T1')).map((item: any) => item.kind), ['开工', '提问', '回答', '存草稿', '交回']);
+});
+
+test('版本 4 存的复核没有写是哪几步：那时还没有成果的步骤，不写复核过', async t => {
+  const f = await bench(t, {modules: moduleVariant(t, (step, definition) => {
+    step('T4').concludes = ['乙.0'];
+    definition.confirm_points[2].conclusions.push('乙.0');
+  })});
+  await f.save(f.owner, 'T5', resultOf('T5'), {origin: 'external'});
+  const run = 'old-run';
+  f.db.prepare(`INSERT INTO runs (id, project_id, point_id, kind, basis, user_id, started_at, ended_at)
+    VALUES (?, ?, 'P3', 'review', '{}', ?, ?, ?)`).run(run, f.projectId, f.users.member, f.at(1).toISOString(), f.at(1).toISOString());
+  f.db.prepare("INSERT INTO run_notes VALUES ('old-note', ?, NULL, 'review', ?, ?, ?)")
+    .run(run, JSON.stringify({fingerprint: '旧', items: []}), f.users.member, f.at(1).toISOString());
+  f.clock.now = f.at(2);
+  await f.save(f.owner, 'T4', {...resultOf('T4'), conclusions: {'乙.0': {summary: '补充'}}}, {origin: 'external'});
+  assert.deepEqual((await history(f, 'T5')).map((item: any) => item.kind), ['用户修改', '复核']);
+  assert.deepEqual((await history(f, 'T4')).map((item: any) => item.kind), ['用户修改']);
 });
 
 test('停下的原因写成“已交回”，也还是停下', async t => {

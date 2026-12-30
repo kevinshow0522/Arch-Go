@@ -3,7 +3,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ApiError} from './errors.ts';
-import {appendOnly, applyUpgrades, backUp, VERSION} from './upgrade.ts';
+import {appendOnly, applyUpgrades, backUp, removeQuietly, VERSION} from './upgrade.ts';
 
 const BASE_VERSION = 4; // 能打开的最老版本
 const APPLICATION_ID = 0x4b415243; // 写在文件头里，用来认出是本应用建的库
@@ -331,22 +331,26 @@ export function openDatabase(file: string): DatabaseSync {
 }
 
 function createOrUpgrade(db: DatabaseSync, file: string): void {
-  transaction(db, () => {
-    const version = versionOf(db);
-    if (version === VERSION) return; // 等锁的时候，另一个程序已经建好或升级好了
-    if (version === 0) {
-      if (db.prepare('SELECT 1 FROM sqlite_schema').get()) throw refusal();
-      db.exec(BASE_SCHEMA);
-      return applyUpgrades(db, BASE_VERSION);
-    }
-    checkVersion(version);
-    backUp(file, version);
-    try {
+  let backup: string | undefined;
+  try {
+    transaction(db, () => {
+      const version = versionOf(db);
+      if (version === VERSION) return; // 等锁的时候，另一个程序已经建好或升级好了
+      if (version === 0) {
+        if (db.prepare('SELECT 1 FROM sqlite_schema').get()) throw refusal();
+        db.exec(BASE_SCHEMA);
+        return applyUpgrades(db, BASE_VERSION);
+      }
+      checkVersion(version);
+      backup = backUp(file, version);
       applyUpgrades(db, version);
-    } catch {
-      throw new ApiError('invalid', '项目库没有升级成功，原来的内容都在，没有改动。请再试一次。');
-    }
-  });
+    });
+  } catch (error) {
+    // 备份好以后才出的错，而且看得到确实退回去了，这份备份才没有用；不删的话，每试一次就多一份
+    if (backup === undefined || db.isTransaction || versionOf(db) === VERSION) throw error;
+    removeQuietly(backup);
+    throw new ApiError('invalid', '项目库没有升级成功，原来的内容都在，没有改动。请再试一次。');
+  }
 }
 
 // 别的程序正在开同一个库时，切换到 WAL 会立刻报“锁住”，不理会 busy_timeout，只能自己重试

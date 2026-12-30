@@ -1,4 +1,4 @@
-import {closeSync, openSync, rmSync} from 'node:fs';
+import {existsSync, linkSync, readdirSync, renameSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ApiError} from './errors.ts';
@@ -13,11 +13,13 @@ BEGIN SELECT RAISE(ABORT, '只能加新版'); END;`)).join('');
 const UPGRADES: {to: number; sql: string}[] = [
   {
     // materials.hidden_by：是谁标的“不给 GPT 看”，没标时不用看。版本 4 没有记，都算负责人标的
+    // runs.ended_by：是谁停下的。自己过期的，和版本 4 里的，是空的
     // confirmations.returned_steps：退回了哪几步。版本 4 没有记，是空的
     // project_events：成员和资料的动态。payload 的写法见 methods/history.ts
     to: 5,
     sql: `
 ALTER TABLE materials ADD COLUMN hidden_by TEXT NOT NULL DEFAULT '负责人' CHECK (hidden_by IN ('负责人', '成员'));
+ALTER TABLE runs ADD COLUMN ended_by TEXT REFERENCES users (id);
 ALTER TABLE confirmations ADD COLUMN returned_steps TEXT CHECK (json_valid(returned_steps));
 
 CREATE TABLE project_events (
@@ -43,24 +45,42 @@ export function applyUpgrades(db: DatabaseSync, from: number): void {
   }
 }
 
-// 升级前在旁边存一份完整的副本。要在占着写锁、还没改动时调用：别人写不进来，副本就和升级前一模一样
-export function backUp(file: string, version: number): void {
+const UNFINISHED = '.没写完的备份-';
+
+// 升级前在旁边存一份完整的副本，返回它的位置。要在占着写锁、还没改动时调用：别人写不进来，副本就和升级前一模一样
+export function backUp(file: string, version: number): string {
+  const {base, name} = path.parse(file);
   // sv-SE 的写法是 2026-01-06 09:30:05；冒号不能用在 Windows 的文件名里
-  const time = new Date().toLocaleString('sv-SE').replace(' ', '-').replaceAll(':', '');
-  const backup = path.join(path.dirname(file), `${path.parse(file).name}.升级前-v${version}-${time}.db`);
-  const failed = () => new ApiError('invalid',
-    '没能备份项目库，所以没有升级，也没有改动它。请检查文件夹能不能写、磁盘空间够不够，再试一次。');
+  const label = `v${version}-${new Date().toLocaleString('sv-SE').replace(' ', '-').replaceAll(':', '')}`;
+  const beside = (other: string) => path.join(path.dirname(file), other);
+  const temp = beside(`${base}${UNFINISHED}${label}.tmp`);
+  const backup = beside(`${name}.升级前-${label}.db`);
   try {
-    closeSync(openSync(backup, 'wx')); // 先占住名字，绝不盖掉已有的文件；VACUUM INTO 可以写进空文件
+    for (const left of leftovers(file)) removeQuietly(left);
+    copyInto(file, temp);
+    moveInto(temp, backup);
+    return backup;
   } catch {
-    throw failed();
+    for (const end of ['', '-journal']) removeQuietly(temp + end);
+    throw new ApiError('invalid', '没能备份项目库，所以没有升级，也没有改动它。请检查文件夹能不能写、磁盘空间够不够，再试一次。');
   }
+}
+
+// 以前备份到一半、程序被关掉留下的。名字里有这个库带后缀的全名，不会是旁边别的库的；
+// 要备份这个库得先占着它的写锁，锁现在在我们手里，所以也不会有别的程序正在写它们
+function leftovers(file: string): string[] {
+  const start = path.basename(file) + UNFINISHED;
+  return readdirSync(path.dirname(file), {withFileTypes: true})
+    .filter(item => item.isFile() && item.name.startsWith(start)
+      && /^v\d+-\d{4}-\d{2}-\d{2}-\d{6}\.tmp(-journal)?$/.test(item.name.slice(start.length)))
+    .map(item => path.join(path.dirname(file), item.name));
+}
+
+// 删不掉就留着，不为这个报错
+export function removeQuietly(file: string): void {
   try {
-    copyInto(file, backup);
-  } catch {
-    rmSync(backup, {force: true}); // 没写完的不能留着，免得被当成备份
-    throw failed();
-  }
+    rmSync(file, {force: true});
+  } catch {}
 }
 
 // 事务里不能 VACUUM，所以另开一个连接；只读，不和占着写锁的那个冲突
@@ -71,4 +91,16 @@ function copyInto(file: string, target: string): void {
   } finally {
     source.close();
   }
+}
+
+// 改成正式的名字，绝不盖掉已有的文件
+function moveInto(temp: string, target: string): void {
+  try {
+    linkSync(temp, target);
+  } catch (error) {
+    // 移动硬盘常用的格式没有硬链接，只能先看再改名
+    if (existsSync(target)) throw error;
+    renameSync(temp, target);
+  }
+  removeQuietly(temp);
 }
