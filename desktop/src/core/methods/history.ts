@@ -4,6 +4,7 @@ import {definitionOf} from '../basis.ts';
 import type {Task} from '../basis.ts';
 import type {Item, ReviewItem} from '../cards.ts';
 import type {Ctx, MethodDef, Role} from '../service.ts';
+import {unitWord} from '../result-schema.ts';
 import {questionsOf, questionsToAnswer, stepOf} from './results.ts';
 import {EXPIRED, findTask, latestAuthorization} from './runs.ts';
 
@@ -37,7 +38,7 @@ type Entry = {
   at: string;
   by_name: string; // GPT 做的、自动停下的，写开着这一轮的人
   kind: '开工' | '停下' | '续接点' | '提问' | '回答' | '存草稿' | '交回' | '用户修改' | '和方法不一致' | '看过不用改' | '退回'
-    | '这一步不做了' | '复核';
+    | '这一步不做了' | '复核' | '读资料';
   text: string;
   version: number | null; // 说的是哪一版成果
 };
@@ -150,6 +151,68 @@ function reviewEntries(ctx: Ctx, task: Task): Entry[] {
   });
 }
 
+// GPT 读资料的一条或几条记录，还没写成句子
+type Reads = {at: string; reads: Row[]};
+
+// 复核时读的，写在确认点那几步里，条件和 reviewEntries 一样
+function readRows(ctx: Ctx, task: Task): Reads[] {
+  const def = definitionOf(ctx, task.project_id);
+  const {concludes} = stepOf(def, task.step_id);
+  const points = def.confirm_points.filter(point => point.conclusions.some(id => concludes.includes(id))).map(point => point.id);
+  const rows: Row[] = ctx.db.prepare(`
+    SELECT l.created_at AS at, u.name AS by_name, l.run_id, r.kind = 'review' AS reviewing, l.query, l.material_id, l.version,
+      l.first_page, l.last_page, v.name, p.unit
+    FROM read_log l JOIN runs r ON r.id = l.run_id JOIN users u ON u.id = l.created_by
+    LEFT JOIN material_versions v ON v.material_id = l.material_id AND v.version = l.version
+    LEFT JOIN material_pages p ON p.material_id = l.material_id AND p.version = l.version
+    WHERE r.kind = 'work' AND r.task_id = :task OR r.kind = 'review' AND r.project_id = :project
+      AND r.point_id IN (SELECT value FROM json_each(:points))
+      AND EXISTS (SELECT 1 FROM result_versions WHERE task_id = :task AND created_at <= l.created_at)
+    ORDER BY l.rowid`).all({task: task.id, project: task.project_id, points: JSON.stringify(points)});
+  return rows.map(row => ({at: row.at, reads: [row]}));
+}
+
+// 1–3、4–6、8 写成 1–6、8
+function pageText(reads: Row[]): string {
+  const ranges: [number, number][] = [];
+  for (const {first_page, last_page} of [...reads].sort((a, b) => a.first_page - b.first_page)) {
+    const last = ranges.at(-1);
+    if (last && first_page <= last[1] + 1) last[1] = Math.max(last[1], last_page);
+    else ranges.push([first_page, last_page]);
+  }
+  return ranges.map(([from, to]) => from === to ? `${from}` : `${from}–${to}`).join('、');
+}
+
+function readEntry({at, reads}: Reads): Entry {
+  const [{by_name, reviewing, query, name, version, unit}] = reads;
+  const what = query !== null ? `搜了${[...new Set(reads.map(row => `“${row.query}”`))].join('、')}`
+    : `读了 ${name}${version > 1 ? `（第 ${version} 版）` : ' '}第 ${pageText(reads)} ${unitWord(unit ?? '页')}`;
+  return entry({at, by_name}, '读资料', `${reviewing ? '复核时' : ''}${what}`);
+}
+
+// 一轮里连着读同一份资料的同一版，合成一条，时间写第一次的；中间搜过不算断开，搜的词自己合成一条。
+// 中间有别的记录，就另起一条，不然先后就乱了
+function joinReads(items: (Entry | Reads)[]): Entry[] {
+  const joined: (Entry | Reads)[] = [];
+  let lately: Reads[] = []; // 最近一条别的记录以后读的
+  for (const item of items) {
+    if (!('reads' in item)) {
+      lately = [];
+      joined.push(item);
+      continue;
+    }
+    const [row] = item.reads;
+    const last = lately.findLast(other => (other.reads[0].query === null) === (row.query === null));
+    if (last && ['run_id', 'material_id', 'version'].every(key => last.reads[0][key] === row[key])) {
+      last.reads.push(row);
+    } else {
+      lately.push(item);
+      joined.push(item);
+    }
+  }
+  return joined.map(item => 'reads' in item ? readEntry(item) : item);
+}
+
 // 版本 4 没有记退回的是卡上哪几步，只能说有这一步的卡退回了
 function returnEntries(ctx: Ctx, task: Task): Entry[] {
   const rows: Row[] = ctx.db.prepare(`
@@ -188,10 +251,11 @@ export const historyMethods: MethodDef[] = [
     projectOf: projectOfInput,
     run(ctx, {project_id, step_id}) {
       const task = findTask(ctx.db, project_id, step_id);
-      // 交回在 noteEntries 里，要排在回答和存草稿后面
-      return [roundEntries, questionEntries, resultEntries, noteEntries, ackEntries, dropEntries, reviewEntries, returnEntries]
-        .flatMap(read => read(ctx, task))
-        .sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0); // 同一刻的，照上面的先后
+      // 读资料要排在开工后面、存草稿前面；交回在 noteEntries 里，要排在回答和存草稿后面
+      const kinds: ((ctx: Ctx, task: Task) => (Entry | Reads)[])[] = [roundEntries, readRows, questionEntries, resultEntries,
+        noteEntries, ackEntries, dropEntries, reviewEntries, returnEntries];
+      const items = kinds.flatMap(read => read(ctx, task));
+      return joinReads(items.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0)); // 同一刻的，照上面的先后
     },
   },
   {

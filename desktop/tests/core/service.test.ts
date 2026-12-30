@@ -414,6 +414,7 @@ test('版本表不能改也不能删', async t => {
     answer_versions: `'${question}', 1, '{}', '${user}', '${at}'`,
     mainline_versions: `'${f.projectId}', 1, '{}', '${confirmation}', '${user}', '${at}'`,
     project_events: `'${note}', '${f.projectId}', 'member', '{}', '${user}', '${at}'`,
+    read_log: `'${note}', '${run}', 'read_pages', '${material}', 1, 1, 8, NULL, NULL, '${user}', '${at}'`,
   };
   for (const [table, values] of Object.entries(rows)) {
     db.exec(`INSERT INTO ${table} VALUES (${values})`);
@@ -437,6 +438,10 @@ test('库自己也拦住说不通的数据', async t => {
     没人决定的确认: `INSERT INTO confirmations (id, project_id, point_id, fingerprint, items, status, requested_by, requested_at)
       VALUES ('${randomUUID()}', '${f.projectId}', 'P1', 'x', '[]', 'confirmed', '${user}', '${at}')`,
     同一步两个任务: `INSERT INTO tasks (id, project_id, step_id) VALUES ('${randomUUID()}', '${f.projectId}', 'T1')`,
+    读了资料没写页码: `INSERT INTO read_log (id, run_id, tool, created_by, created_at)
+      SELECT '${randomUUID()}', id, 'read_pages', user_id, '${at}' FROM runs`,
+    搜了没写搜什么: `INSERT INTO read_log (id, run_id, tool, created_by, created_at)
+      SELECT '${randomUUID()}', id, 'search_materials', user_id, '${at}' FROM runs`,
     定义不是JSON: `UPDATE projects SET definition = '{'`,
   })) {
     assert.throws(() => db.exec(sql), /constraint failed/, name);

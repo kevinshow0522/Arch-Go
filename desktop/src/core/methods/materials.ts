@@ -5,6 +5,7 @@ import {ApiError} from '../errors.ts';
 import {sameName} from '../names.ts';
 import type {MethodDef} from '../service.ts';
 import {addEvent} from './history.ts';
+import {pagesOf} from './reading.ts';
 
 const id = z.string().min(1);
 const fileName = z.string().min(1).refine(name => !/[\/\\\p{Cc}]/u.test(name) && name !== '.' && name !== '..');
@@ -77,12 +78,15 @@ export const materialMethods: MethodDef[] = [
       const versions = db.prepare(`
         SELECT v.version, v.name, v.sha256, f.size, v.rel_path, v.created_by, v.created_at
         FROM material_versions v JOIN files f ON f.sha256 = v.sha256 WHERE v.material_id = ? ORDER BY v.version`);
-      return db.prepare('SELECT id, hidden FROM materials WHERE project_id = ? ORDER BY rowid').all(project_id)
+      return db.prepare('SELECT id, hidden, hidden_by FROM materials WHERE project_id = ? ORDER BY rowid').all(project_id)
         .map(material => {
-          const all = versions.all(material.id) as any[];
+          const all = (versions.all(material.id) as any[])
+            .map(item => ({...item, pages: pagesOf(db, String(material.id), item.version)}));
           const {name, version, sha256, rel_path} = all.at(-1)!;
           return {material_id: String(material.id), name, version, sha256, rel_path,
-            hidden: material.hidden === 1, versions: all};
+            hidden: material.hidden === 1,
+            hidden_by_owner: material.hidden === 1 && material.hidden_by === '负责人', // 只有负责人能取消
+            versions: all};
         });
     },
   },

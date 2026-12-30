@@ -10,6 +10,7 @@ import {hideMaterials, mainlineColumns, resultSchema} from '../result-schema.ts'
 import type {Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {reviewCard} from './confirmations.ts';
+import {pagesBeyond} from './reading.ts';
 import {addVersion, basisFor, markSubmitted, questionsOf, refuseAbsent, refuseConfirmed, refuseIncomplete,
   refuseMarks, refuseWrong, stepOf, wrongContent} from './results.ts';
 
@@ -20,7 +21,7 @@ const texts = z.array(text);
 type Round = {run_id: string; project_id: string; task: Task; def: ResolvedDef; step: StepDef;
   authorization: Authorization; basis: Ref[]};
 
-function roundOf(ctx: Ctx): Round {
+export function roundOf(ctx: Ctx): Round {
   const {db, actor} = ctx;
   if (actor.kind !== 'gpt' || actor.run_kind !== 'work') {
     throw new ApiError('blocked', '这一轮是复核，不能做这一步的内容。');
@@ -35,7 +36,7 @@ function roundOf(ctx: Ctx): Round {
 }
 
 // now 是这一轮现在能用的依据。不在里面的资料可能是隐藏了的，不说是哪一份
-const describeChanges = (ctx: Ctx, changes: RefChange[], now: Ref[]) => changes.map(({ref, change}) => {
+export const describeChanges = (ctx: Ctx, changes: RefChange[], now: Ref[]) => changes.map(({ref, change}) => {
   const usable = ref.kind !== 'material' || now.some(item => refKey(item) === refKey(ref));
   return {...usable ? describeRef(ctx, ref) : {kind: ref.kind}, change};
 });
@@ -56,7 +57,9 @@ function checkDraft(ctx: Ctx, round: Round, result: Result): Ref[] {
 
   if (changes.some(({ref}) => isUpstream(ref))) throw changed();
   refuseAbsent(ctx, project_id, step, authorization.waived);
-  refuseWrong(wrongContent(ctx, project_id, step, def, result, now));
+  // 换了新版的资料不按新版的页数查，下面会说它变了
+  const unchanged = now.filter(ref => !changes.some(item => refKey(item.ref) === refKey(ref)));
+  refuseWrong([...wrongContent(ctx, project_id, step, def, result, now), ...pagesBeyond(ctx, result, unchanged)]);
   if (changes.length) throw changed();
   return basisFor(ctx, project_id, result, now);
 }

@@ -10,6 +10,7 @@ import {gptWorkMethods} from './methods/gpt-work.ts';
 import {historyMethods} from './methods/history.ts';
 import {materialMethods} from './methods/materials.ts';
 import {projectMethods, requireRole, roleIn} from './methods/projects.ts';
+import {readingMethods} from './methods/reading.ts';
 import {resultMethods} from './methods/results.ts';
 import {renewClaims, runMethods, whyOver} from './methods/runs.ts';
 import {GPT_TOOLS} from './module-definition.ts';
@@ -54,7 +55,7 @@ function register(defs: MethodDef[]): ReadonlyMap<string, MethodDef> {
 }
 
 export const METHODS = register([...projectMethods, ...materialMethods, ...runMethods, ...resultMethods, ...gptWorkMethods,
-  ...confirmationMethods, ...historyMethods]);
+  ...readingMethods, ...confirmationMethods, ...historyMethods]);
 
 function tokenStore(): TokenStore {
   const actors = new Map<string, Actor>(); // 键是凭证的 SHA-256

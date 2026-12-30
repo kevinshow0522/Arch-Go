@@ -192,6 +192,9 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
         {project_id, name, rel_path: `项目资料/${name}`, sha256: sha.repeat(64), size: 1});
       return String(material_id);
     },
+    // 登记这份资料的一版有多少页
+    pages: (material_id: string, count: number | null, o: {version?: number; state?: string; unit?: string | null} = {}) =>
+      send(f.member, 'setMaterialPages', {project_id, material_id, version: 1, state: '已读', unit: '页', count, ...o}),
     hide: (material_id: string, hidden = true) => send(f.owner, 'setMaterialHidden', {project_id, material_id, hidden}),
     authorize: (step_id: string, o: {material_ids?: string[]; waived?: string[]} = {}) =>
       send(f.owner, 'authorizeWork', {project_id, step_ids: [step_id], material_ids: [], waived: [], ...o}),

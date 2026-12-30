@@ -5,6 +5,8 @@ import type {ConfirmPoint, StepDef} from './module-definition.ts';
 export type Source =
   | {material_id: string; page: number | null; grade: 'A' | 'B' | 'C' | 'D' | 'E'}
   | {question_id: string} | {conclusion: string} | {step: string};
+export type Unit = '页' | '张' | '工作表' | '段';
+export type PageCount = {name: string; unit: Unit; count: number};
 export type Mark = '✔' | '●' | '◐' | '○';
 export type Table = {columns: string[];
   rows: {cells: Record<string, string | number | null>; source?: Source; mark?: Mark}[]};
@@ -124,6 +126,25 @@ export function wrongParts(result: Result, step: StepDef, points: ConfirmPoint[]
     }
   }
   return problems;
+}
+
+export const unitWord = (unit: Unit) => unit === '工作表' ? '张工作表' : unit;
+
+// 接在“这份资料”或资料名后面
+export const howMany = ({unit, count}: Pick<PageCount, 'unit' | 'count'>) =>
+  count === 0 ? '里没有可以看的内容' : `只有 ${count} ${unitWord(unit)}`;
+
+// 引用的页超出了资料的页数。countsOf 给出引用的可能是哪几版、各有多少页，页数还不知道的写 null；每一版都超出才算错
+export function wrongPages(result: Result, countsOf: (materialId: string) => (PageCount | null)[]): Problem[] {
+  return citedPlaces(result).flatMap(({at, source}) => {
+    if (!source || !('material_id' in source) || source.page === null) return [];
+    const {page} = source;
+    const counts = countsOf(source.material_id);
+    const short = counts.filter(item => item !== null && page > item.count) as PageCount[];
+    if (!short.length || short.length < counts.length) return [];
+    const most = short.reduce((one, other) => other.count > one.count ? other : one);
+    return [{at, reason: `「${most.name}」${howMany(most)}`}];
+  });
 }
 
 // 还缺的内容，交回时才拦

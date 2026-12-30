@@ -1077,7 +1077,7 @@ test('登记“外部已有”的成果，走同一张确认卡', async t => {
   assert.deepEqual((await f.step('T2')).conclusions, [{id: '甲.1', state: '已确认'}]);
 });
 
-test('复核对话只能用三个工具；复核期间别人改不了这些成果', async t => {
+test('复核对话只能读和提意见；复核期间别人改不了这些成果', async t => {
   const f = await ready(t);
   await f.authorize('T2');
   const review = await f.review('P1');

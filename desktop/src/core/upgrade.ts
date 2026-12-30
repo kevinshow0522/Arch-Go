@@ -16,6 +16,8 @@ const UPGRADES: {to: number; sql: string}[] = [
     // runs.ended_by：是谁停下的。自己过期的，和版本 4 里的，是空的
     // confirmations.returned_steps：退回了哪几步。版本 4 没有记，是空的
     // project_events：成员和资料的动态。payload 的写法见 methods/history.ts
+    // material_pages：应用从每一版资料里读出多少页。读出了内容才有单位和页数
+    // read_log：GPT 在哪一轮读了哪份资料的第几页，或者搜了什么、搜的是哪几份的哪一版
     to: 5,
     sql: `
 ALTER TABLE materials ADD COLUMN hidden_by TEXT NOT NULL DEFAULT '负责人' CHECK (hidden_by IN ('负责人', '成员'));
@@ -31,7 +33,39 @@ CREATE TABLE project_events (
   created_at TEXT NOT NULL
 ) STRICT;
 
-${appendOnly(['project_events'])}
+CREATE TABLE material_pages (
+  material_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('已读', '扫描件', '未读', '读不了')),
+  unit TEXT CHECK (unit IN ('页', '张', '工作表', '段')),
+  count INTEGER CHECK (count >= 0),
+  updated_by TEXT NOT NULL REFERENCES users (id),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (material_id, version),
+  FOREIGN KEY (material_id, version) REFERENCES material_versions (material_id, version),
+  CHECK ((state IN ('已读', '扫描件')) = (unit IS NOT NULL) AND (unit IS NULL) = (count IS NULL))
+) STRICT;
+
+CREATE TABLE read_log (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES runs (id),
+  tool TEXT NOT NULL CHECK (tool IN ('search_materials', 'read_pages', 'view_page')),
+  material_id TEXT,
+  version INTEGER,
+  first_page INTEGER CHECK (first_page >= 1),
+  last_page INTEGER CHECK (last_page >= first_page),
+  query TEXT,
+  scope TEXT CHECK (json_valid(scope)),
+  created_by TEXT NOT NULL REFERENCES users (id),
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (material_id, version) REFERENCES material_versions (material_id, version),
+  CHECK (CASE WHEN tool = 'search_materials'
+    THEN query IS NOT NULL AND scope IS NOT NULL AND coalesce(material_id, version, first_page, last_page) IS NULL
+    ELSE coalesce(query, scope) IS NULL AND material_id IS NOT NULL AND version IS NOT NULL
+      AND first_page IS NOT NULL AND last_page IS NOT NULL END)
+) STRICT;
+
+${appendOnly(['project_events', 'read_log'])}
 `,
   },
 ];

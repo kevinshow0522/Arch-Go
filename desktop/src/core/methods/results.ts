@@ -14,6 +14,7 @@ import type {ResolvedDef, StepDef} from '../module-definition.ts';
 import {checkMarks, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
 import type {Problem, Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
+import {pagesBeyond, readingIn} from './reading.ts';
 import {endExpired, endRun, findTask, latestAuthorization} from './runs.ts';
 
 const text = z.string().trim().min(1);
@@ -180,10 +181,6 @@ export const resultMethods: MethodDef[] = [
       if (origin === 'user') refuseAbsent(ctx, project_id, step, waived);
       const materials = db.prepare('SELECT id FROM materials WHERE project_id = ?').all(project_id).map(row => String(row.id));
       const available = availableRefs(ctx, project_id, step, waived, materials);
-      refuseWrong([
-        ...wrongContent(ctx, project_id, step, def, result, available),
-        ...missingParts(result, step, def.confirm_points),
-      ]);
       // 改错字不等于看过变化：已经过期的依据照旧记着，后来才交回的上游照旧不记，要消掉只能点“看过，不用改”或让 GPT 重做一轮并交回。
       // 和“看过，不用改”一样，先看显示给用户的那一版，不是没交回的新草稿
       const old = shown === null ? [] : outdatedRefs(ctx, task.id, shown);
@@ -191,6 +188,12 @@ export const resultMethods: MethodDef[] = [
       const draft = shown === null ? [] : outdatedRefs(ctx, task.id, latest, shown);
       const kept = [...old, ...draft.filter(ref => !old.some(other => refKey(other) === refKey(ref)))];
       const unseen = shown === null ? [] : unseenUpstream(ctx, task.id, shown);
+      refuseWrong([
+        ...wrongContent(ctx, project_id, step, def, result, available),
+        ...missingParts(result, step, def.confirm_points),
+        // 照旧记着旧版的，用户可能是照旧版写的，也可能是照新版改的，页数合得上一版就行
+        ...pagesBeyond(ctx, result, [...available, ...kept]),
+      ]);
       const pending = new Set([...kept, ...unseen].map(refKey));
       const basis = basisFor(ctx, project_id, result, available).filter(ref => !pending.has(refKey(ref)));
       const version = addVersion(ctx, task.id, origin, {result, basis: [...kept, ...basis], waived});
@@ -240,7 +243,8 @@ export const resultMethods: MethodDef[] = [
         return {
           step_id: step.id, title: step.title,
           state: stateOf(statusOf(ctx, task), open.some(item => item.step_id === step.id), stale),
-          working, reviewing: claim?.kind === 'review' ? showClaim(claim) : null,
+          working, reading: claim && working ? readingIn(db, claim.run_id) : null,
+          reviewing: claim?.kind === 'review' ? showClaim(claim) : null,
           version: task.submitted_version, latest_version: latestVersion(db, task.id) || null,
           returned_reason: task.returned_reason,
           dropped: dropOf(ctx, task),

@@ -6,7 +6,7 @@ import {ApiError} from './errors.ts';
 export const GPT_TOOLS = {
   work: ['get_work_card', 'list_materials', 'search_materials', 'read_pages', 'view_page',
     'save_progress', 'save_draft', 'ask_user', 'submit_package', 'report_deviation'],
-  review: ['get_work_card', 'read_results', 'save_review'],
+  review: ['get_work_card', 'read_results', 'search_materials', 'read_pages', 'view_page', 'save_review'],
 } as const;
 
 // 少了这几个工具，这一步就没法开工或交回

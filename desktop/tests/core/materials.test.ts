@@ -147,6 +147,20 @@ test('负责人标的“不给 GPT 看”，成员不能取消；成员标的，
   assert.equal(await hidden(), false);
 });
 
+test('资料列表说明哪些只有负责人能取消“不给 GPT 看”', async t => {
+  const f = await fixture(t);
+  const {material_id} = await register(f, 'a.pdf', '内容');
+  const hide = (client: Client, hidden: boolean) => send(client, 'setMaterialHidden', {project_id: f.projectId, material_id, hidden});
+  const shown = async () => { const [item] = await list(f); return [item.hidden, item.hidden_by_owner]; };
+  assert.deepEqual(await shown(), [false, false]);
+  await hide(f.member, true);
+  assert.deepEqual(await shown(), [true, false]);
+  await hide(f.owner, true);
+  assert.deepEqual(await shown(), [true, true]);
+  await hide(f.owner, false);
+  assert.deepEqual(await shown(), [false, false]);
+});
+
 test('隐藏的资料仍在列表里，可以再取消', async t => {
   const f = await fixture(t);
   const {material_id} = await register(f, 'a.pdf', '内容');

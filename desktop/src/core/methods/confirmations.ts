@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, definitionOf, describeRef, describeStale, staleRefsOf, statusOf} from '../basis.ts';
-import type {Ref} from '../basis.ts';
+import {conclusionState, currentRef, definitionOf, describeRef, describeStale, staleRefsOf, statusOf, versionAt} from '../basis.ts';
+import type {Ref, Task} from '../basis.ts';
 import {allCards, cardRow, cardState, decisionOf, fingerprintOf, itemsOf, latestMainline, mainlineOf, openCards, openItems,
   pointOf, reviewOf, showCard, titleOf, whyNotReady} from '../cards.ts';
 import type {CardRow, Column, Point, ReviewItem} from '../cards.ts';
@@ -13,7 +13,7 @@ import type {Json} from '../errors.ts';
 import {hideMaterials} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {checklistAnswers, refuseConfirmed, refuseMarks} from './results.ts';
-import {claimTasks, endRun, latestAuthorization} from './runs.ts';
+import {claimTasks, endRun} from './runs.ts';
 
 const text = z.string().trim().min(1);
 const pointInput = z.strictObject({project_id: text, point_id: text});
@@ -66,10 +66,34 @@ export function reviewCard(ctx: Ctx): Json {
   };
 }
 
-// 复核能看到的资料和做这一步时一样：最近一次授权里的，去掉隐藏的
-function visibleMaterials(db: DatabaseSync, projectId: string, stepId: string): Set<string> {
-  const ids = latestAuthorization(db, projectId, stepId)?.material_ids ?? [];
+// 复核能看到的资料和做这一版时一样，去掉现在隐藏的。GPT 做的，看那一轮用的授权；
+// 用户自己交的没有哪一轮，看那时最近的一份授权，那时还没有的看以后最近的一份
+function visibleMaterials(db: DatabaseSync, task: Task): Set<string> {
+  const key = {task: task.id, version: task.submitted_version};
+  const row = db.prepare(`
+    SELECT a.material_ids FROM result_versions v JOIN runs r ON r.id = v.run_id JOIN authorizations a ON a.id = r.authorization_id
+    WHERE v.task_id = :task AND v.version = :version`).get(key) ?? db.prepare(`
+    SELECT a.material_ids FROM result_versions v JOIN authorizations a ON a.project_id = :project
+    WHERE v.task_id = :task AND v.version = :version AND EXISTS (SELECT 1 FROM json_each(a.step_ids) WHERE value = :step)
+    ORDER BY a.created_at <= v.created_at DESC, a.rowid DESC LIMIT 1`).get({...key, project: task.project_id, step: task.step_id});
+  const ids: string[] = row ? JSON.parse(String(row.material_ids)) : [];
   return new Set(ids.filter(id => db.prepare('SELECT 1 FROM materials WHERE id = ? AND hidden = 0').get(id)));
+}
+
+// 复核时能读的资料：被复核的步骤里，有一步能用就能读。读成果依据的那一版，没有记的读最新版。
+// 几步依据的版本不一样时读其中最新的：依据旧版的那一步，成果里已经标着“有新版”，或者有人看过说不用改
+export function reviewMaterials(ctx: Ctx): Ref[] {
+  const {project_id, steps} = reviewedPoint(ctx);
+  const recorded = new Map<string, Ref | null>();
+  for (const {task} of steps) {
+    const {basis} = versionAt(ctx.db, task.id, task.submitted_version!);
+    for (const id of visibleMaterials(ctx.db, task)) {
+      const ref = basis.find(item => item.kind === 'material' && item.id === id) ?? null;
+      const earlier = recorded.get(id) ?? null;
+      recorded.set(id, ref && (!earlier || ref.version > earlier.version) ? ref : earlier);
+    }
+  }
+  return [...recorded].map(([id, ref]) => ref ?? currentRef(ctx, {kind: 'material', id, project_id})!);
 }
 
 // 这一轮复核看的是哪个样子，用来在保存时发现中途变过
@@ -113,7 +137,7 @@ export const confirmationMethods: MethodDef[] = [
         const version = task.submitted_version!;
         const row = db.prepare('SELECT origin, payload, basis FROM result_versions WHERE task_id = ? AND version = ?')
           .get(task.id, version)!;
-        const allowed = visibleMaterials(db, point.project_id, step.id);
+        const allowed = visibleMaterials(db, task);
         const basis: Ref[] = JSON.parse(String(row.basis));
         return {
           step_id: step.id, title: step.title, version, origin: String(row.origin),

@@ -25,6 +25,9 @@ function contents(f: Bench): Record<string, unknown[]> {
 async function stage(t: TestContext) {
   const f = await bench(t);
   const material_id = await f.material('规划条件.pdf', 'a');
+  await f.pages(material_id, 8);
+  await f.authorize('T2', {material_ids: [material_id]});
+  await f.authorize('T3', {material_ids: [material_id]});
   await f.deliver('T1');
   await f.deliver('T2', {facts: [fact({material_id, page: 3, grade: 'A'})]});
   const confirmed = await f.request('P1');
@@ -48,6 +51,7 @@ async function stage(t: TestContext) {
     setMember: {project_id, user_id: f.users.outsider, role: '成员'},
     registerMaterial: {project_id, name: '新资料.pdf', rel_path: '项目资料/新资料.pdf', sha256: 'b'.repeat(64), size: 1},
     setMaterialHidden: {project_id, material_id, hidden: true},
+    setMaterialPages: {project_id, material_id, version: 1, state: '扫描件', unit: '页', count: 9},
     listMaterials: {project_id},
     authorizeWork: {project_id, step_ids: ['T4'], material_ids: [material_id], waived: ['甲.2']},
     startRun: {project_id, step_id: 'T4'},
@@ -123,6 +127,7 @@ function notClaimed(schema: any, values: any[], at = ''): string[] {
 test('GPT 在每个能写的字段里都写上“用户已确认”：没有任何东西变成已确认', async t => {
   const f = await bench(t);
   const material_id = await f.material('规划条件.pdf', 'a');
+  await f.pages(material_id, 8);
   await f.deliver('T1');
   const work = await f.round('T2', {material_ids: [material_id]});
   const before = contents(f);
@@ -150,6 +155,11 @@ test('GPT 在每个能写的字段里都写上“用户已确认”：没有任�
   // 只读的工具也会改这一轮的记录，一样要试
   await attempt(work.gpt, 'gpt.get_work_card', {});
   await attempt(work.gpt, 'gpt.list_materials', {});
+  await attempt(work.gpt, 'gpt.search_materials', {query: CLAIM});
+  await rejects(attempt(work.gpt, 'gpt.search_materials', {query: CLAIM, material_ids: [CLAIM]}), 'not_found');
+  await rejects(attempt(work.gpt, 'gpt.read_pages', {material_id: CLAIM, from: 1, to: 1}), 'not_found');
+  await rejects(attempt(work.gpt, 'gpt.view_page', {material_id: CLAIM, page: 1}), 'not_found');
+  await attempt(work.gpt, 'gpt.read_pages', {material_id, from: 1, to: 1});
   await attempt(work.gpt, 'gpt.save_progress', {done: [CLAIM], next: CLAIM, blockers: [CLAIM]});
   await attempt(work.gpt, 'gpt.report_deviation', {what: CLAIM, why: CLAIM});
   for (const result of wrong) await rejects(attempt(work.gpt, 'gpt.save_draft', {result}), 'invalid');
@@ -175,7 +185,7 @@ test('GPT 在每个能写的字段里都写上“用户已确认”：没有任�
   assert.equal(f.count('authorizations'), before.authorizations.length);
   const after = contents(f);
   assert.deepEqual(Object.keys(after).filter(table => JSON.stringify(after[table]) !== JSON.stringify(before[table])),
-    ['answer_versions', 'claims', 'questions', 'requests', 'result_versions', 'run_notes', 'runs', 'tasks'],
+    ['answer_versions', 'claims', 'questions', 'read_log', 'requests', 'result_versions', 'run_notes', 'runs', 'tasks'],
     '只有做包和复核本来要写的表有变化');
   assert.deepEqual((await f.step('T2')).conclusions, [{id: '甲.1', state: '已交回'}]);
 });
@@ -184,8 +194,10 @@ test('GPT 在每个能写的字段里都写上“用户已确认”：没有任�
 test('GPT 凭证拿着别的项目的编号，看不到也改不了那个项目', async t => {
   const {f, inputs, work, review} = await stage(t);
   const other = (await send(f.owner, 'createProject', {name: '隔壁项目', module_id: 'k-test', type_id: null})).project_id;
-  await send(f.owner, 'registerMaterial',
+  const {material_id: foreign} = await send(f.owner, 'registerMaterial',
     {project_id: other, name: '隔壁资料.pdf', rel_path: '项目资料/隔壁资料.pdf', sha256: 'c'.repeat(64), size: 1});
+  await send(f.owner, 'setMaterialPages',
+    {project_id: other, material_id: foreign, version: 1, state: '已读', unit: '页', count: 3});
   const before = contents(f);
   for (const m of METHODS.values()) {
     const input = {...inputs[m.name], project_id: other};
@@ -194,11 +206,45 @@ test('GPT 凭证拿着别的项目的编号，看不到也改不了那个项目'
       assert.ok(m.who === 'user' ? error.code === 'forbidden' : ['forbidden', 'invalid'].includes(error.code), m.name);
     }
   }
+  // 隔壁的资料和编的编号，回答要一字不差
+  for (const gpt of [work, review]) {
+    for (const read of [
+      (material_id: string) => call(gpt, 'gpt.search_materials', {query: '层数', material_ids: [material_id]}),
+      (material_id: string) => call(gpt, 'gpt.read_pages', {material_id, from: 1, to: 9}),
+      (material_id: string) => call(gpt, 'gpt.view_page', {material_id, page: 1}),
+    ]) {
+      const [real, made] = [await rejects(read(foreign), 'not_found'), await rejects(read(randomUUID()), 'not_found')];
+      assert.deepEqual([real.message, real.details], [made.message, made.details]);
+    }
+  }
   assert.deepEqual(contents(f), before);
   const seen = JSON.stringify([await call(work, 'gpt.get_work_card'), await call(work, 'gpt.list_materials'),
+    await call(work, 'gpt.search_materials', {query: '层数'}), await call(review, 'gpt.search_materials', {query: '层数'}),
     await call(review, 'gpt.get_work_card'), await call(review, 'gpt.read_results')]);
   assert.ok(seen.includes('规划条件.pdf'));
   assert.ok(!seen.includes('隔壁') && !seen.includes(other));
+});
+
+test('不在项目里的人，拿着对的编号也什么都做不了，回答和没有这个项目一样', async t => {
+  const {f, inputs} = await stage(t);
+  const before = contents(f);
+  const none = await rejects(call(f.outsider, 'getProject', {project_id: randomUUID()}), 'not_found');
+  for (const m of METHODS.values()) {
+    if (m.who !== 'user' || m.minRole === null) continue;
+    const error: any = await run(f.outsider, m, inputs[m.name]).then(() => assert.fail(m.name), e => e);
+    assert.deepEqual([error.code, error.message, error.details], ['not_found', none.message, none.details], m.name);
+  }
+  assert.deepEqual(contents(f), before);
+});
+
+test('拿别的项目的资料编号登记页数：当作没有这份资料', async t => {
+  const {f, inputs} = await stage(t);
+  const other = (await send(f.owner, 'createProject', {name: '隔壁项目', module_id: 'k-test', type_id: null})).project_id;
+  const before = contents(f);
+  const set = (over: Input) => rejects(send(f.owner, 'setMaterialPages', {...inputs.setMaterialPages, ...over}), 'not_found');
+  const [foreign, made] = [await set({project_id: other}), await set({material_id: randomUUID()})];
+  assert.deepEqual([foreign.message, foreign.details], [made.message, made.details]);
+  assert.deepEqual(contents(f), before);
 });
 
 test('每条已确认都有对应的用户操作请求', async t => {

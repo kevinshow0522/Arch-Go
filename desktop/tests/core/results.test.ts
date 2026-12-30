@@ -258,7 +258,7 @@ test('负责人写明跳过的上游：自己写的成果也不要求、不记�
 test('用户凭证调不了 gpt. 方法', async t => {
   const f = await bench(t);
   await f.round('T1');
-  for (const name of ['get_work_card', 'list_materials', 'save_progress', 'save_draft', 'ask_user', 'submit_package', 'report_deviation']) {
+  for (const name of ['get_work_card', 'list_materials', 'search_materials', 'read_pages', 'view_page', 'save_progress', 'save_draft', 'ask_user', 'submit_package', 'report_deviation']) {
     const error = await rejects(send(f.owner, `gpt.${name}`), 'forbidden');
     assert.match(error.message, /只能由 GPT/);
   }
@@ -266,9 +266,12 @@ test('用户凭证调不了 gpt. 方法', async t => {
 
 test('GPT 传 project_id、task_id 或 origin：invalid', async t => {
   const f = await bench(t);
-  const {gpt} = await f.round('T1');
+  const material_id = await f.material('规划条件.pdf', 'a');
+  await f.pages(material_id, 8);
+  const {gpt} = await f.round('T1', {material_ids: [material_id]});
   const inputs: {[name: string]: {[key: string]: Json}} = {
     'gpt.get_work_card': {}, 'gpt.list_materials': {},
+    'gpt.search_materials': {query: '层数'}, 'gpt.read_pages': {material_id, from: 1, to: 2}, 'gpt.view_page': {material_id, page: 1},
     'gpt.save_progress': {done: [], next: '写清单', blockers: []},
     'gpt.save_draft': {result: resultOf('T1')},
     'gpt.ask_user': {question: '几层？', options: [], affects: '清单'},
@@ -277,7 +280,7 @@ test('GPT 传 project_id、task_id 或 origin：invalid', async t => {
   };
   for (const [name, input] of Object.entries(inputs)) {
     const run = (extra: {[key: string]: Json}) =>
-      /get|list/.test(name) ? call(gpt, name, {...input, ...extra}) : send(gpt, name, {...input, ...extra});
+      /get|list|search|read|view/.test(name) ? call(gpt, name, {...input, ...extra}) : send(gpt, name, {...input, ...extra});
     for (const field of ['project_id', 'task_id', 'origin']) {
       assert.deepEqual(fields(await rejects(run({[field]: 'user'}), 'invalid')), [field], name);
     }
