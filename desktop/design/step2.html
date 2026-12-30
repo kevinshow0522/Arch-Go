@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KI Arch 桌面应用 第 2 步界面样稿</title>
+<style>
+/* 正式界面原样使用这一段。橙色只给要人处理的事，蓝色只给 GPT 正在做的事，其余都用墨色 */
+:root {
+  /* 底色：从外到里越来越亮，要读的内容在白纸上 */
+  --color-ground: #e6e5e1;
+  --color-surface: #f1f0ed;
+  --color-paper: #ffffff;
+
+  /* 字和线 */
+  --color-ink: #2a2825;
+  --color-ink-soft: #5b5751;
+  --color-line: #d3d0ca;
+  --color-line-strong: #827d75;
+
+  /* 要人处理：主按钮、等你、需要重看 */
+  --color-accent: #c2440a;
+  --color-accent-hover: #a23705;
+  --color-accent-ink: #a23705;
+  --color-accent-wash: #fbebe2;
+  --color-on-accent: #ffffff;
+
+  /* GPT 正在做（取自画图用的“縹”） */
+  --color-working: #006284;
+  --color-working-wash: #e1edf1;
+
+  /* 搜索词和引用的那一处 */
+  --color-mark: #f9dc7a;
+  --color-select: #dcdad4;
+  --color-focus: #006284;
+
+  /* 字体 */
+  --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "WenQuanYi Zen Hei", sans-serif;
+  --font-document: "SimSun", "Songti SC", "Noto Serif CJK SC", serif;
+  --weight-normal: 400;
+  --weight-strong: 700;
+
+  /* 字号和行高 */
+  --text-small: 12px;
+  --text-note: 13px;
+  --text-body: 14px;
+  --text-read: 15px;
+  --text-title: 18px;
+  --text-page: 26px;
+  --leading-tight: 1.35;
+  --leading-body: 1.55;
+  --leading-read: 1.75;
+
+  /* 间距 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* 线宽、圆角、阴影 */
+  --line-thin: 1px;
+  --line-thick: 2px;
+  --radius-control: 4px;
+  --radius-sheet: 0;
+  --shadow-dialog: 0 8px 28px rgb(42 40 37 / 18%);
+
+  /* 控件和行 */
+  --size-control: 32px;
+  --size-row: 32px;
+  --size-icon: 12px;
+  --size-rail: 6px;
+  --size-cloud: 18px;
+  --size-label: 64px;
+  --size-time: 44px;
+  --size-toolbar: 48px;
+  --size-header: 56px;
+
+  /* 各栏宽度 */
+  --width-sidebar: 204px;
+  --width-progress: 212px;
+  --width-results: 392px;
+  --width-materials: 348px;
+  --width-reading: 680px;
+  --width-form: 720px;
+  --width-table: 1160px;
+  --width-sheet: 660px;
+}
+@media (min-width: 1600px) {
+  :root {
+    --width-sidebar: 220px;
+    --width-progress: 264px;
+    --width-results: 520px;
+    --width-materials: 440px;
+    --width-reading: 760px;
+    --width-sheet: 800px;
+  }
+}
+
+/* 只有样稿用：窗口外面的切换条和窗口边框，不进应用 */
+:root {
+  --mock-desk: #b9b7b1;
+  --mock-bar: 36px;
+  --mock-gap: 8px;
+  --mock-control: 24px;
+  --mock-title: 32px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--mock-desk); color: var(--color-ink);
+  font: var(--weight-normal) var(--text-body)/var(--leading-body) var(--font-ui);
+}
+h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset { margin: 0; padding: 0; border: 0; }
+ul, ol { list-style: none; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1:focus { outline: none; }
+:focus-visible { outline: var(--line-thick) solid var(--color-focus); outline-offset: var(--line-thin); }
+strong, th { font-weight: var(--weight-strong); }
+mark { background: var(--color-mark); color: inherit; }
+.soft { color: var(--color-ink-soft); }
+.small { font-size: var(--text-small); }
+.signs { position: absolute; width: 0; height: 0; }
+.note { font-size: var(--text-note); }
+.sr-only { position: absolute; width: var(--line-thin); height: var(--line-thin); overflow: hidden; clip-path: inset(50%); }
+
+/* 样稿的切换条 */
+.mock-bar {
+  flex: none; height: var(--mock-bar); padding: 0 var(--mock-gap);
+  display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-small);
+}
+.mock-bar button, .mock-bar select {
+  height: var(--mock-control); padding: 0 var(--space-2);
+  border: var(--line-thin) solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-surface);
+}
+.mock-bar .caption { margin-left: var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.window {
+  flex: 1; min-height: 0; margin: 0 var(--mock-gap) var(--mock-gap);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--color-surface); border: var(--line-thin) solid var(--color-line-strong);
+}
+#app { display: contents; }
+.titlebar {
+  flex: none; height: var(--mock-title); padding-left: var(--space-4);
+  display: flex; align-items: center; justify-content: space-between;
+  background: var(--color-ground); font-size: var(--text-small);
+}
+.titlebar svg { width: var(--size-icon); height: var(--size-icon); margin: 0 var(--space-4); }
+
+/* 按钮 */
+.button {
+  min-height: var(--size-control); padding: 0 var(--space-3); white-space: nowrap;
+  border: var(--line-thin) solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-paper);
+}
+.button:hover { background: var(--color-surface); }
+.button.primary { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); font-weight: var(--weight-strong); }
+.button.primary:hover { border-color: var(--color-accent-hover); background: var(--color-accent-hover); }
+.button:disabled { border-color: var(--color-line); background: var(--color-ground); color: var(--color-ink-soft); cursor: default; }
+.link {
+  padding: 0; border: 0; background: none; text-align: left;
+  text-decoration: underline; text-decoration-color: var(--color-line-strong); text-underline-offset: var(--space-1);
+}
+.link:hover { text-decoration-color: currentColor; }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* 整体：左边导航，右边内容 */
+.app { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--width-sidebar) minmax(0, 1fr); }
+.sidebar { display: flex; flex-direction: column; overflow-y: auto; padding: var(--space-3) var(--space-2); background: var(--color-ground); }
+.sidebar h2 { padding: var(--space-1) var(--space-2); font-size: var(--text-small); font-weight: var(--weight-normal); color: var(--color-ink-soft); }
+.sidebar ul { margin-bottom: var(--space-4); }
+.nav-item {
+  width: 100%; min-height: var(--size-row); padding: 0 var(--space-2);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  border: 0; border-radius: var(--radius-control); background: none; text-align: left; white-space: nowrap;
+}
+button.nav-item:hover { background: var(--color-select); }
+.nav-item[aria-current] { background: var(--color-paper); font-weight: var(--weight-strong); }
+.nav-item.child { padding-left: var(--space-5); }
+.nav-item .count { font-size: var(--text-small); font-weight: var(--weight-strong); color: var(--color-accent-ink); white-space: nowrap; }
+.nav-item.absent { color: var(--color-ink-soft); }
+.nav-item.absent span { font-size: var(--text-small); }
+.sidebar .bottom { margin-top: auto; }
+.main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; }
+
+/* 普通页面：项目列表、向导、核对、设置 */
+.page { padding: var(--space-6) var(--space-7) var(--space-7); }
+.page-head { max-width: var(--width-table); margin-bottom: var(--space-5); display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-5); }
+.page h1 { font-size: var(--text-page); line-height: var(--leading-tight); }
+.page-head p { margin-top: var(--space-1); color: var(--color-ink-soft); }
+.table { width: 100%; max-width: var(--width-table); border-collapse: collapse; }
+.table th { padding: var(--space-2) var(--space-3); font-size: var(--text-small); font-weight: var(--weight-normal); color: var(--color-ink-soft); text-align: left; }
+.table td { padding: var(--space-3); vertical-align: top; border-top: var(--line-thin) solid var(--color-line); }
+.table tr > :first-child { padding-left: 0; }
+.table .when { white-space: nowrap; color: var(--color-ink-soft); }
+.projects .name { font-size: var(--text-title); line-height: var(--leading-tight); text-decoration-color: transparent; }
+.projects .name:hover { text-decoration-color: currentColor; }
+.projects .child td:first-child { padding-left: var(--space-5); }
+.projects td:nth-child(2) { white-space: nowrap; }
+
+/* 进度状态：一律写字，前面一小段竖条。不用圆点，圆点只表示可信度 */
+.state { font-weight: var(--weight-strong); white-space: nowrap; }
+.state.等你, .state.需要重看 { color: var(--color-accent-ink); }
+.state.正在做 { color: var(--color-working); }
+.state.还没做, .state.做完了 { font-weight: var(--weight-normal); color: var(--color-ink-soft); }
+.rail { flex: none; align-self: stretch; width: var(--size-rail); background: var(--color-line-strong); }
+.rail.做完了 { background: var(--color-ink); }
+.rail.正在做 { background: linear-gradient(var(--color-working) 50%, var(--color-line) 50%); }
+.rail.等你, .rail.需要重看 { background: var(--color-accent); }
+.rail.已退回 { background: var(--color-paper); border: var(--line-thin) solid var(--color-ink); }
+.rail.停下了 { background: repeating-linear-gradient(var(--color-ink) 0 var(--space-1), var(--color-line) var(--space-1) var(--space-2)); }
+.rail.还没做 { background: var(--color-line); }
+.with-rail { display: flex; gap: var(--space-2); }
+
+/* 项目页的抬头 */
+.project-head {
+  flex: none; min-height: var(--size-header); padding: 0 var(--space-4);
+  display: flex; align-items: center; gap: var(--space-5); border-bottom: var(--line-thin) solid var(--color-line);
+}
+.project-head h1 { font-size: var(--text-title); line-height: var(--leading-tight); white-space: nowrap; }
+.tabs { align-self: stretch; display: flex; gap: var(--space-4); }
+.tabs button { padding: var(--line-thick) var(--space-1) 0; border: 0; border-bottom: var(--line-thick) solid transparent; background: none; white-space: nowrap; color: var(--color-ink-soft); }
+.tabs button:hover { color: var(--color-ink); }
+.tabs button[aria-current] { border-color: var(--color-ink); color: var(--color-ink); font-weight: var(--weight-strong); }
+.later { margin-left: auto; padding: var(--space-1) var(--space-2); font-size: var(--text-note); color: var(--color-ink-soft); }
+.later.noticed { background: var(--color-mark); color: var(--color-ink); }
+
+/* 三栏 */
+.columns { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--width-progress) minmax(0, 1fr) var(--width-results); }
+.columns > section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.columns > section + section { border-left: var(--line-thin) solid var(--color-line); }
+.progress .scroll { padding: var(--space-4) 0 var(--space-4) var(--space-4); }
+.progress h2, .progress .chapter { font-size: var(--text-body); font-weight: var(--weight-strong); }
+.progress .chapter { margin-bottom: var(--space-1); }
+.steps { margin-bottom: var(--space-4); }
+.step { width: 100%; padding: 0; display: flex; gap: var(--space-2); border: 0; background: none; text-align: left; }
+.step .body { flex: 1; padding: var(--space-2) var(--space-3) var(--space-2) var(--space-1); }
+.step:hover .body { background: var(--color-ground); }
+.step[aria-current] .body { background: var(--color-paper); }
+.step .title { display: block; line-height: var(--leading-tight); }
+.step .state, .step .more { font-size: var(--text-small); }
+.chapters-later { border-top: var(--line-thin) solid var(--color-line); padding-top: var(--space-3); margin-right: var(--space-3); color: var(--color-ink-soft); }
+.chapters-later li { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--text-note); line-height: var(--leading-read); }
+.chapters-later span { font-size: var(--text-small); }
+
+/* 中栏：像会议纪要，时间、谁、说了什么 */
+.pane-head { flex: none; min-height: var(--size-toolbar); padding: var(--space-2) var(--space-4); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-bottom: var(--line-thin) solid var(--color-line); }
+.pane-head h2 { font-size: var(--text-body); line-height: var(--leading-tight); }
+.minutes { max-width: var(--width-reading); padding: var(--space-4); }
+.minutes li { display: grid; grid-template-columns: var(--size-time) minmax(0, 1fr); gap: var(--space-2); margin-bottom: var(--space-4); }
+.minutes time { padding-top: var(--line-thick); font-size: var(--text-small); color: var(--color-ink-soft); }
+.minutes .who { font-size: var(--text-note); font-weight: var(--weight-strong); }
+.minutes .said { font-size: var(--text-read); line-height: var(--leading-read); }
+.minutes .big { font-size: var(--text-title); }
+.minutes .after { margin-top: var(--space-2); }
+.minutes .record { font-size: var(--text-note); color: var(--color-ink-soft); }
+.working { padding: var(--space-3); background: var(--color-working-wash); }
+.working p { font-weight: var(--weight-strong); color: var(--color-working); }
+.working progress { display: block; width: 100%; height: var(--space-1); margin-top: var(--space-2); appearance: none; border: 0; background: var(--color-paper); }
+.working progress::-webkit-progress-bar { background: var(--color-paper); }
+.working progress::-webkit-progress-value { background: var(--color-working); }
+.working progress::-moz-progress-bar { background: var(--color-working); }
+.composer { flex: none; align-items: center; padding: var(--space-3) var(--space-4); display: flex; gap: var(--space-2); border-top: var(--line-thin) solid var(--color-line); }
+.field { flex: 1; min-width: 0; min-height: var(--size-control); padding: 0 var(--space-3); border: var(--line-thin) solid var(--color-line-strong); border-radius: var(--radius-control); background: var(--color-paper); }
+.field::placeholder { color: var(--color-ink-soft); opacity: 1; }
+
+/* 右栏：成果和待办 */
+.results { background: var(--color-surface); }
+.results .scroll { padding: 0 var(--space-4) var(--space-4); }
+.results h3 { padding: var(--space-4) 0 var(--space-2); font-size: var(--text-body); }
+.trust { width: var(--size-icon); height: var(--size-icon); vertical-align: baseline; }
+.legend { flex: none; padding: var(--space-2) var(--space-4); display: flex; flex-wrap: wrap; gap: 0 var(--space-3); border-top: var(--line-thin) solid var(--color-line); font-size: var(--text-small); color: var(--color-ink-soft); }
+.legend .trust { margin-right: var(--space-1); color: var(--color-ink); }
+.sheet { background: var(--color-paper); border: var(--line-thin) solid var(--color-line); }
+.fact { display: grid; grid-template-columns: var(--size-icon) minmax(0, 1fr) auto; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); }
+.fact + .fact { border-top: var(--line-thin) solid var(--color-line); }
+.fact .trust { align-self: center; }
+.fact .value { font-weight: var(--weight-strong); text-align: right; }
+.fact .from { grid-column: 2 / -1; font-size: var(--text-small); color: var(--color-ink-soft); }
+.other-results li { padding: var(--space-2) 0; display: flex; justify-content: space-between; gap: var(--space-3); border-top: var(--line-thin) solid var(--color-line); }
+
+/* 云线：图纸上圈出改动的画法，这里圈出受新版影响的地方 */
+.cloud { position: relative; margin: var(--space-3) 0; }
+.cloud::after {
+  content: ""; position: absolute; inset: calc(var(--space-2) * -1); pointer-events: none; background: var(--color-accent);
+  -webkit-mask-box-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M6 6a7 7 0 0 1 12 0a7 7 0 0 1 12 0a7 7 0 0 1 12 0a7 7 0 0 1 0 12a7 7 0 0 1 0 12a7 7 0 0 1 0 12a7 7 0 0 1-12 0a7 7 0 0 1-12 0a7 7 0 0 1-12 0a7 7 0 0 1 0-12a7 7 0 0 1 0-12a7 7 0 0 1 0-12z'/%3E%3C/svg%3E") 18 / var(--size-cloud) / 0 round;
+}
+
+/* 问题 */
+.question { padding: var(--space-4); background: var(--color-paper); border: var(--line-thin) solid var(--color-line); border-top: var(--line-thick) solid var(--color-accent); }
+.question legend, .question h3 { padding: 0; font-size: var(--text-read); font-weight: var(--weight-strong); }
+.choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--space-2); padding: var(--space-2) 0; }
+.choice input { margin: var(--space-1) 0 0; accent-color: var(--color-accent); }
+.choice .why { grid-column: 2; font-size: var(--text-note); color: var(--color-ink-soft); }
+.question .effect { margin: var(--space-2) 0 var(--space-3); font-size: var(--text-note); }
+
+/* 确认卡：照图纸的图签排，一格一件事，最下面签字 */
+.confirm { margin-top: var(--space-4); background: var(--color-paper); border: var(--line-thick) solid var(--color-ink); border-radius: var(--radius-sheet); }
+.confirm-title { display: flex; justify-content: space-between; border-bottom: var(--line-thick) solid var(--color-ink); }
+.confirm-title > div { padding: var(--space-3); }
+.confirm-title h3 { padding: 0; font-size: var(--text-title); line-height: var(--leading-tight); }
+.confirm-title .version { flex: none; display: flex; align-items: center; border-left: var(--line-thin) solid var(--color-ink); font-weight: var(--weight-strong); }
+.confirm dl > div { display: grid; grid-template-columns: var(--size-label) minmax(0, 1fr); border-bottom: var(--line-thin) solid var(--color-line); }
+.confirm dt { padding: var(--space-3) 0 var(--space-3) var(--space-3); font-size: var(--text-note); color: var(--color-ink-soft); }
+.confirm dd { padding: var(--space-3); font-size: var(--text-note); line-height: var(--leading-body); }
+.confirm dd li + li, .confirm dd p + p, .confirm dd p + ul { margin-top: var(--space-2); }
+.confirm .point { display: grid; grid-template-columns: var(--size-icon) minmax(0, 1fr); gap: 0 var(--space-2); }
+.confirm .point .trust { margin-top: var(--space-1); }
+.confirm .point .from { display: block; font-size: var(--text-small); color: var(--color-ink-soft); }
+.confirm del { color: var(--color-ink-soft); }
+.confirm ins { text-decoration: none; }
+.must { color: var(--color-accent-ink); font-weight: var(--weight-strong); }
+.sign { padding: var(--space-3); background: var(--color-surface); border-top: var(--line-thick) solid var(--color-ink); }
+.sign p { margin-bottom: var(--space-2); font-size: var(--text-note); }
+.results .scroll > :first-child:not(h3) { margin-top: var(--space-4); }
+.first { padding: var(--space-3); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); background: var(--color-accent-wash); border: var(--line-thin) solid var(--color-accent); }
+
+/* 新旧两版对照 */
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin: var(--space-3) 0; }
+.compare figure { padding: var(--space-3); background: var(--color-paper); border: var(--line-thin) solid var(--color-line); }
+.compare figcaption { margin-bottom: var(--space-2); font-size: var(--text-note); font-weight: var(--weight-strong); }
+.compare p { font-size: var(--text-note); line-height: var(--leading-read); }
+.compare .link { margin-top: var(--space-2); font-size: var(--text-note); }
+
+/* 资料和原文 */
+.library { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--width-materials) minmax(0, 1fr); }
+.library > section { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.library > section + section { border-left: var(--line-thin) solid var(--color-line); }
+.search { flex: none; padding: var(--space-3) var(--space-4); display: flex; gap: var(--space-2); border-bottom: var(--line-thin) solid var(--color-line); }
+.material { width: 100%; padding: var(--space-2) var(--space-4); border: 0; border-bottom: var(--line-thin) solid var(--color-line); background: none; text-align: left; }
+.material:hover, .hit:hover { background: var(--color-ground); }
+.material[aria-current], .hit[aria-current] { background: var(--color-select); }
+.material .file, .hits .file { display: block; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.material .about { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-small); color: var(--color-ink-soft); }
+.material .about .attention { color: var(--color-ink); font-weight: var(--weight-strong); }
+.material .about .reading { color: var(--color-working); font-weight: var(--weight-strong); }
+.hits { padding: var(--space-3) 0 var(--space-2); border-bottom: var(--line-thin) solid var(--color-line); }
+.hits .file { padding: 0 var(--space-4) var(--space-1); }
+.hit { width: 100%; padding: var(--space-2) var(--space-4); display: grid; grid-template-columns: var(--size-label) minmax(0, 1fr); gap: var(--space-2); border: 0; background: none; text-align: left; font-size: var(--text-note); }
+.hit .where { color: var(--color-ink-soft); }
+.unsearched { padding: var(--space-3) var(--space-4) var(--space-4); font-size: var(--text-note); }
+.found { padding: var(--space-3) var(--space-4) 0; font-size: var(--text-note); }
+.unsearched li { margin-top: var(--space-2); }
+.viewer-tools { flex: none; min-height: var(--size-toolbar); padding: var(--space-2) var(--space-4); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); border-bottom: var(--line-thin) solid var(--color-line); }
+.viewer-tools .button { padding: 0 var(--space-2); }
+.toggle { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-note); }
+.toggle input { margin: 0; accent-color: var(--color-ink); }
+.message { flex: none; padding: var(--space-3) var(--space-4); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); background: var(--color-accent-wash); border-bottom: var(--line-thin) solid var(--color-accent); }
+.message.plain { background: var(--color-ground); border-color: var(--color-line); }
+.desk { background: var(--color-ground); padding: var(--space-5); }
+.document { max-width: var(--width-sheet); margin: 0 auto; padding: var(--space-7); background: var(--color-paper); border: var(--line-thin) solid var(--color-line); font-family: var(--font-document); font-size: var(--text-read); line-height: var(--leading-read); }
+.document h2 { margin-bottom: var(--space-4); font-size: var(--text-title); text-align: center; }
+.document h3 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-read); }
+.document p { padding: var(--line-thick) var(--space-2); }
+.document .cited { box-shadow: inset var(--line-thick) 0 var(--color-ink); }
+.document .folio { margin-top: var(--space-6); text-align: center; font-size: var(--text-note); }
+.document.text { font-family: var(--font-ui); }
+.document.scan { padding: var(--space-3); }
+.document.scan svg { display: block; width: 100%; height: auto; }
+.empty { max-width: var(--width-form); padding: var(--space-7); }
+.empty h2 { font-size: var(--text-title); }
+.empty p, .empty ol { margin: var(--space-2) 0 var(--space-4); font-size: var(--text-read); line-height: var(--leading-read); }
+
+/* 新建向导：答完的一步收成一行，留在上面可以改 */
+.wizard { max-width: var(--width-form); margin-top: var(--space-5); }
+.wizard > li { padding: var(--space-4) 0; border-top: var(--line-thin) solid var(--color-line); }
+.wizard h2 { font-size: var(--text-title); line-height: var(--leading-tight); }
+.wizard .waiting h2 { color: var(--color-ink-soft); font-weight: var(--weight-normal); }
+.wizard .answered { display: flex; align-items: baseline; gap: var(--space-4); }
+.wizard .answered h2 { flex: none; font-size: var(--text-body); font-weight: var(--weight-normal); color: var(--color-ink-soft); }
+.wizard .answered .link { margin-left: auto; }
+.type { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 var(--space-3); padding: var(--space-3) 0; }
+.type + .type { border-top: var(--line-thin) solid var(--color-line); }
+.type input { margin: var(--space-1) 0 0; accent-color: var(--color-accent); }
+.type .about { grid-column: 2 / -1; font-size: var(--text-note); color: var(--color-ink-soft); }
+.type.absent { color: var(--color-ink-soft); }
+.wizard .field { display: block; width: 100%; margin: var(--space-2) 0; }
+.wizard .buttons { margin-top: var(--space-4); }
+.missing { color: var(--color-accent-ink); font-weight: var(--weight-strong); }
+.place { margin: var(--space-3) 0; padding: var(--space-3); display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); background: var(--color-paper); border: var(--line-thin) solid var(--color-line); }
+.definitions { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-5); }
+.wizard .definitions { margin-top: var(--space-3); }
+.definitions dt { font-weight: var(--weight-strong); }
+
+/* 导入前核对 */
+.import { max-width: var(--width-table); }
+.import .table { table-layout: fixed; }
+.import .table td { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
+.import .table td:first-child { padding-left: 0; }
+.import .table th:nth-child(1) { width: 32%; }
+.import .table th:nth-child(2) { width: 18%; }
+.import .table th:nth-child(3) { width: 12%; }
+.import h2 { margin-top: var(--space-5); font-size: var(--text-title); }
+.import .skipped { margin-top: var(--space-5); }
+.import h2 + p { color: var(--color-ink-soft); }
+.import .ask { margin-top: 0; padding: var(--space-4); background: var(--color-paper); border: var(--line-thin) solid var(--color-line); border-top: var(--line-thick) solid var(--color-accent); }
+.import .ask h2 { margin-top: 0; }
+.import .ask .choice { padding-bottom: 0; }
+.page-foot { flex: none; padding: var(--space-3) var(--space-7); display: flex; align-items: center; gap: var(--space-4); background: var(--color-paper); border-top: var(--line-thin) solid var(--color-line); }
+
+/* 设置 */
+.settings { max-width: var(--width-table); }
+.settings > section { display: grid; grid-template-columns: var(--width-progress) minmax(0, var(--width-reading)); gap: var(--space-5); padding: var(--space-5) 0; border-top: var(--line-thin) solid var(--color-line); }
+.settings h1 { margin-bottom: var(--space-5); }
+.settings ul + p { margin-top: var(--space-4); }
+.settings h2 { font-size: var(--text-title); line-height: var(--leading-tight); }
+.settings h3 { margin-top: var(--space-4); font-size: var(--text-body); }
+.settings p { font-size: var(--text-read); line-height: var(--leading-read); }
+.settings .place p { font-size: var(--text-body); line-height: var(--leading-body); }
+.settings .buttons { margin-top: var(--space-3); }
+.dots { padding-left: var(--space-4); list-style: square; font-size: var(--text-read); line-height: var(--leading-read); }
+
+/* 打不开 */
+.stop { flex: 1; min-height: 0; overflow-y: auto; display: grid; place-items: center; padding: var(--space-6); }
+.stop > div { max-width: var(--width-form); padding: var(--space-6); background: var(--color-paper); border: var(--line-thin) solid var(--color-line); box-shadow: var(--shadow-dialog); }
+.stop h1 { font-size: var(--text-page); line-height: var(--leading-tight); }
+.stop p, .stop dl { margin-top: var(--space-4); font-size: var(--text-read); line-height: var(--leading-read); }
+.stop .buttons { margin-top: var(--space-5); }
+</style>
+</head>
+<body>
+
+<svg class="signs" aria-hidden="true">
+  <symbol id="trust-yes" viewBox="0 0 12 12"><path d="M1.5 6.5 4.5 9.5 10.5 2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="trust-based" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor"/></symbol>
+  <symbol id="trust-guess" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M6 1.6a4.4 4.4 0 0 0 0 8.8z" fill="currentColor"/></symbol>
+  <symbol id="trust-none" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.4" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+</svg>
+
+<nav class="mock-bar" aria-label="样稿切换">
+  <label for="mock-screen">样稿画面</label>
+  <select id="mock-screen"></select>
+  <button id="mock-back" type="button">上一个</button>
+  <button id="mock-next" type="button">下一个</button>
+  <span class="caption" id="mock-caption"></span>
+</nav>
+
+<div class="window">
+  <div class="titlebar" aria-hidden="true">
+    <span>KI Arch</span>
+    <span>
+      <svg viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor"/></svg>
+      <svg viewBox="0 0 12 12"><path d="M1.5 1.5h9v9h-9z" fill="none" stroke="currentColor"/></svg>
+      <svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1 1 11" stroke="currentColor"/></svg>
+    </span>
+  </div>
+  <div id="app"></div>
+</div>
+
+<script>
+// ---------- 反复用到的小块 ----------
+const go = (hash, text, className = 'link') => `<button type="button" class="${className}" data-go="${hash}">${text}</button>`;
+const later = (text, className = 'button') => `<button type="button" class="${className}" data-later>${text}</button>`;
+const state = name => `<span class="state ${name}">${name}</span>`;
+
+const TRUST = {'✔': ['yes', '你确认过'], '●': ['based', '有依据'], '◐': ['guess', '推断'], '○': ['none', '缺资料']};
+const trust = sign => `<svg class="trust" role="img" aria-label="${TRUST[sign][1]}"><use href="#trust-${TRUST[sign][0]}"/></svg>`;
+const legend = `<p class="legend" aria-label="可信度"><span>可信度</span>${Object.keys(TRUST).map(sign =>
+  `<span><svg class="trust" aria-hidden="true"><use href="#trust-${TRUST[sign][0]}"/></svg>${TRUST[sign][1]}</span>`).join('')}</p>`;
+
+// 出处：资料名加页，点了到那一页
+const SOURCES = {
+  plan3: '规划条件通知书.pdf 第 3 页', survey1: '现状测绘图.pdf 第 1 页', brief4: '甲方需求说明.docx 第 4 段',
+  brief5: '甲方需求说明.docx 第 5 段', kickoff3: '启动会纪要.docx 第 3 段', kickoff6: '启动会纪要.docx 第 6 段',
+  night: '周边停车调查.xlsx 表“夜间”', old31: '旧方案汇报.pptx 第 31 页',
+};
+const source = (key, page = key) => go(page === 'survey1' ? '资料-扫描件' : `原文-${page}`, SOURCES[key]);
+const fact = ([sign, label, value, from]) => `<li class="fact">${trust(sign)}<span>${label}</span><span class="value">${value}</span><span class="from">${from}</span></li>`;
+const facts = rows => rows.map(fact).join('');
+const point = ([sign, text, from]) => `<li class="point">${trust(sign)}<span>${text}<span class="from">${from}</span></span></li>`;
+
+// ---------- 左边导航 ----------
+const PROJECTS = [
+  {name: '城南停车楼', state: '等你', doing: '停车位按多少个算？还有 1 张确认卡', when: '今天 10:42', count: '等你 2'},
+  {name: '河湾小学扩建', state: '需要重看', doing: '现状测绘图有了新版，影响“整理资料”', when: '今天 09:15', count: '重看 1'},
+  {name: '老街片区', state: '停下了', doing: '网络断了，停在“整理资料”。写到一半的草稿还在', when: '昨天 17:30'},
+  {name: '市场改造', state: '已退回', doing: '你退回了“写结论”：分期没有写清', when: '12 月 27 日', child: true},
+  {name: '北桥办公楼', state: '做完了', doing: '结论已在 12 月 22 日确认', when: '12 月 22 日'},
+  {name: '滨江展馆', state: '还没做', doing: '还没有导入资料', when: '12 月 21 日'},
+];
+const SINGLE = ['K-Site 场地', 'K-Design 设计', 'K-Model 建模', 'K-Draw 图纸', 'K-Render 效果图', 'K-Deck 汇报', 'K-Check 校核'];
+const FLOW = '项目页-等你';
+
+const countOf = (item, here, count) => {
+  const text = item.name === here ? count ?? item.count : item.count;
+  return text ? `<span class="count">${text}</span>` : '';
+};
+// count 是这个画面里当前项目的待办，不写就用上面的
+const sidebar = (here, count) => `<nav class="sidebar" aria-label="导航">
+  <h2 id="nav-projects">项目</h2>
+  <ul aria-labelledby="nav-projects">
+    <li><button type="button" class="nav-item" data-go="项目列表" ${here === '项目列表' ? 'aria-current="page"' : ''}>全部项目</button></li>
+    ${PROJECTS.map(item => `<li><button type="button" class="nav-item ${item.child ? 'child' : ''}" data-go="${FLOW}" ${here === item.name ? 'aria-current="page"' : ''}>
+      ${item.name}${countOf(item, here, count)}</button></li>`).join('')}
+  </ul>
+  <h2 id="nav-single">单独做一件事</h2>
+  <ul aria-labelledby="nav-single">${SINGLE.map(name => `<li class="nav-item absent">${name}<span>还没接入</span></li>`).join('')}</ul>
+  <div class="bottom"><button type="button" class="nav-item" data-go="设置" ${here === '设置' ? 'aria-current="page"' : ''}>设置</button></div>
+</nav>`;
+const shell = (here, main, count) => `<div class="app">${sidebar(here, count)}<main class="main">${main}</main></div>`;
+
+// ---------- 项目列表 ----------
+const projectList = () => shell('项目列表', `<div class="scroll page">
+  <div class="page-head">
+    <h1 tabindex="-1">项目</h1>
+    <div class="buttons">${go(FLOW, '打开示例项目', 'button')}${go('新建向导-1选类型', '新建项目', 'button primary')}</div>
+  </div>
+  <table class="table projects">
+    <thead><tr><th>名称</th><th>进度</th><th>现在的情况</th><th>最近改动</th></tr></thead>
+    <tbody>${PROJECTS.map(item => `<tr class="${item.child ? 'child' : ''}">
+      <td>${go(FLOW, item.name, 'link name')}<div class="small soft">试用项目${item.child ? '，属于老街片区' : ''}</div></td>
+      <td><span class="with-rail"><span class="rail ${item.state}"></span>${state(item.state)}</span></td>
+      <td>${item.doing}</td><td class="when">${item.when}</td></tr>`).join('')}</tbody>
+  </table></div>`);
+
+// ---------- 新建向导 ----------
+const TYPES = [
+  ['试用项目', '导入资料、按页查原文，看看流程长什么样。以后不能变成标准项目', true],
+  ['K-Project 标准项目', '单个建筑或地块，从立项、任务书一直做到方案和汇报'],
+  ['K-Urban 城市设计', '一个片区，里面有多个地块或多个项目。含城市更新'],
+  ['K-Talk 前期沟通', '还没立项，先和甲方谈需求、服务范围和费用'],
+];
+const answered = (title, value, hash) => `<li class="answered"><h2>${title}</h2><strong>${value}</strong>${go(hash, `修改<span class="sr-only">${title}</span>`)}</li>`;
+const waiting = title => `<li class="waiting"><h2>${title}</h2></li>`;
+const wizard = steps => shell('项目列表', `<div class="scroll page"><h1 tabindex="-1">新建项目</h1><ol class="wizard">${steps}</ol></div>`);
+
+const wizardType = () => wizard(`<li><h2 id="type">1　选类型</h2>
+    <div role="radiogroup" aria-labelledby="type">${TYPES.map(([name, about, ready]) => ready
+      ? `<label class="type"><input type="radio" name="type" checked><strong>${name}</strong><span></span><span class="about">${about}</span></label>`
+      : `<div class="type absent"><input type="radio" disabled aria-label="${name}，还没接入"><span>${name}</span><span class="small">还没接入</span><span class="about">${about}</span></div>`).join('')}</div>
+    <div class="buttons">${go('新建向导-2起名字', '下一步', 'button primary')}${go('项目列表', '取消', 'button')}</div></li>
+  ${waiting('2　起名字')}${waiting('3　选文件夹')}`);
+
+const wizardName = () => wizard(`${answered('1　类型', '试用项目', '新建向导-1选类型')}
+  <li><h2><label for="project-name">2　起名字</label></h2>
+    <input class="field" id="project-name" value="城南停车楼" aria-describedby="name-missing">
+    <p class="note soft">写平时怎么叫它，以后可以改。</p>
+    <p class="missing" id="name-missing" role="alert"></p>
+    <div class="buttons"><button type="button" class="button primary" id="name-next">下一步</button>${go('新建向导-1选类型', '上一步', 'button')}</div></li>
+  ${waiting('3　选文件夹')}`);
+
+const wizardFolder = () => wizard(`${answered('1　类型', '试用项目', '新建向导-1选类型')}${answered('2　名字', '城南停车楼', '新建向导-2起名字')}
+  <li><h2>3　选文件夹</h2>
+    <div class="place"><div><strong>城南停车楼</strong><div class="note soft">D 盘 › 事务所项目</div></div><button type="button" class="button">换一个文件夹</button></div>
+    <p>会在里面新建三个文件夹，里面已有的文件不动：</p>
+    <dl class="definitions">
+      <dt>项目资料</dt><dd>导入的资料复制到这里，原来的文件不动</dd>
+      <dt>工作文件</dt><dd>做到一半的东西</dd>
+      <dt>成果输出</dt><dd>导出的任务书和表格</dd>
+    </dl>
+    <div class="buttons">${go('导入前核对', '建好，去导入资料', 'button primary')}${go('新建向导-2起名字', '上一步', 'button')}</div></li>`);
+
+// ---------- 项目页：抬头和左栏 ----------
+const projectHead = tab => `<header class="project-head">
+  <div><h1 tabindex="-1">城南停车楼</h1><div class="small soft">试用项目</div></div>
+  <div class="tabs">
+    <button type="button" data-go="${FLOW}" ${tab === '流程' ? 'aria-current="page"' : ''}>流程</button>
+    <button type="button" data-go="资料和原文" ${tab === '资料' ? 'aria-current="page"' : ''}>资料 10</button>
+  </div>
+  ${tab === '流程' ? '<p class="later" role="status">现在只能看。开始、回答、确认、退回和修改，第 3 步接上</p>' : ''}
+</header>`;
+
+const LATER_CHAPTERS = ['03 场地研究', '04 案例研究', '05 概念方案', '06 方案深化', '07 展示', '08 交付归档'];
+const step = ([title, status, more, here]) => `<li><button type="button" class="step" data-later ${here ? 'aria-current="step"' : ''}>
+  <span class="rail ${status}"></span><span class="body"><span class="title">${title}</span>${state(status)}${more ? `<span class="more soft">　${more}</span>` : ''}</span></button></li>`;
+const progress = chapters => `<section class="progress" aria-label="进度"><div class="scroll">
+  ${chapters.map(([title, steps]) => `<h2 class="chapter">${title}</h2><ol class="steps">${steps.map(step).join('')}</ol>`).join('')}
+  <ul class="chapters-later">${LATER_CHAPTERS.map(name => `<li>${name}<span>还没接入</span></li>`).join('')}</ul>
+</div></section>`;
+
+const said = (time, who, text) => `<li><time>${time}</time><div><div class="who">${who}</div><div class="said">${text}</div></div></li>`;
+const record = (time, text) => `<li><time>${time}</time><div class="record">${text}</div></li>`;
+const talk = (title, status, button, entries, hint) => `<section aria-label="对话">
+  <div class="pane-head"><h2>${title}　${state(status)}</h2><div class="buttons">${button}</div></div>
+  <div class="scroll" data-latest><ol class="minutes">${entries}</ol></div>
+  <div class="composer"><input class="field" aria-label="给 GPT 留言" placeholder="${hint}">${later('发送')}</div>
+</section>`;
+const results = (title, body, buttons = '') => `<section class="results" aria-label="成果和待办">
+  <div class="pane-head"><h2>${title}</h2><div class="buttons">${buttons}</div></div>
+  <div class="scroll">${body}</div>${legend}</section>`;
+const project = (columns, count) => shell('城南停车楼', `${projectHead('流程')}<div class="columns">${columns}</div>`, count);
+
+// ---------- 立项测算的内容 ----------
+const FROM_PLAN = page => [
+  ['●', '容积率上限', '2.5', source('plan3', page)],
+  ['●', '建筑高度', '不超过 24 米', source('plan3', page)],
+  ['●', '公共停车位', '不少于 300 个', source('plan3', page)],
+];
+const OTHERS = [
+  ['●', '用地面积', '6,240 平方米', source('survey1')],
+  ['✔', '服务范围', '做到方案设计', source('kickoff3')],
+  ['●', '晚上停在路边的车', '186 辆', source('night')],
+  ['◐', '每个车位的造价', '约 9 到 12 万元', `按 ${source('old31')} 推算`],
+  ['○', '车位月租', '不知道', '还没有资料。需要周边两三个停车场的价格'],
+];
+const otherResults = items => `<h3>其他成果</h3><ul class="other-results">${items.map(([name, more]) =>
+  `<li>${later(name, 'link')}<span class="soft small">${more}</span></li>`).join('')}</ul>`;
+
+// ---------- 项目页：正常 ----------
+const flowNormal = () => project(progress([
+    ['01 立项', [['整理资料', '做完了', '第 1 版'], ['相关方与机会结论', '做完了', '第 1 版'], ['确认：机会与服务范围', '做完了', '12 月 20 日']]],
+    ['02 任务书', [['使用要求与立项测算', '正在做', '', true], ['设计任务书', '还没做'], ['确认：设计任务书', '还没做']]],
+  ])
+  + talk('使用要求与立项测算', '正在做', later('停止'),
+    said('10:05', '你', '开始做 02 任务书。读 7 份资料。这次先不算车位月租，还没有价格。')
+    + record('10:06', '打开了上一步的结论，第 1 版')
+    + said('10:12', 'GPT', '规划条件里能用的三个数已经写进右边的表：容积率、建筑高度和公共停车位下限，都在第 3 页。')
+    + record('10:18', '读完 甲方需求说明.docx、启动会纪要.docx、周边停车调查.xlsx')
+    + said('10:24', 'GPT', '造价只在旧方案汇报里找到一个总数，我按车位数折算，先标成“推断”。接着看交通影响评价，核对出入口的位置。')
+    + `<li><time>10:26</time><div class="working"><p>正在读 交通影响评价.pdf 第 18 页，共 46 页</p><progress max="46" value="18" aria-label="读到第 18 页，共 46 页"></progress></div></li>`,
+    '补充一句，GPT 接着做时会用上')
+  + results('立项测算　草稿', `<ul class="sheet">${facts([...FROM_PLAN('plan3'), ...OTHERS])}</ul>
+    ${otherResults([['机会与服务范围', '第 1 版，已确认'], ['资料清单', '第 1 版']])}`, later('修改')), '');
+
+// ---------- 确认卡 ----------
+const count = (name, n) => `<span class="${name === '必须改' && n ? 'must' : ''}">${name} ${n}</span>`;
+const confirmCard = ({title, version, conclusions, skipped, review, open, replaces, sign}) => `<article class="confirm" aria-label="确认卡：${title}">
+  <div class="confirm-title"><div><div class="small soft">请你确认</div><h3>${title}</h3></div><div class="version">第 ${version} 版</div></div>
+  <dl>
+    <div><dt>结论</dt><dd><ul>${conclusions.map(point).join('')}</ul></dd></div>
+    <div><dt>跳过了</dt><dd>${skipped}</dd></div>
+    <div><dt>独立复核</dt><dd><p>${['必须改', '建议改', '提醒'].map(name => count(name, review.filter(item => item[0] === name).length)).join('　')}</p>
+      <ul>${review.map(([kind, text]) => `<li><strong>${kind}</strong>　${text}</li>`).join('')}</ul></dd></div>
+    <div><dt>还没解决</dt><dd><ul>${open.map(text => `<li>${text}</li>`).join('')}</ul></dd></div>
+    <div><dt>会替换</dt><dd>${replaces}</dd></div>
+  </dl>
+  <div class="sign">${sign}</div>
+</article>`;
+
+const CHANCE = {
+  title: '机会与服务范围', version: 2,
+  conclusions: [
+    ['●', '值得做。晚上有 186 辆车停在路边，周边没有公共停车场。', source('night')],
+    ['●', '停车楼的首层加约 600 平方米商铺。', source('brief5')],
+    ['✔', '服务做到方案设计，不含施工图。', source('kickoff3')],
+  ],
+  skipped: '<p>“现状使用问题”没有做。你在 12 月 18 日写的原因：地块是空地，没有现状建筑。</p>',
+  review: [
+    ['建议改', '调查只做了一个晚上，结论前面最好写明，或补一个周末。'],
+    ['建议改', '商铺由谁经营没有写。'],
+    ['提醒', '服务范围和启动会上说的一致。'],
+  ],
+  open: ['规划条件还是征求意见稿，等正式文件。', '商铺面积等甲方书面确认。'],
+  replaces: `<p>项目主线里的“服务范围”，12 月 20 日确认的第 1 版。</p>
+    <p><span class="soft">原来　</span><del>只做停车楼，做到方案设计。</del></p>
+    <p><span class="soft">换成　</span><ins>停车楼加首层约 600 平方米商铺，做到方案设计。</ins></p>`,
+  sign: `<p>只有负责人能确认。你是负责人。</p><div class="buttons">${later('确认第 2 版', 'button primary')}${later('退回并写原因')}${later('打开全文')}</div>`,
+};
+
+// ---------- 项目页：等你 ----------
+const option = (name, text, why, checked) => `<label class="choice"><input type="radio" name="${name}" ${checked ? 'checked' : ''}><span>${text}</span><span class="why">${why}</span></label>`;
+const flowWaiting = () => project(progress([
+    ['01 立项', [['整理资料', '做完了', '第 2 版'], ['相关方与机会结论', '做完了', '第 2 版'], ['确认：机会与服务范围', '等你', '第 2 版']]],
+    ['02 任务书', [['使用要求与立项测算', '等你', '1 个问题', true], ['设计任务书', '还没做'], ['确认：设计任务书', '还没做']]],
+  ])
+  + talk('使用要求与立项测算', '等你', '',
+    said('10:24', 'GPT', '造价只在旧方案汇报里找到一个总数，我按车位数折算，先标成“推断”。')
+    + record('10:33', '读完 交通影响评价.pdf，共 46 页')
+    + said('10:36', 'GPT', `停车位的数量，两份资料说的不一样：<br>${source('brief4')} 写 320 个。<br>${source('kickoff6')} 记着甲方口头说最好做到 400 个。`)
+    + said('10:38', 'GPT', '这个数决定层数和投资，我不能替你定。问题放在右边，你答完我接着做。')
+    + record('10:40', '“机会与服务范围”第 2 版复核完了，等你确认')
+    + record('10:42', '停在这里，草稿已存好'),
+    '也可以直接在这里回答')
+  + results('等你处理　2 件', `<fieldset class="question"><legend class="sr-only">停车位按多少个算？</legend>
+      <h3 aria-hidden="true">停车位按多少个算？</h3>
+      ${option('spaces', '320 个', `甲方书面要求，${source('brief4')}`)}
+      ${option('spaces', '400 个', `会上口头提的，${source('kickoff6')}`)}
+      ${option('spaces', '先按 320 个做，再附一份 400 个的对比', '多做一张测算表')}
+      <p class="effect"><strong>影响</strong>　按 400 个算，大约要多一层，投资多 700 到 1,000 万元。${trust('◐')} 推断</p>
+      <div class="buttons">${later('就按这个', 'button primary')}${later('我来写')}</div>
+    </fieldset>${confirmCard(CHANCE)}`));
+
+// ---------- 项目页：等你，但要先确认前面的 ----------
+const BRIEF = {
+  title: '设计任务书', version: 2,
+  conclusions: [
+    ['✔', '停车位 320 个。', `你在 12 月 29 日的回答，依据 ${source('brief4')}`],
+    ['◐', '地上 4 层，总建筑面积约 12,000 平方米。', `按 ${source('old31')} 的单车位面积推算`],
+    ['◐', '投资约 3,000 到 4,000 万元。', `按 ${source('old31')} 推算`],
+  ],
+  skipped: '<p>前面的“现状使用问题”没有做：地块是空地，没有现状建筑。</p>',
+  review: [
+    ['必须改', '充电车位的数量没有写。规划条件要求不少于一成，按 320 个算是 32 个。GPT 改过一次，还是没写。'],
+    ['建议改', '投资没有说明包不包括商铺装修。'],
+  ],
+  open: ['规划条件还是征求意见稿，等正式文件。', '车位月租还没有资料，没算收入。'],
+  replaces: '<p>没有。项目主线里的“任务要求”现在是空的，确认后第一次写入。</p>',
+  sign: `<p class="must">现在不能确认。任务书用到了“机会与服务范围”，要先确认那一张。</p>
+    <div class="buttons"><button type="button" class="button" disabled>确认第 2 版</button>${later('退回并写原因')}${later('打开全文')}</div>`,
+};
+const flowBlocked = () => project(progress([
+    ['01 立项', [['整理资料', '做完了', '第 2 版'], ['相关方与机会结论', '做完了', '第 2 版'], ['确认：机会与服务范围', '等你', '第 2 版']]],
+    ['02 任务书', [['使用要求与立项测算', '做完了', '第 1 版'], ['设计任务书', '做完了', '第 2 版', true], ['确认：设计任务书', '等你', '先确认前一张']]],
+  ])
+  + talk('设计任务书', '做完了', '',
+    said('14:10', 'GPT', '任务书第 1 版写好了：停车位 320 个，地上 4 层，投资是推算的区间。')
+    + record('14:18', '独立复核提了 1 条必须改、1 条建议改，已自动退给 GPT 改一次')
+    + said('14:31', 'GPT', '第 2 版改了投资的口径。充电车位我没有找到甲方的要求，不敢直接写数，留给你定。')
+    + record('14:40', '再复核一次，还有 1 条必须改')
+    + record('14:41', '停在这里，等你确认两张卡：先“机会与服务范围”，再“设计任务书”'),
+    '说说要改什么')
+  + results('等你处理　2 件', `<div class="first"><div><strong>先确认：机会与服务范围　第 2 版</strong><div class="note">下面的任务书用到了它，它没确认，任务书就不能确认</div></div>${go('项目页-等你', '去确认', 'button primary')}</div>${confirmCard(BRIEF)}`));
+
+// ---------- 项目页：需要重看 ----------
+const flowStale = () => project(progress([
+    ['01 立项', [['整理资料', '做完了', '第 2 版'], ['相关方与机会结论', '做完了', '第 2 版'], ['确认：机会与服务范围', '做完了', '12 月 29 日']]],
+    ['02 任务书', [['使用要求与立项测算', '需要重看', '3 处', true], ['设计任务书', '还没做', '等上一步看过'], ['确认：设计任务书', '还没做']]],
+  ])
+  + talk('使用要求与立项测算', '需要重看', '',
+    record('12/29', '交回第 1 版，用的是规划条件通知书.pdf 第 1 版')
+    + record('09:02', '你导入了规划条件通知书.pdf 第 2 版，旧的一版还在')
+    + `<li><time>09:02</time><div><h3 class="big">规划条件有了新版，这一步要重看</h3>
+        <p class="said">这一步有 3 处用了旧版的第 3 页，右边已经圈出来。两版的这一页放在下面，你看看有没有变。</p>
+        <div class="compare">
+          <figure><figcaption>第 1 版　第 3 页（这一步用的）</figcaption><p>（二）<mark>容积率</mark>不大于 2.5。</p><p>（四）<mark>建筑高度</mark>不大于 24 米。</p><p>（一）<mark>公共停车位</mark>不少于 300 个。</p>${go('原文-plan3-old', '翻到这一页')}</figure>
+          <figure><figcaption>第 2 版　第 3 页（今天导入的）</figcaption><p>（二）<mark>容积率</mark>不大于 2.2。</p><p>（四）<mark>建筑高度</mark>不大于 24 米。</p><p>（一）<mark>公共停车位</mark>不少于 300 个。</p>${go('原文-plan3-new', '翻到这一页')}</figure>
+        </div>
+        <div class="buttons">${later('让 GPT 按新版改', 'button primary')}${later('看过，不用改')}</div>
+        <p class="note soft after">选“看过，不用改”，成果不变，会记下是你看过的。</p></div></li>`,
+    '说说新版要怎么用')
+  + results('立项测算　第 1 版', `<h3 class="must">这 3 处用了旧版规划条件</h3>
+    <ul class="sheet cloud">${facts(FROM_PLAN('plan3-old'))}</ul>
+    <h3>其余没有受影响</h3><ul class="sheet">${facts([['✔', '停车位', '320 个', source('brief4')], ...OTHERS])}</ul>`, later('修改')), '重看 1');
+
+// ---------- 导入前核对 ----------
+const importRow = (name, folder, size, what) => `<tr><td>${name}</td><td class="soft">${folder}</td><td class="soft">${size}</td><td>${what}</td></tr>`;
+const importTable = rows => `<table class="table"><thead><tr><th>文件</th><th>从哪个文件夹来</th><th>大小</th><th>会怎么处理</th></tr></thead><tbody>${rows}</tbody></table>`;
+const importCheck = () => shell('城南停车楼', `<div class="scroll page"><div class="import">
+  <div class="page-head"><div><h1 tabindex="-1">导入前核对</h1><p>选了 9 份。导入是复制一份到项目文件夹，原来的文件不动。</p></div></div>
+  <fieldset class="ask"><legend class="sr-only">启动会纪要.docx 是新版，还是另一份？</legend>
+    <h2 aria-hidden="true">有 1 份要你定：启动会纪要.docx</h2>
+    <p>项目里已有一份“启动会纪要.docx”，从“会议”文件夹来。这一份从“甲方来件”文件夹来，内容不一样。</p>
+    ${option('same-name', '另存一份，两份都用', '名字改成“启动会纪要（甲方来件）.docx”')}
+    ${option('same-name', '这是新版，替换旧的来用', '存为第 2 版，第 1 版还能翻到')}
+  </fieldset>
+  <h2>新版　1 份</h2><p>名字一样、从同一个文件夹来，内容变了。用到旧版的步骤会提示重看。</p>
+  ${importTable(importRow('规划条件通知书.pdf', '规划局来文', '2.4 MB', '存为第 2 版，第 1 版保留　<button type="button" class="link">改成另存一份</button>'))}
+  <h2>新的　5 份</h2><p>项目里没有。</p>
+  ${importTable([['出入口方案比较.pdf', '规划局来文', '6.1 MB', '导入后可以搜文字'], ['商铺面积回复.docx', '甲方来件', '84 KB', '导入后可以搜文字'],
+    ['车位月租询价.xlsx', '甲方来件', '36 KB', '导入后可以搜文字'], ['地块照片.jpg', '踏勘', '4.8 MB', '只能看图，搜不到文字'],
+    ['首层草图.dwg', '工作底图', '1.9 MB', '只登记，不读里面的内容']].map(row => importRow(...row)).join(''))}
+  <h2>已有　2 份</h2><p>内容和项目里的一模一样，不再导入：甲方需求说明.docx、周边停车调查.xlsx。</p>
+  <p class="note soft skipped">另外跳过了 3 个：2 个 Word 临时文件，1 个快捷方式。</p>
+</div></div>
+<div class="page-foot"><button type="button" class="button primary" id="import-go" disabled>导入 7 份</button>${go('资料和原文', '取消', 'button')}<span id="import-hint">“启动会纪要.docx”还没选怎么处理</span></div>`);
+
+// ---------- 资料和原文 ----------
+const MATERIALS = [
+  {name: '规划条件通知书.pdf', about: 'PDF，12 页', page: 'plan3'},
+  {name: '甲方需求说明.docx', about: 'Word，9 段，第 2 版', page: 'brief4'},
+  {name: '启动会纪要.docx', about: 'Word，14 段', page: 'kickoff6'},
+  {name: '周边停车调查.xlsx', about: 'Excel，3 张表', page: 'night'},
+  {name: '旧方案汇报.pptx', about: 'PPT，36 页', page: 'old31'},
+  {name: '交通影响评价.pdf', about: 'PDF，46 页', page: 'traffic2', status: '<span class="reading">正在读第 18 页</span>'},
+  {name: '投资估算（内部）.xlsx', about: 'Excel，2 张表', page: 'estimate', status: '不给 GPT 看'},
+  {name: '现状测绘图.pdf', about: 'PDF，4 页', status: '扫描件，搜不到文字', page: 'survey1', hash: '资料-扫描件'},
+  {name: '地质初勘报告.pdf', about: 'PDF', status: '<span class="attention">读不了：有密码</span>', page: 'locked', hash: '资料-读不了'},
+  {name: '总平面底图.dwg', about: 'CAD 图', status: '没读：只登记', page: 'drawing', hash: '资料-没读'},
+];
+const searchBox = (word = '') => `<div class="search" role="search"><input class="field" type="search" id="find" aria-label="在资料里搜" placeholder="搜资料里的字" value="${word}">
+  <button type="button" class="button" data-go="资料和原文">搜索</button></div>`;
+const materialList = (current, canImport = true, twoVersions = false) => `<section aria-label="资料列表">${searchBox()}
+  <div class="scroll"><ul>${MATERIALS.map(item => `<li><button type="button" class="material" data-go="${item.hash ?? (item.page ? `原文-${item.page}` : '资料和原文')}" ${item.page === current ? 'aria-current="true"' : ''}>
+    <span class="file">${item.name}</span><span class="about"><span>${item.about}${twoVersions && item.page === 'plan3' ? '，第 2 版' : ''}</span><span>${!canImport && item.page === 'traffic2' ? '读到第 17 页，停下了' : item.status ?? '读过了'}</span></span></button></li>`).join('')}</ul></div>
+  <div class="composer"><button type="button" class="button" ${canImport ? 'data-go="导入前核对"' : 'disabled'}>导入资料</button><span class="note soft">${canImport ? '也可以把文件拖进来' : '找到项目文件夹后才能导入'}</span></div></section>`;
+
+const HITS = [
+  ['规划条件通知书.pdf', [['第 3 页', '公共<mark>停车</mark>位不少于 300 个，其中充电车位不少于一成', 'plan3', true], ['第 7 页', '沿街不得设置露天<mark>停车</mark>位', 'plan3']]],
+  ['甲方需求说明.docx', [['第 3 段', '<mark>停车</mark>楼主要服务地铁换乘的人', 'brief3'], ['第 4 段', '<mark>停车</mark>位按 320 个考虑，白天对外开放', 'brief4'], ['第 6 段', '<mark>停车</mark>费的收法另外商量', 'brief6']]],
+  ['启动会纪要.docx', [['第 6 段', '甲方口头提出<mark>停车</mark>位最好做到 400 个', 'kickoff6']]],
+  ['周边停车调查.xlsx', [['表“夜间”', '合计，路边<mark>停车</mark> 186 辆', 'night']]],
+  ['旧方案汇报.pptx', [['第 31 页', '同类<mark>停车</mark>楼的造价', 'old31']]],
+];
+const searchResults = `<section aria-label="搜索结果">${searchBox('停车')}
+  <div class="scroll"><p class="found soft">5 份资料里有“停车”，共 8 个地方　${go('原文-plan3', '回到全部资料')}</p>
+  ${HITS.map(([file, hits]) => `<div class="hits"><span class="file">${file}</span>${hits.map(([where, text, page, here]) =>
+    `<button type="button" class="hit" data-go="${here ? '资料和原文' : `原文-${page}`}" ${here ? 'aria-current="true"' : ''}><span class="where">${where}</span><span>${text}</span></button>`).join('')}</div>`).join('')}
+  <div class="unsearched"><strong>另有 4 份没有搜全，因为：</strong><ul>
+    <li>${go('资料-扫描件', '现状测绘图.pdf')}　是扫描件，没有文字可搜</li>
+    <li>${go('资料-读不了', '地质初勘报告.pdf')}　有密码，读不了</li>
+    <li>总平面底图.dwg　只登记，没有读</li>
+    <li>交通影响评价.pdf　还在读，读完的 17 页里没有</li></ul></div></div></section>`;
+
+const withoutCited = text => text.replaceAll(' class="cited"', '');
+const planPage = (ratio, word) => {
+  const text = `<h2>规划条件通知书${ratio === '2.5' ? '（征求意见稿）' : ''}</h2>
+    <h3>三、规划控制指标</h3>
+    <p>（一）用地性质为社会停车场用地，可兼容商业。</p><p class="cited">（二）容积率不大于 ${ratio}。</p><p>（三）建筑密度不大于 50%。</p>
+    <p class="cited">（四）建筑高度不大于 24 米。</p><p>（五）绿地率不小于 20%。</p>
+    <h3>四、停车和交通</h3>
+    <p class="cited">（一）公共停车位不少于 300 个，其中充电车位不少于一成。</p><p>（二）停车楼的车行出入口开在城南支路，距路口不小于 50 米。</p>
+    <p>（三）人行入口和车行出入口分开，行人不穿过坡道。</p>
+    <h3>五、沿街和公共空间</h3>
+    <p>（一）沿城南路的首层宜布置商业或公共服务。</p><p>（二）南侧留出不小于 400 平方米的广场，全天开放。</p>
+    <div class="folio">第 3 页，共 12 页</div>`;
+  return word ? withoutCited(text).replaceAll(word, `<mark>${word}</mark>`) : text;
+};
+const segments = (heading, rows, cited) => `<h2>${heading}</h2>${rows.map(([where, text]) =>
+  `<p class="${where === cited ? 'cited' : ''}"><span class="small soft">${where}</span><br>${text}</p>`).join('')}`;
+
+// 扫描的测绘图：灰底、略歪，像真的扫描件
+const scan = `<svg viewBox="0 0 800 560" role="img" aria-label="现状测绘图：一块接近矩形的空地，南边是城南路，东边是城南支路">
+  <rect width="800" height="560" fill="#ecebe7"/>
+  <g transform="rotate(-.7 400 280)" fill="none" stroke="#4a4844" font-family="SimSun, 'Songti SC', serif" font-size="13">
+    <rect x="28" y="26" width="744" height="508" stroke-width="1.5"/>
+    <g stroke="#a19e97"><path d="M28 420c120-14 250-6 380-10s250-14 364-8M28 470c120-12 250-8 380-12s250-10 364-6M604 26c6 110 2 230 6 382M654 26c4 120 0 240 4 380"/>
+      <path d="M60 120c90 30 150-10 250 24s170 10 260 30M60 210c100 24 180-6 260 20s150 14 250 26M60 310c110 20 190 0 270 14s160 8 240 14" stroke-dasharray="7 4"/></g>
+    <path d="M118 96 556 84 566 372 108 384z" stroke-width="2.6"/>
+    <g fill="#ecebe7"><circle cx="118" cy="96" r="4"/><circle cx="556" cy="84" r="4"/><circle cx="566" cy="372" r="4"/><circle cx="108" cy="384" r="4"/></g>
+    <g stroke="#7b7871"><circle cx="190" cy="330" r="13"/><circle cx="232" cy="342" r="10"/><circle cx="498" cy="128" r="14"/><path d="M186 326l8 8m0-8-8 8M494 124l8 8m0-8-8 8"/></g>
+    <path d="M706 118V62m0 0-9 22m9-22 9 22"/>
+    <path d="M610 474h162v60M610 474v60M610 504h162" stroke-width="1.2"/>
+    <g fill="#3c3a37" stroke="none"><text x="290" y="228" font-size="17">现状空地</text><text x="272" y="252">约 6240 平方米</text>
+      <text x="306" y="74">78.2</text><text x="312" y="402">79.6</text><text x="66" y="244">79.1</text><text x="572" y="240">80.4</text>
+      <text x="132" y="118">12.36</text><text x="506" y="108">12.81</text><text x="520" y="360">11.94</text><text x="122" y="372">11.72</text>
+      <text x="300" y="444" font-size="16" letter-spacing="8">城南路</text><text font-size="15"><tspan x="622" y="196">城</tspan><tspan x="622" y="220">南</tspan><tspan x="622" y="244">支</tspan><tspan x="622" y="268">路</tspan></text>
+      <text x="700" y="54">北</text><text x="622" y="494">现状测绘图　第 1 页</text><text x="622" y="524">比例 1:500　2024 年 3 月</text></g>
+  </g>
+</svg>`;
+
+const DOCUMENTS = {
+  plan3: {name: '规划条件通知书.pdf', where: '第 3 页，共 12 页', body: () => planPage('2.5')},
+  'plan3-old': {name: '规划条件通知书.pdf', where: '第 3 页，共 12 页', body: () => planPage('2.5'), old: true},
+  'plan3-new': {name: '规划条件通知书.pdf', where: '第 3 页，共 12 页', version: 2, body: () => planPage('2.2')},
+  brief3: {name: '甲方需求说明.docx', where: '第 3 段，共 9 段', version: 2, text: true, body: () => briefText('第 3 段')},
+  brief4: {name: '甲方需求说明.docx', where: '第 4 段，共 9 段', version: 2, text: true, body: () => briefText('第 4 段')},
+  brief5: {name: '甲方需求说明.docx', where: '第 5 段，共 9 段', version: 2, text: true, body: () => briefText('第 5 段')},
+  brief6: {name: '甲方需求说明.docx', where: '第 6 段，共 9 段', version: 2, text: true, body: () => briefText('第 6 段')},
+  kickoff3: {name: '启动会纪要.docx', where: '第 3 段，共 14 段', text: true, body: () => kickoffText('第 3 段')},
+  kickoff6: {name: '启动会纪要.docx', where: '第 6 段，共 14 段', text: true, body: () => kickoffText('第 6 段')},
+  night: {name: '周边停车调查.xlsx', where: '表“夜间”，共 3 张表', text: true, body: () => segments('夜间（晚上 10 点数的）',
+    [['第 2 行', '城南路北侧，路边 71 辆'], ['第 3 行', '城南支路两侧，路边 115 辆'], ['第 4 行', '合计，路边停车 186 辆']], '第 4 行')},
+  traffic2: {name: '交通影响评价.pdf', where: '第 2 页，共 46 页', body: () => segments('交通影响评价',
+    [['一', '本次评价的范围是地块周边 500 米。'], ['二', '早高峰城南路东行方向车流最大。'], ['三', '出入口宜放在城南支路一侧。']])},
+  estimate: {name: '投资估算（内部）.xlsx', where: '表“汇总”，共 2 张表', text: true, hidden: true, body: () => segments('汇总',
+    [['第 2 行', '这份是示例，没有真实数字']])},
+  old31: {name: '旧方案汇报.pptx', where: '第 31 页，共 36 页', text: true, body: () => segments('投资匡算',
+    [['标题', '同类停车楼的造价'], ['正文', '参考项目 280 个车位，土建和机电合计约 2,900 万元'], ['正文', '单车位建筑面积约 35.5 平方米']], '正文')},
+};
+const briefText = cited => segments('甲方需求说明', [
+  ['第 3 段', '停车楼主要服务地铁换乘的人，也给周边居民晚上停。'], ['第 4 段', '停车位按 320 个考虑，白天对外开放。'],
+  ['第 5 段', '首层沿街做约 600 平方米商铺，面积以后书面确认。'], ['第 6 段', '停车费的收法另外商量。']], cited);
+const kickoffText = cited => segments('项目启动会纪要', [
+  ['第 3 段', '设计服务做到方案设计，施工图另行委托。'], ['第 4 段', '甲方负责取得正式的规划条件。'],
+  ['第 5 段', '下次会议前交任务书初稿。'], ['第 6 段', '甲方口头提出停车位最好做到 400 个，没有定。']], cited);
+
+const viewerTools = ({name, where, version = 1, text, hidden, paged = !text, folder = true}) => `<div class="viewer-tools">
+  <div><strong>${name}</strong><div class="small soft">第 ${version} 版，${where}</div></div>
+  <div class="buttons"><button type="button" class="button">${text && !paged ? '上一段' : '上一页'}</button><button type="button" class="button">${text && !paged ? '下一段' : '下一页'}</button>
+    ${paged ? `<button type="button" class="button" ${folder ? '' : 'disabled'}>${text ? '看页面' : '看文字'}</button>` : ''}
+    <button type="button" class="button" ${folder ? '' : 'disabled'}>打开原文件</button></div>
+  <label class="toggle"><input type="checkbox" ${hidden ? '' : 'checked'}>可以给 GPT 看</label></div>`;
+const viewer = (tools, body, message = '') => `<section aria-label="原文">${tools}${message}<div class="scroll desk">${body}</div></section>`;
+const library = (list, view, message = '') => shell('城南停车楼', `${projectHead('资料')}${message}<div class="library">${list}${view}</div>`);
+
+const found = () => library(searchResults, viewer(viewerTools(DOCUMENTS.plan3), `<div class="document">${planPage('2.5', '停车')}</div>`));
+const original = key => {
+  const page = DOCUMENTS[key];
+  const listed = MATERIALS.find(item => item.name === page.name).page;
+  return library(materialList(listed, true, page.old || page.version === 2 && listed === 'plan3'), viewer(viewerTools(page), `<div class="document ${page.text ? 'text' : ''}">${page.body()}</div>`,
+    !page.body().includes('cited"') ? '' : `<div class="message plain"><span>${page.old ? '这是第 1 版，现在有第 2 版。' : ''}成果引用的地方，左边画了一道竖线</span><span class="buttons">${page.old ? go('原文-plan3-new', '看第 2 版', 'button') : ''}<button type="button" class="button" data-back>回到刚才的地方</button></span></div>`));
+};
+const scanned = () => library(materialList('survey1'), viewer(viewerTools({name: '现状测绘图.pdf', where: '第 1 页，共 4 页'}).replace('>看文字<', ' disabled>看文字<'),
+  `<div class="document scan">${scan}</div>`, '<div class="message plain"><span>这是扫描件，里面没有文字，所以搜不到。页面照样能看，GPT 也是直接看页面。</span></div>'));
+// 只登记、没有读的：说明原因和怎么办
+const drawing = () => library(materialList('drawing'), `<section aria-label="原文"><div class="viewer-tools"><div><strong>总平面底图.dwg</strong><div class="small soft">第 1 版</div></div></div>
+  <div class="scroll"><div class="empty"><h2>没有读：CAD 图现在只登记</h2>
+    <p>文件已经复制到项目资料里，但里面的内容没有读，搜不到，GPT 也看不到。</p>
+    <p><strong>要让 GPT 看：</strong>从 CAD 里打印成 PDF，再导入进来。</p>
+    <div class="buttons"><button type="button" class="button">打开原文件</button></div></div></div></section>`);
+const locked = () => library(materialList('locked'), `<section aria-label="原文"><div class="viewer-tools"><div><strong>地质初勘报告.pdf</strong><div class="small soft">第 1 版</div></div></div>
+  <div class="scroll"><div class="empty"><h2 class="must">读不了：文件有密码</h2>
+    <p>已经登记在项目里，但里面的内容没有读，GPT 也看不到。其他资料不受影响。</p>
+    <p><strong>怎么办：</strong>用平时看 PDF 的软件打开它，输入密码，另存一份没有密码的，再导入进来。</p>
+    <div class="buttons">${go('导入前核对', '导入没有密码的那一份', 'button primary')}<button type="button" class="button">打开原文件</button></div></div></div></section>`);
+
+// ---------- 设置 ----------
+const settings = () => shell('设置', `<div class="scroll page"><div class="settings">
+  <h1 tabindex="-1">设置</h1>
+  <section><h2>ChatGPT 账号</h2><div><p><strong>已登录</strong>　用的是你自己的 ChatGPT 套餐。</p>
+    <p class="soft">登录信息加密存在这台电脑上，不放进项目文件夹。</p>
+    <div class="buttons"><button type="button" class="button">退出登录</button><button type="button" class="button">换一个账号</button></div></div></section>
+  <section><h2>数据放在哪</h2><div><p>都存在这台电脑上。</p>
+    <div class="place"><div><strong>项目记录和登录信息</strong><p class="soft">应用自己的数据文件夹，位置固定，不能改</p></div><button type="button" class="button">打开文件夹</button></div>
+    <div class="place"><div><strong>资料和成果</strong><p class="soft">在各个项目自己的文件夹里，新建项目时选</p></div>${go('项目列表', '看全部项目', 'button')}</div></div></section>
+  <section><h2>哪些内容会发给 OpenAI</h2><div>
+    <p>GPT 在 OpenAI 的服务器上工作，所以它读到的东西会发过去。</p>
+    <h3>会发</h3><ul class="dots"><li>你和 GPT 的对话</li><li>GPT 读到的那几页资料，包括扫描件的页面图</li><li>前面步骤的成果和结论</li></ul>
+    <h3>不会发</h3><ul class="dots"><li>标了“不给 GPT 看”的资料</li><li>GPT 没有读到的资料和页</li><li>你自己搜索、翻看原文</li></ul>
+    <p>不能外传的资料，在“资料”里打开它，去掉“可以给 GPT 看”。</p></div></section>
+</div></div>`);
+
+// ---------- 出错 ----------
+const folderGone = () => library(materialList('plan3', false),
+  viewer(viewerTools({...DOCUMENTS.plan3, text: true, paged: true, folder: false}), `<div class="document text">${withoutCited(planPage('2.5'))}</div>`),
+  `<div class="message" role="alert"><div><strong>找不到这个项目的文件夹</strong><div>可能是移动硬盘没插上。读过的文字还能搜、能看；页面图、原文件和导入要等找到以后。</div></div>
+    <span class="buttons"><button type="button" class="button primary">再找一次</button><button type="button" class="button">它换了位置</button></span></div>`);
+const tooNew = () => `<main class="stop"><div role="alert"><h1 tabindex="-1">这个应用太旧，打不开现在的数据</h1>
+  <p>这台电脑上的数据用更新的 KI Arch 打开过，格式已经变了。为了不弄坏，这次没有打开，什么都没有改。</p>
+  <dl class="definitions"><dt>最省事</dt><dd>用回那个更新的 KI Arch，数据都在。</dd>
+    <dt>一定要用旧的</dt><dd>数据文件夹的“备份”里有变格式之前自动存的一份，可以换回去。那以后做的内容不在里面。</dd></dl>
+  <div class="buttons"><button type="button" class="button primary">关闭应用</button><button type="button" class="button">打开数据文件夹</button></div></div></main>`;
+
+// ---------- 画面和切换 ----------
+const AS_STANDARD = '左栏按标准项目的步骤画，方便看疏密。试用项目实际只有两步：整理资料、写结论';
+const SCREENS = {
+  '项目列表': [projectList, '七种进度里的六种在这里能看到，“正在做”在下面的项目页'],
+  '新建向导-1选类型': [wizardType, ''],
+  '新建向导-2起名字': [wizardName, '把名字删空，再点“下一步”，可以看到提示'],
+  '新建向导-3选文件夹': [wizardFolder, ''],
+  '项目页-正常': [flowNormal, AS_STANDARD],
+  '项目页-等你': [flowWaiting, AS_STANDARD],
+  '项目页-等你-先确认前面的': [flowBlocked, '前一张没确认时，后一张不能点'],
+  '项目页-需要重看': [flowStale, AS_STANDARD],
+  '导入前核对': [importCheck, '选好“启动会纪要.docx”怎么处理，才能点导入'],
+  '资料和原文': [found, '搜“停车”的样子'],
+  '资料-扫描件': [scanned, ''],
+  '资料-读不了': [locked, ''],
+  '资料-没读': [drawing, ''],
+  '设置': [settings, ''],
+  '出错-项目文件夹不在': [folderGone, ''],
+  '出错-数据版本过新': [tooNew, ''],
+};
+const names = Object.keys(SCREENS);
+const find = id => document.getElementById(id);
+find('mock-screen').innerHTML = names.map((name, index) => `<option value="${name}">${index + 1}　${name.replace(/-(\d)/, '：第 $1 步，').replace('-', '：').replace('-', '，')}</option>`).join('');
+
+function show(moveFocus) {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const page = hash.startsWith('原文-') && DOCUMENTS[hash.slice(3)] ? hash.slice(3) : null;
+  const name = page ? '资料和原文' : SCREENS[hash] ? hash : names[0];
+  find('app').innerHTML = page ? original(page) : SCREENS[name][0]();
+  find('mock-screen').value = name;
+  find('mock-caption').textContent = page ? '从成果的出处点过来的样子' : SCREENS[name][1];
+  const latest = find('app').querySelector('[data-latest]');
+  if (latest) latest.scrollTop = latest.scrollHeight;
+  find('app').querySelector('.material[aria-current]')?.scrollIntoView({block: 'nearest'});
+  if (moveFocus) find('app').querySelector('h1')?.focus({preventScroll: true});
+}
+const open = name => { location.hash = name; };
+const move = by => open(names[(names.indexOf(find('mock-screen').value) + by + names.length) % names.length]);
+let fromSwitcher = false;
+const switchTo = change => { fromSwitcher = true; change(); };
+find('mock-screen').addEventListener('change', event => switchTo(() => open(event.target.value)));
+find('mock-back').addEventListener('click', () => switchTo(() => move(-1)));
+find('mock-next').addEventListener('click', () => switchTo(() => move(1)));
+addEventListener('hashchange', () => { show(!fromSwitcher); fromSwitcher = false; });
+
+find('app').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.go) open(button.dataset.go);
+  else if ('back' in button.dataset) history.back();
+  else if ('later' in button.dataset) {
+    const notice = document.querySelector('.later');
+    notice.classList.add('noticed');
+    setTimeout(() => notice.classList.remove('noticed'), 1600);
+  } else if (button.id === 'name-next') {
+    if (find('project-name').value.trim()) open('新建向导-3选文件夹');
+    else find('name-missing').textContent = '还没写名字';
+  }
+});
+find('app').addEventListener('change', event => {
+  if (event.target.name !== 'same-name') return;
+  find('import-go').disabled = false;
+  find('import-hint').textContent = '导入后在后台读，可以先去做别的';
+});
+show(false);
+</script>
+</body>
+</html>
