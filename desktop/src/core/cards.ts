@@ -160,7 +160,10 @@ function unconfirmedUpstream(ctx: Read, point: Point, known: Map<string, boolean
   return neededConclusions(ctx, point.project_id, items.map(item => item.step_id)).flatMap(({id, project_id}) => {
     const ours = project_id === point.project_id;
     if (ours && items.some(item => item.conclusion === id)) return [];
-    if (conclusionState(ctx, project_id, id) !== '已确认') return [`${ours ? '前面' : '上级项目'}的结论「${id}」还没有确认。`];
+    const state = conclusionState(ctx, project_id, id);
+    if (state !== '已确认') {
+      return [`${ours ? '前面' : '上级项目'}的结论「${id}」${state === '已撤回确认' ? '已撤回确认' : '还没有确认'}。`];
+    }
     // 更上级的项目，看卡的人未必在里面，只说直接上级的这一条
     return ours || restsOnConfirmed(ctx, project_id, id, known) ? [] : [`上级项目的结论「${id}」依据的内容还没有确认。`];
   });

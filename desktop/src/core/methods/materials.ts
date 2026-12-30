@@ -4,6 +4,7 @@ import {safeRecordFile} from '../../../../workflow/kigaga-workflow-v0.3/src/work
 import {ApiError} from '../errors.ts';
 import {sameName} from '../names.ts';
 import type {MethodDef} from '../service.ts';
+import {addEvent} from './history.ts';
 
 const id = z.string().min(1);
 const fileName = z.string().min(1).refine(name => !/[\/\\\p{Cc}]/u.test(name) && name !== '.' && name !== '..');
@@ -49,10 +50,22 @@ export const materialMethods: MethodDef[] = [
     name: 'setMaterialHidden', who: 'user', write: true, minRole: '成员',
     input: z.strictObject({project_id: id, material_id: id, hidden: z.boolean()}),
     projectOf: (_, input) => input.project_id,
-    run({db}, {project_id, material_id, hidden}) {
-      const changed = db.prepare('UPDATE materials SET hidden = ? WHERE id = ? AND project_id = ?')
-        .run(hidden ? 1 : 0, material_id, project_id);
-      if (!changed.changes) throw new ApiError('not_found', '这个项目里没有这份资料。');
+    // 负责人标的只有负责人能取消；成员标的，哪个成员都能取消。负责人再标一次，就归负责人
+    run(ctx, {project_id, material_id, hidden}) {
+      const {db, role} = ctx;
+      const material = db.prepare(`
+        SELECT m.hidden, m.hidden_by, v.name FROM materials m
+        JOIN material_versions v ON v.material_id = m.id AND v.version = m.latest
+        WHERE m.id = ? AND m.project_id = ?`).get(material_id, project_id);
+      if (!material) throw new ApiError('not_found', '这个项目里没有这份资料。');
+      const byOwner = material.hidden === 1 && material.hidden_by === '负责人';
+      if (!hidden && byOwner && role !== '负责人') {
+        throw new ApiError('forbidden', '这份资料是负责人标的“不给 GPT 看”，只有负责人能取消。');
+      }
+      if (hidden ? byOwner || (material.hidden === 1 && role !== '负责人') : material.hidden === 0) return null; // 没有变化
+      if (hidden) db.prepare('UPDATE materials SET hidden = 1, hidden_by = ? WHERE id = ?').run(role, material_id);
+      else db.prepare('UPDATE materials SET hidden = 0 WHERE id = ?').run(material_id);
+      addEvent(ctx, project_id, {kind: 'material', material_id, name: String(material.name), hidden});
       return null;
     },
   },

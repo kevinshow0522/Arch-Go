@@ -241,13 +241,20 @@ export async function bench(t: TestContext, options: {typeId?: string; modules?:
       return {run_id, expires_at, gpt, save: (items: Json = []) => send(gpt, 'gpt.save_review', {items})};
     },
     // 不写 seen 就是照现在显示的点
-    acknowledge: async (step_id: string, client: Client = f.owner, seen?: Json) =>
-      send(client, 'acknowledgeChanges', {project_id, step_id, note: '看过', seen: seen ?? seenIn((await step(step_id)).stale)}),
+    acknowledge: async (step_id: string, client: Client = f.owner, seen?: Json) => {
+      const shown = await step(step_id);
+      return send(client, 'acknowledgeChanges',
+        {project_id, step_id, version: shownIn(shown), note: '看过', seen: seen ?? seenIn(shown.stale)});
+    },
   };
 }
+
 // 点“看过，不用改”时交回的内容：显示的变化里“有新版”的那几条
 export const seenIn = (stale: any[]): any[] => stale.filter(item => item.reason === '有新版')
   .map(({kind, id, current_version}) => ({kind, id, current_version}));
+
+// 进度里这一步显示的是成果的哪一版；还没有成果时随便写一版
+export const shownIn = (step: any): number => step.version ?? step.latest_version ?? 1;
 
 export type Bench = Awaited<ReturnType<typeof bench>>;
 

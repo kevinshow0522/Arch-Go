@@ -15,10 +15,10 @@ const src = path.join(import.meta.dirname, '..', '..', 'src', 'core');
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const count = (db: DatabaseSync, table: string) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n;
 
-test('新库版本号是 4，旧服务打不开', async t => {
+test('新库版本号是 5，旧服务打不开', async t => {
   const f = await fixture(t);
   f.service.close();
-  assert.equal(readFileSync(f.dbPath).readUInt32BE(60), 4);
+  assert.equal(readFileSync(f.dbPath).readUInt32BE(60), 5);
   const before = hash(f.dbPath);
   const old = path.join(src, '..', '..', '..', 'workflow', 'kigaga-workflow-v0.3', 'src', 'project-service.mjs');
   const {ProjectService} = await import(pathToFileURL(old).href);
@@ -38,9 +38,9 @@ function refused(dbPath: string): void {
   assert.deepEqual(files.map(name => hash(path.join(folder, name))), before, '不能改文件');
 }
 
-test('版本 1–3 和 5 的库都不打开，也不改文件', t => {
+test('版本 1–3 和更新的、没有本应用标记的库都不打开，也不改文件', t => {
   const {dir} = tempDir(t);
-  for (const version of [1, 2, 3, 5]) {
+  for (const version of [1, 2, 3, 5, 6]) {
     for (const mode of ['delete', 'wal']) {
       const dbPath = path.join(dir, `旧库 ${version} ${mode}`, '库.db');
       mkdirSync(path.dirname(dbPath));
@@ -91,14 +91,15 @@ for (const withShm of [true, false]) {
     const {dir, closers} = tempDir(t);
     for (const [name, inFile, sql] of [
       ['旧版', 3, 'CREATE TABLE 后加的表 (id TEXT)'],
-      ['新版', 4, 'PRAGMA user_version=5'], // 主文件里还写着 4
+      ['新版', 5, 'PRAGMA user_version=6'], // 主文件里还写着 5
     ] as const) {
       const left = crashed({dir: path.join(dir, name), closers},
         `PRAGMA user_version=${inFile}; PRAGMA wal_checkpoint(TRUNCATE); ${sql}`, withShm);
       assert.equal(readFileSync(left).readUInt32BE(60), inFile);
       const state = () => [readdirSync(path.dirname(left)).sort(), hash(left), hash(`${left}-wal`)];
       const before = state();
-      throws(() => openService({dbPath: left, modules: testModules}), 'invalid');
+      const {message} = throws(() => openService({dbPath: left, modules: testModules}), 'invalid');
+      assert.match(message, name === '新版' ? /请用新版应用打开/ : /不是本版应用能用的项目库/);
       assert.deepEqual(state(), before);
     }
   });
@@ -111,15 +112,17 @@ for (const withShm of [true, false]) {
   });
 }
 
-test('版本号也是 4、但不是本应用建的库：不打开，也不改文件', t => {
+test('版本号也是 4 或 5、但不是本应用建的库：不打开，也不改文件', t => {
   const {dir} = tempDir(t);
   for (const [name, id] of [['没有标记', 0], ['别的标记', 12345]] as const) {
-    const dbPath = path.join(dir, name, '库.db');
-    mkdirSync(path.dirname(dbPath));
-    const db = new DatabaseSync(dbPath);
-    db.exec(`PRAGMA application_id=${id}; CREATE TABLE users (id TEXT); PRAGMA user_version=4;`);
-    db.close();
-    refused(dbPath);
+    for (const version of [4, 5]) {
+      const dbPath = path.join(dir, `${name} ${version}`, '库.db');
+      mkdirSync(path.dirname(dbPath));
+      const db = new DatabaseSync(dbPath);
+      db.exec(`PRAGMA application_id=${id}; CREATE TABLE users (id TEXT); PRAGMA user_version=${version};`);
+      db.close();
+      refused(dbPath);
+    }
   }
 });
 

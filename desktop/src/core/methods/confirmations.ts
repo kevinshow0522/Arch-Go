@@ -143,9 +143,10 @@ export const confirmationMethods: MethodDef[] = [
       if (read.fingerprint !== fingerprint) {
         throw new ApiError('changed', '复核时，成果用到的内容变了。请重新读成果，再保存意见。');
       }
+      const steps = point.steps.map(({step, task}) => ({step_id: step.id, version: task.submitted_version}));
       db.prepare(`INSERT INTO run_notes (id, run_id, task_id, kind, payload, created_by, created_at)
         VALUES (?, ?, NULL, 'review', ?, ?, ?)`)
-        .run(randomUUID(), point.run_id, JSON.stringify({fingerprint, items}), actor.user_id, now.toISOString());
+        .run(randomUUID(), point.run_id, JSON.stringify({fingerprint, steps, items}), actor.user_id, now.toISOString());
       endRun(ctx, point.run_id, '复核完了');
       return null;
     },
@@ -247,8 +248,9 @@ export const confirmationMethods: MethodDef[] = [
           .run(reason, task.id);
       }
       db.prepare(`UPDATE confirmations SET status = 'returned', decided_by = ?, decided_name = ?, decided_at = ?, reason = ?,
-        review_id = ?, open_items = ? WHERE id = ?`)
-        .run(actor.user_id, actor.name, now.toISOString(), reason, reviewOf(db, card).review_id, openNow, card.id);
+        review_id = ?, open_items = ?, returned_steps = ? WHERE id = ?`)
+        .run(actor.user_id, actor.name, now.toISOString(), reason, reviewOf(db, card).review_id, openNow, JSON.stringify(step_ids),
+          card.id);
       return null;
     },
   },

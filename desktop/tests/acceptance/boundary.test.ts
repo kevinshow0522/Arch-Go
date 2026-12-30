@@ -60,7 +60,7 @@ async function stage(t: TestContext) {
     readResult: {project_id, step_id: 'T2'},
     getProgress: {project_id},
     dropStep: {project_id, step_id: 'T4', reason: '不用做'},
-    acknowledgeChanges: {project_id, step_id: 'T5', note: '看过', seen: seenIn((await f.step('T5')).stale)},
+    acknowledgeChanges: {project_id, step_id: 'T5', version: 1, note: '看过', seen: seenIn((await f.step('T5')).stale)},
     startReview: {project_id, point_id: 'P1'},
     requestConfirmation: {project_id, point_id: 'P2'},
     getConfirmation: {confirmation_id: open},
@@ -69,6 +69,11 @@ async function stage(t: TestContext) {
     returnConfirmation: {confirmation_id: open, reason: '要改', step_ids: ['T3']},
     withdrawConfirmation: {confirmation_id: confirmed, reason: '要改'},
     getMainline: {project_id},
+    listQuestions: {project_id},
+    getStepHistory: {project_id, step_id: 'T1'},
+    getAuthorization: {project_id, step_id: 'T1'},
+    listActivity: {project_id, limit: 10},
+    listPeople: {project_id},
   };
   return {f, inputs, work: work.gpt, review: review.gpt};
 }

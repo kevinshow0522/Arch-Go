@@ -401,7 +401,7 @@ test('版本表不能改也不能删', async t => {
   const sha = 'a'.repeat(64);
   db.exec(`
     INSERT INTO files VALUES ('${sha}', 1);
-    INSERT INTO materials VALUES ('${material}', '${f.projectId}', 0, 1);
+    INSERT INTO materials (id, project_id, hidden, latest) VALUES ('${material}', '${f.projectId}', 0, 1);
     INSERT INTO questions VALUES ('${question}', '${f.projectId}', '${task}', '${run}', '{}', '${at}', NULL);
     INSERT INTO confirmations (id, project_id, point_id, fingerprint, items, status, requested_by, requested_at)
       VALUES ('${confirmation}', '${f.projectId}', 'P1', '${sha}', '[]', 'open', '${user}', '${at}');`);
@@ -413,6 +413,7 @@ test('版本表不能改也不能删', async t => {
     step_drops: `'${note}', '${task}', 0, '不用做', '${user}', '${at}'`,
     answer_versions: `'${question}', 1, '{}', '${user}', '${at}'`,
     mainline_versions: `'${f.projectId}', 1, '{}', '${confirmation}', '${user}', '${at}'`,
+    project_events: `'${note}', '${f.projectId}', 'member', '{}', '${user}', '${at}'`,
   };
   for (const [table, values] of Object.entries(rows)) {
     db.exec(`INSERT INTO ${table} VALUES (${values})`);

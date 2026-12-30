@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import test from 'node:test';
+import type {TestContext} from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {openDatabase} from '../../src/core/database.ts';
+import {openService} from '../../src/core/service.ts';
+import {call, fixtures, rejects, send, tempDir, testModules, throws} from '../helpers.ts';
+
+// 第 1 步结束时的库，用当时的服务真实操作后导出的，以后不改
+const V4 = readFileSync(path.join(fixtures, 'v4.sql'), 'utf8');
+const TABLES = [...V4.matchAll(/^CREATE TABLE (\w+)/gm)].map(match => match[1]);
+
+const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+const pragma = (db: DatabaseSync, name: string) => db.prepare(`PRAGMA ${name}`).get()![name];
+const schema = (db: DatabaseSync) => db.prepare('SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name').all();
+const isBackup = (name: string) => name.includes('升级前');
+
+// 原来有的表和列，按加进去的先后。升级后多出来的列不在里面
+function contents(db: DatabaseSync, columns: Record<string, string[]>): Record<string, unknown[]> {
+  return Object.fromEntries(TABLES.map(table => [table, db.prepare(`SELECT ${columns[table].join(', ')} FROM ${table} ORDER BY rowid`).all()]));
+}
+
+function columnsOf(db: DatabaseSync): Record<string, string[]> {
+  return Object.fromEntries(TABLES.map(table =>
+    [table, db.prepare('SELECT name FROM pragma_table_info(?)').all(table).map(row => String(row.name))]));
+}
+
+function makeV4(file: string, {mode = 'wal', sql = ''} = {}): string {
+  mkdirSync(path.dirname(file), {recursive: true});
+  const db = new DatabaseSync(file);
+  db.exec(`${V4}; PRAGMA journal_mode=${mode}; ${sql}`);
+  db.close();
+  return file;
+}
+
+function readOnly<T>(file: string, read: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(file, {readOnly: true});
+  try {
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+
+function place(t: TestContext) {
+  const {dir, closers} = tempDir(t);
+  const folder = path.join(dir, '河边 小学');
+  const file = path.join(folder, 'project.db');
+  return {
+    dir, folder, file, closers,
+    backups: () => readdirSync(folder).filter(isBackup).map(name => path.join(folder, name)),
+    open() {
+      const db = openDatabase(file);
+      closers.push({close: () => db.isOpen && db.close()});
+      return db;
+    },
+  };
+}
+
+for (const mode of ['wal', 'delete']) {
+  test(`版本 4 的库打开后变成 5，数据一条不少，旁边多一份“升级前”备份（${mode}）`, t => {
+    const p = place(t);
+    makeV4(p.file, {mode});
+    const {columns, before, oldSchema} = readOnly(p.file, db =>
+      ({columns: columnsOf(db), before: contents(db, columnsOf(db)), oldSchema: schema(db)}));
+    assert.ok(before.result_versions.length && before.confirmations.length && before.answer_versions.length);
+
+    const db = p.open();
+    assert.equal(pragma(db, 'user_version'), 5);
+    assert.deepEqual(contents(db, columns), before);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.equal(pragma(db, 'integrity_check'), 'ok');
+
+    const [backup, ...others] = p.backups();
+    assert.deepEqual(others, []);
+    assert.match(path.basename(backup), /^project\.升级前-v4-\d{4}-\d{2}-\d{2}-\d{6}\.db$/);
+    readOnly(backup, old => {
+      assert.deepEqual([pragma(old, 'user_version'), pragma(old, 'application_id')], [4, pragma(db, 'application_id')]);
+      assert.deepEqual(contents(old, columns), before);
+      assert.deepEqual(schema(old), oldSchema);
+    });
+    db.close();
+    p.open().close();
+    assert.equal(p.backups().length, 1, '已经是 5 了，再打开不再备份');
+  });
+}
+
+test('升级出来的库和新建的库，结构一模一样', t => {
+  const p = place(t);
+  makeV4(p.file);
+  const fresh = openDatabase(path.join(p.dir, '新建', 'project.db'));
+  p.closers.push(fresh);
+  const upgraded = p.open();
+  assert.deepEqual(schema(upgraded), schema(fresh));
+  for (const name of ['user_version', 'application_id']) assert.equal(pragma(upgraded, name), pragma(fresh, name));
+  assert.deepEqual(readdirSync(path.join(p.dir, '新建')).filter(isBackup), [], '新建的库不用备份');
+});
+
+test('升级后接着用：旧记录查得到；原来标了“不给 GPT 看”的，算负责人标的', async t => {
+  const p = place(t);
+  makeV4(p.file);
+  const service = openService({dbPath: p.file, modules: testModules});
+  p.closers.push(service);
+  const as = (name: string) => service.connect(service.issueUserCredential(service.listUsers().find(user => user.name === name)!.id));
+  const [owner, member, reader] = [as('赵甲'), as('钱乙'), as('孙丙')];
+  const [{project_id}] = await call(reader, 'listProjects');
+  const kinds = async (step_id: string) =>
+    (await call(reader, 'getStepHistory', {project_id, step_id})).map((item: any) => [item.by_name, item.kind, item.version]);
+
+  const [question] = await call(reader, 'listQuestions', {project_id});
+  assert.deepEqual([question.answer, question.answered_by_name, question.earlier.length], ['三层', '赵甲', 1]);
+  assert.deepEqual(await kinds('T1'), [['钱乙', '开工', null], ['钱乙', '续接点', null], ['钱乙', '和方法不一致', null],
+    ['钱乙', '提问', null], ['钱乙', '回答', null], ['赵甲', '回答', null], ['钱乙', '存草稿', 1], ['钱乙', '交回', 1]]);
+  // 版本 4 没有记复核的是第几版、退回的是哪几步
+  assert.deepEqual(await kinds('T2'), [['钱乙', '用户修改', 1], ['钱乙', '复核', null]]);
+  assert.deepEqual(await kinds('T3'), [['钱乙', '用户修改', 1], ['赵甲', '退回', 1]]);
+  assert.equal((await call(reader, 'getStepHistory', {project_id, step_id: 'T3'})).at(-1).text, '有这一步的确认卡「确认任务」退回了：缺面积');
+  assert.deepEqual(await kinds('T4'), [['钱乙', '开工', null], ['钱乙', '停下', null], ['赵甲', '这一步不做了', null]]);
+  assert.deepEqual(await call(reader, 'listActivity', {project_id, limit: 9}), []);
+
+  const secret = (await call(reader, 'listMaterials', {project_id})).find((item: any) => item.hidden);
+  const show = {project_id, material_id: secret.material_id, hidden: false};
+  await rejects(send(member, 'setMaterialHidden', show), 'forbidden');
+  await send(owner, 'setMaterialHidden', show);
+  assert.equal((await call(reader, 'listActivity', {project_id, limit: 9})).length, 1);
+});
+
+for (const withShm of [true, false]) {
+  test(`版本 4 的程序中途退出、内容还在 -wal 里：升级后一条不少，备份里也有（${withShm ? '有 -shm' : '没有 -shm'}）`, t => {
+    const p = place(t);
+    const running = makeV4(path.join(p.dir, '运行中', 'project.db'));
+    const old = new DatabaseSync(running);
+    p.closers.push(old);
+    old.exec("PRAGMA wal_autocheckpoint=0; INSERT INTO users VALUES ('新人', '周戊', '2026-01-06T00:00:00.000Z')");
+    mkdirSync(p.folder);
+    for (const end of ['', '-wal', ...withShm ? ['-shm'] : []]) copyFileSync(running + end, p.file + end);
+    const names = (db: DatabaseSync) => db.prepare('SELECT name FROM users ORDER BY rowid').all().map(row => row.name);
+
+    const db = p.open();
+    assert.equal(pragma(db, 'user_version'), 5);
+    assert.deepEqual(names(db), ['赵甲', '钱乙', '孙丙', '李丁', '周戊']);
+    assert.deepEqual(readOnly(p.backups()[0], names), names(db));
+  });
+}
+
+test('升级中途失败：原库不变，还是 4，也说得清楚', t => {
+  const p = place(t);
+  // 要新建的表已经被占了名字，升级做到这里就会出错
+  makeV4(p.file, {mode: 'delete', sql: 'CREATE TABLE project_events (id TEXT)'});
+  const look = () => readOnly(p.file, db => [pragma(db, 'user_version'), schema(db), contents(db, columnsOf(db))]);
+  const before = look();
+  const {message} = throws(() => openDatabase(p.file), 'invalid');
+  assert.match(message, /没有升级成功.*没有改动/);
+  assert.deepEqual(look(), before);
+  assert.equal(readOnly(p.backups()[0], db => pragma(db, 'user_version')), 4);
+  assert.ok(!existsSync(`${p.file}-journal`));
+});
+
+test('备份写不进去：不升级，不动原库，也不动旁边已有的文件', t => {
+  t.mock.timers.enable({apis: ['Date'], now: new Date(2026, 0, 6, 9, 30, 5)});
+  const p = place(t);
+  makeV4(p.file, {mode: 'delete'});
+  const taken = path.join(p.folder, 'project.升级前-v4-2026-01-06-093005.db'); // 正好有个同名的文件挡着
+  writeFileSync(taken, '别的内容');
+  const before = hash(p.file);
+  const {message} = throws(() => openDatabase(p.file), 'invalid');
+  assert.match(message, /没能备份.*没有升级/);
+  assert.equal(hash(p.file), before);
+  assert.equal(readFileSync(taken, 'utf8'), '别的内容');
+  assert.deepEqual(readdirSync(p.folder).sort(), ['project.db', path.basename(taken)].sort());
+
+  t.mock.timers.setTime(new Date(2026, 0, 6, 9, 30, 6).getTime());
+  p.open();
+  assert.equal(p.backups().length, 2);
+});
+
+test('几个程序同时打开同一个版本 4 的库：一个升级，别的等它做完，都不报错', async t => {
+  const {dir} = tempDir(t);
+  const [programs, files] = [6, 15];
+  const place = (i: number) => path.join(dir, `${i}`, 'project.db');
+  for (let i = 0; i < files; i++) makeV4(place(i), {mode: i % 2 ? 'wal' : 'delete'});
+  const code = `
+    const [url, folder, start] = process.argv.slice(1);
+    const {openDatabase} = await import(url);
+    while (Date.now() < Number(start)) {}
+    for (let i = 0; i < ${files}; i++) {
+      const db = openDatabase(folder + '/' + i + '/project.db');
+      if (db.prepare('PRAGMA user_version').get().user_version !== 5) throw new Error('不是 5');
+      db.prepare('INSERT INTO users VALUES (?, ?, ?)').run(crypto.randomUUID(), '周戊', '2026-01-06');
+      db.close();
+    }`;
+  const start = String(Date.now() + 1000);
+  const results = await Promise.all(Array.from({length: programs}, () => new Promise<string>(resolve => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code,
+      pathToFileURL(path.join(import.meta.dirname, '..', '..', 'src', 'core', 'database.ts')).href, dir, start]);
+    let output = '';
+    child.stderr.on('data', data => output += data);
+    child.on('close', status => resolve(status === 0 ? '' : output));
+  })));
+  assert.deepEqual(results, Array(programs).fill(''));
+  for (let i = 0; i < files; i++) {
+    assert.equal(readOnly(place(i), db => db.prepare('SELECT count(*) AS n FROM users').get()!.n), 4 + programs);
+    assert.equal(readdirSync(path.dirname(place(i))).filter(isBackup).length, 1, '只备份一次');
+  }
+});
+
+test('别的程序占着版本 4 的库：等它写完再升级，它写的内容也在备份里', async t => {
+  const p = place(t);
+  makeV4(p.file);
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    const {DatabaseSync} = await import('node:sqlite');
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("BEGIN IMMEDIATE; INSERT INTO users VALUES ('新人', '周戊', '2026-01-06')");
+    console.log('锁住了');
+    setTimeout(() => { db.exec('COMMIT'); db.close(); }, 500);`, p.file]);
+  const closed = new Promise(resolve => child.on('close', resolve));
+  await new Promise(resolve => child.stdout.once('data', resolve));
+  const db = p.open();
+  const count = (on: DatabaseSync) => on.prepare('SELECT count(*) AS n FROM users').get()!.n;
+  assert.deepEqual([count(db), readOnly(p.backups()[0], count)], [5, 5]);
+  await closed;
+});
+
+test('版本比程序新：拒绝打开，提示用新版应用，不改文件也不备份', t => {
+  const p = place(t);
+  p.open().close();
+  const db = new DatabaseSync(p.file);
+  db.exec('PRAGMA user_version=6; PRAGMA journal_mode=DELETE');
+  db.close();
+  const before = hash(p.file);
+  assert.match(throws(() => openDatabase(p.file), 'invalid').message, /更新的应用.*请用新版应用打开/);
+  assert.equal(hash(p.file), before);
+  assert.deepEqual(readdirSync(p.folder), ['project.db']);
+});

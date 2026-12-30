@@ -257,6 +257,32 @@ test('“看过，不用改”只认看到的那一版：点之前又变了，�
   assert.equal((await f.step('T2')).state, '做完了');
 });
 
+test('点“看过，不用改”之前，这一步的成果换了新版：changed', async t => {
+  const f = await bench(t);
+  await f.deliver('T1');
+  await f.deliver('T2');
+  await f.deliver('T1', {narrative: '第二稿'});
+  const {stale: before} = await f.step('T2');
+  const acknowledge = (version: number, seen = seenIn(before)) =>
+    send(f.owner, 'acknowledgeChanges', {project_id: f.projectId, step_id: 'T2', version, note: '看过', seen});
+  await f.deliver('T2', {summary: '别人改了'}); // 改错字不消掉提示，所以要重看的内容没变
+  assert.deepEqual((await f.step('T2')).stale, before);
+  const error = await rejects(acknowledge(1), 'changed');
+  assert.match(error.message, /更新的一版/);
+  assert.deepEqual(error.details, {version: 2, stale: before});
+  assert.equal(f.count('basis_acks'), 0);
+  await rejects(acknowledge(0), 'invalid');
+  await acknowledge(2);
+
+  // 只有草稿、还没交回时，认的是最新的草稿；交回过的，认交回的那一版，不管后面的新草稿
+  await f.deliver('T1', {narrative: '第三稿'});
+  const round = await f.round('T2');
+  await round.draft(resultOf('T2'));
+  await round.stop();
+  await acknowledge(2, seenIn((await f.step('T2')).stale));
+  assert.equal((await f.step('T2')).stale.length, 0);
+});
+
 test('上游去掉了用到的结论：显示现在没有，点掉别的变化时它还留着', async t => {
   const f = await bench(t);
   const paper = await f.material('规划条件.pdf', 'a');

@@ -10,23 +10,26 @@ import type {StepDef} from '../module-definition.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 
 export const CLAIM_TTL_MS = 15 * 60_000;
-const EXPIRED = '占用过期';
+export const EXPIRED = '占用过期';
 
 // 结束一轮，放开它占的所有任务。每次用凭证都会查这一轮还在不在，所以凭证也随之作废。
-// 已经结束的不再改；早就过期的，原因记为过期。
+// 已经结束的不再改；早就过期的，原因记为过期，时间记过期的那一刻。
 // 做包的任务改成什么状态见 idleStatus；交回时由交回的方法再改成已交回。
-// 误点了重做、什么都没存就结束，等于没有这一轮，它问了还没答的问题也不用再答
+// 误点了重做、什么都没存就结束，等于没有这一轮，它问了还没答的问题也不用再答；写明不做的步骤又开工，也一样
 export function endRun(ctx: Read, runId: string, reason: string): void {
   const {db, now} = ctx;
   const run = db.prepare('SELECT kind, task_id FROM runs WHERE id = ? AND ended_at IS NULL').get(runId);
   if (!run) return;
-  db.prepare('UPDATE runs SET ended_at = ?, end_reason = ? WHERE id = ?')
-    .run(now.toISOString(), isLive(db, runId, now) ? reason : EXPIRED, runId);
+  const claim = db.prepare('SELECT expires_at FROM claims WHERE run_id = ?').get(runId);
+  const [at, why] = isLive(db, runId, now) ? [now.toISOString(), reason] : [claim?.expires_at ?? now.toISOString(), EXPIRED];
+  db.prepare('UPDATE runs SET ended_at = ?, end_reason = ? WHERE id = ?').run(at, why, runId);
   db.prepare('DELETE FROM claims WHERE run_id = ?').run(runId);
   if (run.kind !== 'work') return;
   const status = idleStatus(ctx, String(run.task_id));
   db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run(status, run.task_id);
-  if (status === 'submitted') db.prepare('UPDATE questions SET closed_at = ? WHERE run_id = ?').run(now.toISOString(), runId);
+  if (status === 'submitted' || status === 'todo') {
+    db.prepare('UPDATE questions SET closed_at = ? WHERE run_id = ?').run(now.toISOString(), runId);
+  }
 }
 
 // 这个任务上还留着的占用已经过期时，先把那一轮结束掉。要先查过没有人在做

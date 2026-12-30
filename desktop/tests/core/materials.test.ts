@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {call, fixture, rejects, send} from '../helpers.ts';
 import type {Fixture} from '../helpers.ts';
+import type {Client} from '../../src/core/service.ts';
 
 const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 
@@ -114,6 +115,36 @@ test('只读成员不能登记', async t => {
   await rejects(send(f.outsider, 'registerMaterial', input), 'not_found');
   await rejects(call(f.outsider, 'listMaterials', {project_id: f.projectId}), 'not_found');
   assert.deepEqual(await list(f), []);
+});
+
+test('负责人标的“不给 GPT 看”，成员不能取消；成员标的，哪个成员都能取消', async t => {
+  const f = await fixture(t);
+  const {material_id} = await register(f, 'a.pdf', '内容');
+  await send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.outsider, role: '成员'});
+  const hide = (client: Client, hidden: boolean) => send(client, 'setMaterialHidden', {project_id: f.projectId, material_id, hidden});
+  const hidden = async () => (await list(f))[0].hidden;
+
+  await hide(f.member, true);
+  await hide(f.outsider, true);
+  await hide(f.outsider, false);
+  assert.equal(await hidden(), false);
+
+  await hide(f.owner, true);
+  assert.match((await rejects(hide(f.member, false), 'forbidden')).message, /只有负责人能取消/);
+  await hide(f.member, true); // 成员再标一次，也不会变成成员标的
+  await rejects(hide(f.member, false), 'forbidden');
+  assert.equal(await hidden(), true);
+  await hide(f.owner, false);
+  await hide(f.member, false);
+
+  // 成员先标的，负责人再标，就归负责人；负责人取消以后，成员重新标的又归成员
+  await hide(f.member, true);
+  await hide(f.owner, true);
+  await rejects(hide(f.member, false), 'forbidden');
+  await hide(f.owner, false);
+  await hide(f.member, true);
+  await hide(f.outsider, false);
+  assert.equal(await hidden(), false);
 });
 
 test('隐藏的资料仍在列表里，可以再取消', async t => {

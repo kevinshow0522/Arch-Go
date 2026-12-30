@@ -106,6 +106,11 @@ export function questionsOf(db: DatabaseSync, projectId: string): Question[] {
       asked_at: String(row.created_at), answer: row.answer === null ? null : String(row.answer)}));
 }
 
+// 现在要用户回答的。已交回、已退回和不做了的步骤不等这个回答；退回的重做时会再列出来
+export const questionsToAnswer = (ctx: Ctx, projectId: string): Question[] =>
+  questionsOf(ctx.db, projectId).filter(item => item.answer === null
+    && !['submitted', 'returned', 'todo'].includes(statusOf(ctx, findTask(ctx.db, projectId, item.step_id))));
+
 // GPT 交回这一版时对验收清单的回答；用户自己交的没有
 export function checklistAnswers(db: DatabaseSync, taskId: string, version: number): Json {
   const row = db.prepare(`
@@ -224,9 +229,7 @@ export const resultMethods: MethodDef[] = [
     run(ctx, {project_id}) {
       const {db} = ctx;
       const def = definitionOf(ctx, project_id);
-      // 已交回和已退回的步骤不等这个回答；重做时会再列出来
-      const waiting = (stepId: string) => !['submitted', 'returned'].includes(statusOf(ctx, findTask(db, project_id, stepId)));
-      const open = questionsOf(db, project_id).filter(item => item.answer === null && waiting(item.step_id));
+      const open = questionsToAnswer(ctx, project_id);
       const known = new Map<string, StaleRef[]>();
       const confirmed = new Map<string, boolean>();
       const steps = def.steps.map(step => {
@@ -283,18 +286,24 @@ export const resultMethods: MethodDef[] = [
   },
   {
     name: 'acknowledgeChanges', who: 'user', write: true, minRole: '成员',
-    // seen 照抄显示的“有新版”那几条，说明看的是哪一版
-    input: z.strictObject({...stepInput, note: text, seen: z.array(z.strictObject({
+    // version 是显示的成果是第几版，seen 照抄显示的“有新版”那几条，说明看的是哪个样子
+    input: z.strictObject({...stepInput, version: z.int().positive(), note: text, seen: z.array(z.strictObject({
       kind: z.enum(['material', 'result', 'conclusion', 'answer', 'parent']), id: text,
       current_version: z.int().positive().nullable()}))}),
     projectOf: (_, input) => input.project_id,
-    run(ctx, {project_id, step_id, note, seen}: {project_id: string; step_id: string; note: string; seen: Seen[]}) {
+    run(ctx, {project_id, step_id, version, note, seen}:
+      {project_id: string; step_id: string; version: number; note: string; seen: Seen[]}) {
       const {db, actor, now, role} = ctx;
       const task = findTask(db, project_id, step_id);
       if (role !== '负责人' && isConfirmed(ctx, project_id, stepOf(definitionOf(ctx, project_id), step_id))) {
         throw new ApiError('forbidden', '这一步的结论已经确认，只有负责人能决定不用改。');
       }
       const stale = staleRefs(ctx, task.id);
+      const shown = shownVersion(ctx, task.id);
+      if (shown !== null && shown !== version) {
+        throw new ApiError('changed', '你看过以后，这一步的成果有了更新的一版，请看过再点。',
+          {version: shown, stale: describeStale(ctx, stale)});
+      }
       const updated = stale.filter(item => item.reason === '有新版');
       const current = updated.map(item => currentRef(ctx, item.ref)).filter(ref => ref !== null);
       if (!current.length) throw new ApiError('blocked', '没有可以点“看过，不用改”的变化。');
@@ -304,7 +313,6 @@ export const resultMethods: MethodDef[] = [
       if (!same) throw new ApiError('changed', '你看过以后，用到的内容又变了，请看过现在的变化再点。', {stale: describeStale(ctx, stale)});
       const add = db.prepare(`INSERT INTO basis_acks (task_id, result_version, ref_key, digest, note, created_by, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`);
-      const version = shownVersion(ctx, task.id);
       for (const ref of current) add.run(task.id, version, refKey(ref), ref.digest, note, actor.user_id, now.toISOString());
       return null;
     },

@@ -273,7 +273,7 @@ test('过了 15 分钟自动释放，别人能接手，原来那轮写不进去'
     assert.match(message, /继续/);
     assert.equal(message, late[0].message, '有没有人接手，说法都一样');
   }
-  assert.deepEqual([f.run(run_id).end_reason, f.run(run_id).ended_at], ['占用过期', at(30).toISOString()]);
+  assert.deepEqual([f.run(run_id).end_reason, f.run(run_id).ended_at], ['占用过期', at(15).toISOString()], '停下的时间是过期那一刻，不是有人接手的时候');
   assert.equal(liveClaim(f.ctx(), task_id)!.name, '赵甲');
   assert.equal(await write(await f.gpt(f.owner, next.run_id)), '写进去了');
   assert.equal(count(f.db, 'result_versions'), 1, '草稿保留');

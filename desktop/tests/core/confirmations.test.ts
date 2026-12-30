@@ -354,8 +354,26 @@ for (const user of ['T1', 'T2']) test(`用到的上级结论没确认前，也�
   const confirmation_id = await f.request('P1');
   assert.deepEqual((await f.showCard(confirmation_id)).blockers, ['上级项目的结论「甲.1」还没有确认。']);
   await rejects(f.confirm(confirmation_id), 'blocked');
+  const above = (await send(f.owner, 'requestConfirmation', {project_id: parent, point_id: 'P1'})).confirmation_id;
+  await f.confirm(above);
+  await f.withdraw(above);
+  const {blockers} = await f.showCard(confirmation_id);
+  assert.ok(blockers.includes('上级项目的结论「甲.1」已撤回确认。'), '撤回了就不说“还没有确认”');
+  assert.ok(!blockers.join().includes('还没有确认'));
   await f.confirm((await send(f.owner, 'requestConfirmation', {project_id: parent, point_id: 'P1'})).confirmation_id);
   await f.confirm(confirmation_id);
+});
+
+test('前面的结论撤回了确认：后面的卡上写“已撤回确认”', async t => {
+  const f = await bench(t);
+  for (const step of ['T1', 'T2', 'T3']) await f.deliver(step);
+  const first = await f.request('P1');
+  const second = await f.request('P2');
+  await f.confirm(first);
+  await f.withdraw(first);
+  const {blockers} = await f.showCard(second);
+  assert.ok(blockers.includes('前面的结论「甲.1」已撤回确认。'));
+  assert.ok(!blockers.join().includes('还没有确认'));
 });
 
 test('负责人写明跳过的上游不拦确认，但每一条都写在卡上', async t => {

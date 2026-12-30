@@ -3,7 +3,7 @@ import test from 'node:test';
 import type {TestContext} from 'node:test';
 import type {ApiError} from '../../src/core/errors.ts';
 import type {Client} from '../../src/core/service.ts';
-import {bench, fact, moduleVariant, rejects, resultOf, send} from '../helpers.ts';
+import {bench, call, fact, moduleVariant, rejects, resultOf, send} from '../helpers.ts';
 
 const missing = (error: ApiError) => (error.details as {missing: {id: string; reason: string}[]}).missing;
 
@@ -158,4 +158,31 @@ test('去掉以后又开始做，或者用户自己交了一份，就又算数�
   await f.saveFour(2, '自己写的');
   assert.deepEqual(await now(), ['做完了', null, 3, 3]);
   await f.confirm(await f.request('P4'));
+});
+
+for (const over of ['停下', '过期']) test(`不做了的步骤又开工，只提了问题就${over}：仍算不做了，问题不留在待办里`, async t => {
+  const f = await ready(t, false);
+  await f.deliver('T5');
+  await f.drop();
+  const now = async () => {
+    const {state, dropped} = await f.step('T4');
+    return [state, dropped?.reason ?? null, (await f.progress()).todo.map((item: any) => item.kind)];
+  };
+  const asking = await f.round('T4');
+  const {question_id} = await send(asking.gpt, 'gpt.ask_user', {question: '几层？', options: [], affects: '补充'});
+  assert.deepEqual(await now(), ['等你', null, ['question']]);
+  if (over === '停下') await asking.stop();
+  else f.clock.now = f.at(60);
+  assert.deepEqual(await now(), ['还没做', '甲方说不用做', []]);
+  assert.deepEqual(await call(f.reader, 'listQuestions', {project_id: f.projectId}), []);
+  await f.confirm(await f.request('P3')); // 也不挡后面的
+
+  // 再开工，旧问题不会冒出来，也不挡交回
+  const again = await f.round('T4');
+  assert.deepEqual(await now(), ['正在做', null, []]);
+  await again.draft(f.four());
+  await again.submit();
+  assert.equal((await f.step('T4')).state, '做完了');
+  await send(f.member, 'answerQuestion', {question_id, answer: '三层'}); // 界面晚了一步，答了也不影响
+  assert.equal((await f.step('T4')).state, '做完了');
 });

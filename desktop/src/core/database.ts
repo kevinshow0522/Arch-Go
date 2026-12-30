@@ -3,16 +3,15 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {ApiError} from './errors.ts';
+import {appendOnly, applyUpgrades, backUp, VERSION} from './upgrade.ts';
 
-const VERSION = 4;
+const BASE_VERSION = 4; // 能打开的最老版本
 const APPLICATION_ID = 0x4b415243; // 写在文件头里，用来认出是本应用建的库
 const BUSY_MS = 5000;
+const UPGRADE_MS = 60_000; // 等别的程序备份和升级完
 
-// 这些表每行一个版本，只能加行
-const APPEND_ONLY = ['material_versions', 'result_versions', 'basis_acks', 'run_notes', 'answer_versions', 'mainline_versions',
-  'step_drops'];
-
-const SCHEMA = `
+// 版本 4 的表，以后不改；要改表，在 upgrade.ts 里加
+const BASE_SCHEMA = `
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL CHECK (name <> ''),
@@ -223,17 +222,22 @@ CREATE TABLE requests (
   created_at TEXT NOT NULL
 ) STRICT;
 
-${APPEND_ONLY.flatMap(table => ['UPDATE', 'DELETE'].map(action => `
-CREATE TRIGGER ${table}_no_${action.toLowerCase()} BEFORE ${action} ON ${table}
-BEGIN SELECT RAISE(ABORT, '只能加新版'); END;`)).join('')}
+${appendOnly(['material_versions', 'result_versions', 'basis_acks', 'run_notes', 'answer_versions', 'mainline_versions',
+    'step_drops'])}
 
 PRAGMA application_id = ${APPLICATION_ID};
-PRAGMA user_version = ${VERSION};
+PRAGMA user_version = ${BASE_VERSION};
 `;
 
 const versionOf = (db: DatabaseSync) => Number(db.prepare('PRAGMA user_version').get()!.user_version);
 const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 const refusal = () => new ApiError('invalid', '这个文件不是本版应用能用的项目库，没有打开，也没有改动它。');
+
+// 能打开的是版本 4 到本版；老的打开时再升级
+function checkVersion(version: number): void {
+  if (version > VERSION) throw new ApiError('invalid', '这个项目库是更新的应用建的，没有打开，也没有改动它。请用新版应用打开。');
+  if (version < BASE_VERSION) throw refusal();
+}
 
 // 别的程序可能正好在打开或关闭这个库，旁边的 -wal、-shm 看到一半就没了，这时从头再看一次
 function checkFile(file: string): void {
@@ -248,7 +252,7 @@ function checkFile(file: string): void {
   }
 }
 
-// 用 SQLite 打开别的库会留下 -wal、-shm，所以先直接读文件头，不是本版的库就不碰。
+// 用 SQLite 打开别的库会留下 -wal、-shm，所以先直接读文件头，不是能用的库就不碰。
 // 在 Linux 和 macOS 上，这里关闭文件会让本进程对它的锁全部失效，所以一个进程只能开一次同一个库；
 // 测试里同一个库开两个服务是有意的。
 function checkFileOnce(file: string): void {
@@ -264,11 +268,11 @@ function checkFileOnce(file: string): void {
   if (size === 0) return;
   // 文件头前 16 个字节是固定标记，第 60 个字节起是 user_version，第 68 个字节起是 application_id
   const ours = size === header.length && header.toString('latin1', 0, 16) === 'SQLite format 3\0'
-    && header.readUInt32BE(60) === VERSION && header.readUInt32BE(68) === APPLICATION_ID;
+    && header.readUInt32BE(68) === APPLICATION_ID;
   if (!ours) throw refusal();
+  checkVersion(header.readUInt32BE(60));
   // 版本号可能已被新版应用改过，但还在 -wal 里
-  if (!existsSync(`${file}-wal`)) return;
-  if (versionWithWal(file) !== VERSION) throw refusal();
+  if (existsSync(`${file}-wal`)) checkVersion(versionWithWal(file));
 }
 
 function versionWithWal(file: string): number {
@@ -314,8 +318,9 @@ export function openDatabase(file: string): DatabaseSync {
     checkFile(file);
     db = new DatabaseSync(file, {timeout: BUSY_MS});
     // 不开 recursive_triggers，INSERT OR REPLACE 就能绕过“只能加新版”
-    db.exec(`PRAGMA busy_timeout=${BUSY_MS}; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON`);
-    if (versionOf(db) !== VERSION) create(db);
+    db.exec(`PRAGMA busy_timeout=${UPGRADE_MS}; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON`);
+    if (versionOf(db) !== VERSION) createOrUpgrade(db, file);
+    db.exec(`PRAGMA busy_timeout=${BUSY_MS}`);
     useWal(db);
     return db;
   } catch (error) {
@@ -325,12 +330,22 @@ export function openDatabase(file: string): DatabaseSync {
   }
 }
 
-function create(db: DatabaseSync): void {
+function createOrUpgrade(db: DatabaseSync, file: string): void {
   transaction(db, () => {
     const version = versionOf(db);
-    if (version === VERSION) return; // 等锁的时候，另一个程序已经建好了
-    if (version !== 0 || db.prepare('SELECT 1 FROM sqlite_schema').get()) throw refusal();
-    db.exec(SCHEMA);
+    if (version === VERSION) return; // 等锁的时候，另一个程序已经建好或升级好了
+    if (version === 0) {
+      if (db.prepare('SELECT 1 FROM sqlite_schema').get()) throw refusal();
+      db.exec(BASE_SCHEMA);
+      return applyUpgrades(db, BASE_VERSION);
+    }
+    checkVersion(version);
+    backUp(file, version);
+    try {
+      applyUpgrades(db, version);
+    } catch {
+      throw new ApiError('invalid', '项目库没有升级成功，原来的内容都在，没有改动。请再试一次。');
+    }
   });
 }
 

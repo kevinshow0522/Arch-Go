@@ -140,13 +140,15 @@ const OPEN_QUESTION = `q.closed_at IS NULL AND NOT EXISTS (SELECT 1 FROM answer_
 export const hasOpenQuestion = (db: DatabaseSync, taskId: string) =>
   !!db.prepare(`SELECT 1 FROM questions q WHERE q.task_id = ? AND ${OPEN_QUESTION}`).get(taskId);
 
-// 没做的按需步骤：没存过成果，没有没回答的问题，现在也没人在做。写明不做以前存的成果不算。
+// 没做的按需步骤：没存过成果，没有没回答的问题，现在也没人在做。写明不做以前存的成果不算；
+// 写明不做以后又开工，只提了问题就停下的，也不算做过。
 // 不看任务状态：过期的一轮还没清掉时，状态还是“正在做”
 export function neverStarted(ctx: Read, taskId: string, step: StepDef): boolean {
   return !step.required && !ctx.db.prepare(`
     SELECT 1 FROM result_versions WHERE task_id = :task
       AND version > (SELECT coalesce(max(version), 0) FROM step_drops WHERE task_id = :task)
     UNION ALL SELECT 1 FROM questions q WHERE q.task_id = :task AND ${OPEN_QUESTION}
+      AND NOT EXISTS (SELECT 1 FROM step_drops WHERE task_id = :task)
     UNION ALL SELECT 1 FROM claims c JOIN runs r ON r.id = c.run_id
       WHERE c.task_id = :task AND c.expires_at > :now AND r.ended_at IS NULL`).get({task: taskId, now: ctx.now.toISOString()});
 }
