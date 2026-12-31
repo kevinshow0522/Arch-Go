@@ -1,0 +1,988 @@
+{
+ "chapters": [
+  {
+   "id": "01",
+   "name": "项目发现与价值判断",
+   "items": [
+    {
+     "id": "01.1",
+     "title": "资料底稿与已知事实",
+     "q": "现在知道什么、依据是什么、还缺什么",
+     "req": [
+      "core",
+      "keep",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "01.2",
+     "title": "使用问题识别",
+     "q": "谁在什么时候、哪个空间遇到什么困难",
+     "req": [
+      "opt",
+      "opt",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "01.3",
+     "title": "相关方与决策关系",
+     "q": "谁提要求、谁出钱、谁使用、谁拍板",
+     "req": [
+      "core",
+      "keep",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "01.4",
+     "title": "现有资源与更新价值",
+     "q": "哪些值得延续，设计投入能带来什么价值",
+     "req": [
+      "opt",
+      "core",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "01.5",
+     "title": "机会结论与服务范围",
+     "q": "值得推进吗？这一轮提供什么服务、需要什么条件",
+     "req": [
+      "core",
+      "core",
+      "keep",
+      "keep"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02",
+   "name": "项目定位与设计任务",
+   "items": [
+    {
+     "id": "02.1",
+     "title": "使用者与活动需求",
+     "q": "为谁服务、做什么活动、哪些需求优先",
+     "req": [
+      "opt",
+      "core",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "02.2",
+     "title": "功能构成与组合关系",
+     "q": "有哪些功能，哪些相邻、共享、分隔或分期",
+     "req": [
+      "skip",
+      "core",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "02.3",
+     "title": "规模与指标口径",
+     "q": "需要多大、能承载多大，面积口径是否清楚",
+     "req": [
+      "opt",
+      "core",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "02.4",
+     "title": "规划与控制条件",
+     "q": "用地性质、规划指标、退线限高等硬性条件，哪些已明确、哪些待核实",
+     "req": [
+      "opt",
+      "core",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "02.5",
+     "title": "投资、分期与运营",
+     "q": "投入能力、是否分期、谁来运营",
+     "req": [
+      "opt",
+      "core",
+      "keep",
+      "keep"
+     ]
+    },
+    {
+     "id": "02.6",
+     "title": "数字应用定位",
+     "q": "数字模型或AI空间服务解决什么实际问题",
+     "req": [
+      "skip",
+      "opt",
+      "opt",
+      "keep"
+     ]
+    },
+    {
+     "id": "02.7",
+     "title": "设计任务书",
+     "q": "把02.1—02.6汇成可交给05比较的任务书：功能、规模、标准、投入、待定项",
+     "req": [
+      "skip",
+      "core",
+      "keep",
+      "keep"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "03",
+   "name": "场地研究",
+   "items": [
+    {
+     "id": "03.1",
+     "title": "区位与场地概况",
+     "q": "基地与周边用地、建筑、公共空间是什么关系；一般场地在此核对基本标高、道路衔接与排水方向",
+     "req": [
+      "opt",
+      "core",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "03.2",
+     "title": "气候与环境",
+     "q": "朝向、日照遮挡、风、降雨和干扰怎样影响使用",
+     "req": [
+      "skip",
+      "skip",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "03.3",
+     "title": "现状建筑与设施",
+     "q": "现状使用情况、空间与构件特征、保留可能",
+     "req": [
+      "opt",
+      "opt",
+      "opt",
+      "keep"
+     ]
+    },
+    {
+     "id": "03.4",
+     "title": "交通与到达",
+     "q": "人、车、服务怎样到达，现状出入口和障碍在哪",
+     "req": [
+      "skip",
+      "opt",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "03.5",
+     "title": "地形、高程与断面",
+     "q": "高差怎样影响进入、联系、汇水和建筑利用；关键断面怎样选取",
+     "req": [
+      "skip",
+      "skip",
+      "opt",
+      "keep"
+     ]
+    },
+    {
+     "id": "03.6",
+     "title": "景观资源与场所特征",
+     "q": "植被、水体、视线、日常活动和文化线索",
+     "req": [
+      "skip",
+      "skip",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "03.7",
+     "title": "市政与场地基础条件",
+     "q": "市政接口和场地限制对方案的影响",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "opt"
+     ]
+    },
+    {
+     "id": "03.8",
+     "title": "综合场地判断与设计启示",
+     "q": "可利用的条件、要保留的资源、主要限制、待核实问题，以及对05的启示",
+     "req": [
+      "skip",
+      "core",
+      "core",
+      "keep"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "04",
+   "name": "案例研究与设计借鉴",
+   "items": [
+    {
+     "id": "04.1",
+     "title": "借鉴问题与参考来源",
+     "q": "要借鉴什么问题；有哪些同类案例、跨类型类比或原理资料；每个参考的资料等级",
+     "req": [
+      "skip",
+      "core",
+      "core",
+      "opt"
+     ]
+    },
+    {
+     "id": "04.2",
+     "title": "场地回应与总体布局",
+     "q": "参考怎样回应地形、周边与朝向",
+     "req": [
+      "skip",
+      "skip",
+      "opt",
+      "keep"
+     ]
+    },
+    {
+     "id": "04.3",
+     "title": "规模指标与功能配置",
+     "q": "规模、容量和功能构成是否可比",
+     "req": [
+      "skip",
+      "core",
+      "opt",
+      "keep"
+     ]
+    },
+    {
+     "id": "04.4",
+     "title": "平面、剖面与空间组织",
+     "q": "功能、流线、竖向联系和空间体验怎样组织",
+     "req": [
+      "skip",
+      "skip",
+      "opt",
+      "opt"
+     ]
+    },
+    {
+     "id": "04.5",
+     "title": "建筑形态与材料表达",
+     "q": "体量、立面和材料怎样形成",
+     "req": [
+      "skip",
+      "skip",
+      "opt",
+      "opt"
+     ]
+    },
+    {
+     "id": "04.6",
+     "title": "建设过程与运营使用",
+     "q": "怎样建成、怎样被使用和维护",
+     "req": [
+      "skip",
+      "core",
+      "opt",
+      "keep"
+     ]
+    },
+    {
+     "id": "04.7",
+     "title": "借鉴结论与展示选择",
+     "q": "哪些做法可借鉴、成立条件和项目差异是什么；需要展示时选哪几个",
+     "req": [
+      "skip",
+      "core",
+      "core",
+      "keep"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "05",
+   "name": "设计理念与概念方案",
+   "items": [
+    {
+     "id": "05.1",
+     "title": "设计理念与总体策略",
+     "q": "用什么空间主张回应关键矛盾",
+     "req": [
+      "skip",
+      "skip",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "05.2",
+     "title": "总平布局与场地组织",
+     "q": "建筑落位、组团、室外空间和地形怎样组织",
+     "req": [
+      "skip",
+      "opt",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "05.3",
+     "title": "功能分区与平面组织",
+     "q": "功能怎样分配到建筑和楼层",
+     "req": [
+      "skip",
+      "skip",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "05.4",
+     "title": "交通流线与出入口",
+     "q": "不同使用者和服务怎样进入、穿行、离开",
+     "req": [
+      "skip",
+      "skip",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "05.5",
+     "title": "建筑体量与剖面关系",
+     "q": "高低、层数、错层、中庭、屋面与场地高差怎样共同推演",
+     "req": [
+      "skip",
+      "opt",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "05.6",
+     "title": "环境回应策略",
+     "q": "朝向、采光、遮阳、自然通风等怎样通过建筑布局和形体回应气候（只做建筑层面的被动策略）",
+     "req": [
+      "skip",
+      "skip",
+      "opt",
+      "opt"
+     ]
+    },
+    {
+     "id": "05.7",
+     "title": "立面与材料意向",
+     "q": "开口、虚实、比例和材料组合的方向",
+     "req": [
+      "skip",
+      "skip",
+      "core",
+      "keep"
+     ]
+    },
+    {
+     "id": "05.8",
+     "title": "重点空间与场景体验",
+     "q": "决定使用品质和场所特色的空间是否成立",
+     "req": [
+      "skip",
+      "skip",
+      "opt",
+      "opt"
+     ]
+    },
+    {
+     "id": "05.9",
+     "title": "方案比选与方向确定",
+     "q": "在有实质差异的方向中比较空间、使用、投入与实施，确定深化方向",
+     "req": [
+      "skip",
+      "skip",
+      "core",
+      "keep"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "06",
+   "name": "方案深化与综合校核",
+   "items": [
+    {
+     "id": "06.1",
+     "title": "总平布局",
+     "q": "落位、道路停车、室外空间、场地标高与排水",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "core"
+     ]
+    },
+    {
+     "id": "06.2",
+     "title": "平面功能",
+     "q": "房间布局、使用尺度、家具设备与面积分配",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "core"
+     ]
+    },
+    {
+     "id": "06.3",
+     "title": "剖面关系",
+     "q": "层高净高、错层、屋面、垂直联系与接地",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "core"
+     ]
+    },
+    {
+     "id": "06.4",
+     "title": "立面与材料深化",
+     "q": "分格、遮阳、材料组合、耐久维护与成本",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "core"
+     ]
+    },
+    {
+     "id": "06.5",
+     "title": "重点空间与关键节点",
+     "q": "入口、门厅等重点部位，以及雨棚、门窗、新旧连接等节点",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "opt"
+     ]
+    },
+    {
+     "id": "06.6",
+     "title": "三维模型与图模协同",
+     "q": "可编辑模型、版本管理、平立剖与模型对应",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "core"
+     ]
+    },
+    {
+     "id": "06.7",
+     "title": "专业接口与技术协调",
+     "q": "建筑方案对结构、机电、景观等提出的条件和待配合问题",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "opt"
+     ]
+    },
+    {
+     "id": "06.8",
+     "title": "面积指标与综合校核",
+     "q": "面积、容量、控制指标与图模说明是否一致",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "core"
+     ]
+    },
+    {
+     "id": "06.9",
+     "title": "经济测算与实施复核",
+     "q": "工程量、投资、分期和实施安排；汇总本章深化结论、遗留问题与交付条件",
+     "req": [
+      "skip",
+      "skip",
+      "skip",
+      "core"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "07",
+   "name": "展示入口",
+   "items": [
+    {
+     "id": "07.1",
+     "title": "文本展示",
+     "q": "以阅读为主的连续成果页面",
+     "req": [
+      null,
+      "core",
+      "core",
+      "core"
+     ]
+    },
+    {
+     "id": "07.2",
+     "title": "交互界面展示",
+     "q": "主图、点位、说明联动的交互页面；分析动画由Claude制作",
+     "req": [
+      null,
+      "skip",
+      "opt",
+      "core"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "08",
+   "name": "交付与归档",
+   "items": [
+    {
+     "id": "08.1",
+     "title": "交付成果清单",
+     "q": "这次交付哪些图纸、模型、文本、图像，各用哪一版",
+     "req": [
+      "opt",
+      "core",
+      "core",
+      "core"
+     ]
+    },
+    {
+     "id": "08.2",
+     "title": "交付记录",
+     "q": "交给谁、什么时间、哪一版、对方的反馈",
+     "req": [
+      "opt",
+      "opt",
+      "opt",
+      "core"
+     ]
+    },
+    {
+     "id": "08.3",
+     "title": "项目归档与复盘",
+     "q": "资料、源文件和成果是否归档到项目目录；哪些经验值得沉淀到方法库",
+     "req": [
+      "skip",
+      "core",
+      "core",
+      "core"
+     ]
+    }
+   ]
+  }
+ ],
+ "packs": [
+  {
+   "id": "W1.1",
+   "title": "资料入库与底稿",
+   "items": [
+    "01.1",
+    "01.2"
+   ],
+   "stages": [
+    "0"
+   ],
+   "stage_note": "0",
+   "skill": "本 skill 第 8 节",
+   "chapter": "01",
+   "chapter_end": false
+  },
+  {
+   "id": "W1.2",
+   "title": "相关方与机会结论（章末）",
+   "items": [
+    "01.3",
+    "01.4",
+    "01.5"
+   ],
+   "stages": [
+    "0",
+    "a"
+   ],
+   "stage_note": "0；a 做 01.4",
+   "skill": "本 skill 第 8 节",
+   "chapter": "01",
+   "chapter_end": true
+  },
+  {
+   "id": "W2.1",
+   "title": "使用、条件与立项测算",
+   "items": [
+    "02.1",
+    "02.2",
+    "02.3",
+    "02.4",
+    "02.5",
+    "02.6"
+   ],
+   "stages": [
+    "a"
+   ],
+   "stage_note": "a（策划深度的对标案例 04.1、04.3、04.6、简版 04.7 也在本包做）",
+   "skill": "brief-and-metrics",
+   "chapter": "02",
+   "chapter_end": false
+  },
+  {
+   "id": "W2.3",
+   "title": "任务书（章末）",
+   "items": [
+    "02.7"
+   ],
+   "stages": [
+    "a"
+   ],
+   "stage_note": "a",
+   "skill": "brief-and-metrics",
+   "chapter": "02",
+   "chapter_end": true
+  },
+  {
+   "id": "W3.1",
+   "title": "定位、选址核查与周边建筑",
+   "items": [
+    "03.1"
+   ],
+   "stages": [
+    "a",
+    "b"
+   ],
+   "stage_note": "a/b",
+   "skill": "site-study；画图用 urban-design-analysis",
+   "chapter": "03",
+   "chapter_end": false
+  },
+  {
+   "id": "W3.2",
+   "title": "场地条件",
+   "items": [
+    "03.2",
+    "03.3",
+    "03.4",
+    "03.5",
+    "03.6",
+    "03.7"
+   ],
+   "stages": [
+    "a",
+    "b",
+    "c"
+   ],
+   "stage_note": "b（03.3 场地上有房子时做，03.5 有高差时做，03.7 概念深度不做）；a 按需只做 03.3、03.4；c 按需做 03.7",
+   "skill": "site-study；画图用 architecture-analysis-diagrams",
+   "chapter": "03",
+   "chapter_end": false
+  },
+  {
+   "id": "W3.4",
+   "title": "综合判断（章末）",
+   "items": [
+    "03.8"
+   ],
+   "stages": [
+    "a",
+    "b"
+   ],
+   "stage_note": "b（a 做简版）",
+   "skill": "site-study",
+   "chapter": "03",
+   "chapter_end": true
+  },
+  {
+   "id": "W4.1",
+   "title": "案例借鉴（章末）",
+   "items": [
+    "04.1",
+    "04.2",
+    "04.3",
+    "04.4",
+    "04.5",
+    "04.6",
+    "04.7"
+   ],
+   "stages": [
+    "b"
+   ],
+   "stage_note": "b（与 03 并行；04.2–04.6 是案例卡上的栏目）",
+   "skill": "case-study",
+   "chapter": "04",
+   "chapter_end": true
+  },
+  {
+   "id": "W4.2",
+   "title": "案例深拆（按需，每 1–2 个案例一个子代理或对话）",
+   "items": [
+    "04.2",
+    "04.3",
+    "04.4",
+    "04.5",
+    "04.6"
+   ],
+   "stages": [
+    "b",
+    "c"
+   ],
+   "stage_note": "b/c 按需（某个问题要看平面剖面时）",
+   "skill": "case-study",
+   "chapter": "04",
+   "chapter_end": false
+  },
+  {
+   "id": "W5.1",
+   "title": "设计主线与方向粗选",
+   "items": [
+    "05.1"
+   ],
+   "stages": [
+    "b"
+   ],
+   "stage_note": "b（单开对话；先谈定设计思路，再提方向和各方向的大关系体量草模）",
+   "skill": "concept-scheme；草模交 GPT，没有 GPT 端可用时由 Claude 出体量简图代替",
+   "chapter": "05",
+   "chapter_end": false
+  },
+  {
+   "id": "W5.2",
+   "title": "总平与体量推演（只做挑中的方向，每个方向一个子代理或对话）",
+   "items": [
+    "05.2",
+    "05.5"
+   ],
+   "stages": [
+    "a",
+    "b"
+   ],
+   "stage_note": "b（a 只做按需的强排示意）",
+   "skill": "concept-scheme",
+   "chapter": "05",
+   "chapter_end": false
+  },
+  {
+   "id": "W5.3",
+   "title": "功能与流线",
+   "items": [
+    "05.3",
+    "05.4"
+   ],
+   "stages": [
+    "b"
+   ],
+   "stage_note": "b（只做挑中的方向）",
+   "skill": "concept-scheme",
+   "chapter": "05",
+   "chapter_end": false
+  },
+  {
+   "id": "W5.4",
+   "title": "立面、环境与重点空间",
+   "items": [
+    "05.6",
+    "05.7",
+    "05.8"
+   ],
+   "stages": [
+    "b"
+   ],
+   "stage_note": "b（只做挑中的方向）",
+   "skill": "concept-scheme；效果图交 GPT",
+   "chapter": "05",
+   "chapter_end": false
+  },
+  {
+   "id": "W5.5",
+   "title": "比选与定向（章末，含指标与估算速核）",
+   "items": [
+    "05.9"
+   ],
+   "stages": [
+    "b"
+   ],
+   "stage_note": "b",
+   "skill": "concept-scheme；速核见本 skill 第 10 节",
+   "chapter": "05",
+   "chapter_end": true
+  },
+  {
+   "id": "W6.1",
+   "title": "总平与平面",
+   "items": [
+    "06.1",
+    "06.2"
+   ],
+   "stages": [
+    "c"
+   ],
+   "stage_note": "c",
+   "skill": "本机专业 skill（SU、CAD 等），c 阶段项目时再定",
+   "chapter": "06",
+   "chapter_end": false
+  },
+  {
+   "id": "W6.2",
+   "title": "剖面、立面与节点",
+   "items": [
+    "06.3",
+    "06.4",
+    "06.5"
+   ],
+   "stages": [
+    "c"
+   ],
+   "stage_note": "c",
+   "skill": "同上",
+   "chapter": "06",
+   "chapter_end": false
+  },
+  {
+   "id": "W6.3",
+   "title": "模型与图模协同",
+   "items": [
+    "06.6"
+   ],
+   "stages": [
+    "c"
+   ],
+   "stage_note": "c",
+   "skill": "同上",
+   "chapter": "06",
+   "chapter_end": false
+  },
+  {
+   "id": "W6.4",
+   "title": "专业接口",
+   "items": [
+    "06.7"
+   ],
+   "stages": [
+    "c"
+   ],
+   "stage_note": "c 按需",
+   "skill": "—",
+   "chapter": "06",
+   "chapter_end": false
+  },
+  {
+   "id": "W6.5",
+   "title": "指标校核与经济（章末）",
+   "items": [
+    "06.8",
+    "06.9"
+   ],
+   "stages": [
+    "c"
+   ],
+   "stage_note": "c",
+   "skill": "面积校核脚本",
+   "chapter": "06",
+   "chapter_end": true
+  },
+  {
+   "id": "W7.1",
+   "title": "分章出图（每章一个子代理，各段段末确认后开）",
+   "items": [
+    "07.1"
+   ],
+   "stages": [
+    "a",
+    "b",
+    "c"
+   ],
+   "stage_note": "a/b/c",
+   "skill": "本 skill 第 11 节；画法用 architecture-analysis-diagrams、urban-design-analysis；版式和画法细则用 presentation-layout",
+   "chapter": "07",
+   "chapter_end": false
+  },
+  {
+   "id": "W7.2",
+   "title": "合成呈现：封面、目录、扉页、结论页，统一性校核，导出",
+   "items": [
+    "07.1"
+   ],
+   "stages": [
+    "a",
+    "b",
+    "c"
+   ],
+   "stage_note": "a/b/c",
+   "skill": "本 skill 第 11 节；presentation-layout",
+   "chapter": "07",
+   "chapter_end": false
+  },
+  {
+   "id": "W7.3",
+   "title": "交互界面（选了这种呈现方式时做）",
+   "items": [
+    "07.2"
+   ],
+   "stages": [
+    "b",
+    "c"
+   ],
+   "stage_note": "b/c",
+   "skill": "architecture-analysis-diagrams、urban-design-analysis 交互方案；配色和字用 presentation-layout",
+   "chapter": "07",
+   "chapter_end": false
+  },
+  {
+   "id": "W7.4",
+   "title": "效果图与影片（按需）",
+   "items": [
+    "07.2"
+   ],
+   "stages": [
+    "b",
+    "c"
+   ],
+   "stage_note": "b/c",
+   "skill": "GPT",
+   "chapter": "07",
+   "chapter_end": false
+  },
+  {
+   "id": "W8.1",
+   "title": "收尾（章末）：交付清单、交付记录、归档复盘",
+   "items": [
+    "08.1",
+    "08.2",
+    "08.3"
+   ],
+   "stages": [
+    "a",
+    "b",
+    "c"
+   ],
+   "stage_note": "a/b/c（a、b 做简版；展示与交付段总控派子代理做）",
+   "skill": "本 skill 第 12 节",
+   "chapter": "08",
+   "chapter_end": true
+  }
+ ]
+}

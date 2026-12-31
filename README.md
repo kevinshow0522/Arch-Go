@@ -1,5 +1,7 @@
 # KI建筑设计工作流 · Skills 与源码
 
+**本分支的 KI Project 2.0 交互原型**　[运行说明](prototypes/ki-project-2/README.md) · [界面设计](prototypes/ki-project-2/design/README.md) · [讨论整理](prototypes/ki-project-2/docs/product-decisions.md) · [工作流与多模型方案](prototypes/ki-project-2/docs/integration.md)。演示只使用虚构数据，独立于正式项目服务。
+
 **当前完整工作流：** [workflow/README.md](workflow/README.md)。包含整合后的 13 个 Skill 包、项目服务、私有云端数据服务，以及安装、构建和校验说明。同步版本：方法 1.30、KI-design 0.9.0；方法 1.30 之后有多次修订，版本号不变，当前修订 2026-12-26；各次修订见 [同步记录](workflow/PUBLIC-SYNC.md)。
 
 下列根目录 Skill 保留为方法正本；完整安装请使用上述入口，避免同名 Skill 重复安装。`map2model/` 保持独立。

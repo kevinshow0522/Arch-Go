@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>KI Project 2.0 · 项目工作台</title><link rel="icon" href="data:,"><style>/*STYLE*/</style></head><body>
+<aside id="rail" class="railHolder" aria-label="KI 产品"><div class="spine"><nav class="productRail" aria-label="六个产品板块"><button type="button" class="railLogo" data-op="tab" data-id="0" aria-label="KI 工作台首页" title="KI 工作台首页"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 35V19L23 11L34 19V29 M20 33V25H26V30 M6 39L42 29"/></svg></button><span class="railSeparator"></span><div id="tabs"></div></nav></div><button type="button" id="gear" class="railGear" data-op="settings" aria-label="原型设置" title="原型设置"></button></aside>
+<button id="veil" aria-label="关闭侧栏" data-op="fold" hidden></button><aside id="drawer" aria-label="项目与资料"></aside>
+<main class="shell"><div id="crumb" class="crumb"></div><div id="content"></div><footer><span>KI Studio　/　创作原型　·　KI 方法 1.30</span><div class="flex"><button data-op="help">试用说明</button><span class="divider"></span><button data-op="settings">原型设置</button></div></footer></main>
+<button hidden id="chatVeil" data-op="chatClose" aria-label="返回中央工作区"></button><aside id="copilot" hidden aria-label="AI 对话窗口"></aside>
+<div id="pickBar" role="toolbar" aria-label="对象操作" hidden></div><dialog id="dialog" aria-labelledby="dialogTitle"><div id="dialogInner"></div></dialog><div role="status" hidden id="toast"></div>
+<script>'use strict';
+/*APP*/
+render();
+</script></body></html>
