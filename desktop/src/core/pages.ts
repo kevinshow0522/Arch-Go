@@ -37,7 +37,8 @@ export function pagesBeyond(ctx: Read, result: Result, refs: Ref[]): Problem[] {
   });
 }
 
-// 用户改 shown 这一版时，引用的页可能是照资料的哪几版写的：从它最初改自的那一版到最新的草稿，中间各版提到的都算
+// 这一步的成果可能引用了资料的哪几版：从 shown 最初改自的那一版到最新一版，各版提到的都算。
+// 用户改成果时查页码、复核时翻原文，都看这几版
 export function versionsBehind(db: DatabaseSync, taskId: string, shown: number): Ref[] {
   const {edited_from} = versionAt(db, taskId, shown);
   if (edited_from !== null) return versionsBehind(db, taskId, edited_from);

@@ -358,6 +358,35 @@ test('用户照新版改了页码，再点“看过，不用改”：复核翻�
   assert.equal(unread.message, '这份资料第 2 版的状态是“读不了”，应用没有读出内容，不能看。第 1 版里有，要看请写明读第 1 版。');
 });
 
+test('看过说不用改，以后又改了错字：引用的还是旧版的页，复核照样翻得到', async t => {
+  const f = await bench(t);
+  const paper = await f.material('规划条件.pdf', 'a');
+  await f.pages(paper, 8);
+  await f.authorize('T2', {material_ids: [paper]});
+  await f.deliver('T1');
+  await f.deliver('T2', {facts: [cite(paper, 8)]});
+  await f.material('规划条件.pdf', 'b');
+  await f.pages(paper, 2, {version: 2});
+  await f.acknowledge('T2');
+  for (const narrative of ['改了错字', '又改一次']) await f.deliver('T2', {facts: [cite(paper, 8)], narrative});
+  assert.equal((await f.step('T2')).state, '做完了');
+  const {gpt, save} = await f.review('P1');
+  const [{basis}] = await call(gpt, 'gpt.read_results');
+  assert.deepEqual(basis.filter((item: any) => item.kind === 'material'),
+    [{kind: 'material', id: paper, name: '规划条件.pdf', version: 2}]);
+  assert.equal((await rejects(view(gpt, paper, 8), 'invalid')).message, '这份资料第 2 版只有 2 页。第 1 版里有，要看请写明读第 1 版。');
+  assert.equal((await view(gpt, paper, 8, 1)).version, 1);
+  assert.deepEqual((await search(gpt, '停车')).scope.map((item: any) => item.version), [2, 1]);
+  await save();
+
+  // GPT 照新版重做的，不是改出来的，旧版就不算了
+  const round = await f.round('T2', {material_ids: [paper]});
+  await round.draft(resultOf('T2', {facts: [cite(paper, 2)]}));
+  await round.submit();
+  const next = await f.review('P1');
+  assert.deepEqual((await rejects(view(next.gpt, paper, 8, 1), 'invalid')).details, {name: '规划条件.pdf', versions: [2]});
+});
+
 test('做包时只能读工作卡里的那一版，点名别的版本就拒绝', async t => {
   const f = await bench(t);
   const paper = await f.material('规划条件.pdf', 'a');

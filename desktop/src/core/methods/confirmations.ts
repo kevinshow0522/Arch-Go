@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {acknowledgedMaterials, conclusionState, currentRef, definitionOf, describeRef, describeStale, materialVersions, staleRefsOf,
-  statusOf, versionAt} from '../basis.ts';
+import {acknowledgedMaterials, conclusionState, currentRef, definitionOf, describeRef, describeStale, staleRefsOf, statusOf,
+  versionAt} from '../basis.ts';
 import type {Ref, Task} from '../basis.ts';
 import {allCards, cardRow, cardState, decisionOf, fingerprintOf, itemsOf, latestMainline, mainlineOf, openCards, openItems,
   pointOf, reviewOf, showCard, titleOf, whyNotReady} from '../cards.ts';
@@ -11,6 +11,7 @@ import {liveClaim} from '../claims.ts';
 import type {Claim} from '../claims.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
+import {versionsBehind} from '../pages.ts';
 import {hideMaterials} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {checklistAnswers, refuseConfirmed, refuseMarks} from './results.ts';
@@ -93,12 +94,12 @@ function visibleMaterials(db: DatabaseSync, task: Task): Set<string> {
 }
 
 // 复核时能读的资料，同一份的几版挨着，新的在前。被复核的步骤里，有一步能用就能读；
-// 能读的是这些步骤依据的各版，和有人看过说不用改的各版，都没有的才读最新版
+// 能读的是这些步骤和它们改自的各版成果依据的、有人看过说不用改的各版，都没有的才读最新版
 export function reviewMaterials(ctx: Ctx): Ref[] {
   const {project_id, steps} = reviewedPoint(ctx);
   const allowed = new Map<string, Map<number, Ref>>();
   for (const {task} of steps) {
-    const mentioned = materialVersions(ctx.db, task.id, task.submitted_version!);
+    const mentioned = versionsBehind(ctx.db, task.id, task.submitted_version!);
     for (const id of visibleMaterials(ctx.db, task)) {
       const versions = allowed.get(id) ?? new Map();
       for (const ref of mentioned.filter(item => item.id === id)) versions.set(ref.version, ref);
