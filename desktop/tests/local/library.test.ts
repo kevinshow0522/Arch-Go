@@ -313,11 +313,17 @@ test('开着的时候 text.db 坏了：重建重读，不会当成搜过了、�
 test('只读的人：在本机读出文字，不登记页数，也不当成故障', async t => {
   const d = await desk(t);
   const {sha256} = await d.add('a.pdf', '停车');
-  const library = d.open({client: d.viewer});
+  const calls: string[] = [];
+  const library = d.open({client: {call: (method, input) => { calls.push(method); return d.viewer.call(method, input); }}});
   library.resume();
   await until(() => library.about(sha256) !== null && library.status().waiting === 0);
   assert.equal(library.search('停车', [sha256]).hits.length, 1);
   assert.deepEqual([d.count('material_pages'), library.status().stopped], [0, null]);
+  calls.length = 0;
+  library.resume();
+  await until(() => calls.includes('listMaterials'));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(calls, ['listProjects', 'listMaterials'], '读过的不再去登记');
   library.enqueue({project_id: d.project_id, material_id: '没有', version: 1});
   await until(() => library.status().waiting === 0);
 });
@@ -408,6 +414,21 @@ test('读的时候文件被换掉、硬盘拔了、被别的程序占着：不�
   d.reader.extracting = extracting;
   library.resume();
   await until(() => library.about(sha256)?.state === '已读');
+});
+
+test('读的时候文件被换成别的内容，读是读出来了：不能存在原来那份名下', async t => {
+  const d = await desk(t);
+  const {extracting} = d.reader;
+  const library = d.open();
+  const item = await d.add('a.pdf', '停车');
+  d.reader.extracting = async (file, name) => {
+    writeFileSync(file, '换掉了');
+    return extracting(file, name);
+  };
+  library.enqueue(item);
+  await until(() => library.about(item.sha256) !== null && library.status().waiting === 0);
+  assert.match(library.about(item.sha256)!.reason!, /和登记的不一样/);
+  assert.deepEqual([library.pages(item.sha256, 1, 9), d.count('material_pages')], [[], 0]);
 });
 
 test('记得每份资料从哪个文件夹来；升级取字规则时不丢', async t => {
