@@ -22,6 +22,8 @@ const CLOCK_TOLERANCE_S = 60;
 const UNSUITABLE_MODEL = 'gpt-5.5';
 const CALLBACK_PAGE = '<!doctype html><meta charset="utf-8"><title>KI Arch</title>'
   + '<p>已收到登录结果，请回到 KI Arch 查看。这个页面可以关掉了。</p>';
+const STRAY_PAGE = '<!doctype html><meta charset="utf-8"><title>KI Arch</title>'
+  + '<p>这不是这次登录的结果。请在 KI Arch 最后打开的那个网页里登录。</p>';
 
 const MESSAGES = {
   denied: '您在浏览器里拒绝了授权，请重新登录并点同意。',
@@ -31,6 +33,7 @@ const MESSAGES = {
   network: '连接 OpenAI 失败，请检查网络或代理设置后再试。',
   invalid: '登录结果没有通过安全校验，请重新登录。',
   refused: 'OpenAI 拒绝了这次请求，可能是所在地区、代理或账号权限的限制；重新登录不能解决。',
+  no_browser: '打不开浏览器，请先设置默认浏览器后再试。',
   signed_out: '还没有登录 ChatGPT，请先登录。',
 };
 const BUSY = 'OpenAI 现在繁忙或限制了请求次数，请稍后再试。';
@@ -102,12 +105,11 @@ export async function signIn(options: SignInOptions): Promise<Session> {
       code_challenge_method: 'S256',
       ...(options.askConsent && {prompt: 'consent'}),
     }).toString();
-    params = await waitForCallback(server, () => openBrowser(url.href), timeoutMs, signal);
+    params = await waitForCallback(server, state, () => openBrowser(url.href), timeoutMs, signal);
   } finally {
     await close(server);
   }
 
-  if (params.get('state') !== state) throw new LoginError('invalid');
   const returned = params.get('client_id');
   if (!saved.clientId && returned && returned !== REGISTER_CLIENT_ID) options.onRegistered?.(returned);
   if (params.get('error') === 'access_denied') throw new LoginError('denied');
@@ -158,7 +160,7 @@ export async function revoke(session: Session, {fetch, issuer = ISSUER}: AuthOpt
 }
 
 export async function listModels(session: {accessToken: string}, {fetch, apiBase = RESOURCE}: {fetch: Fetch; apiBase?: string}): Promise<Model[]> {
-  const response = await request(fetch, `${apiBase}/models`, {headers: {authorization: `Bearer ${session.accessToken}`}});
+  const response = await request(fetch, `${apiBase}/models`, {headers: {authorization: `Bearer ${session.accessToken}`}, redirect: 'error'});
   if (response.status === 400) throw new LoginError('network', ODD, 400); // 是请求不对，不是登录失效
   const {models} = readJson(response, EXPIRED);
   if (!Array.isArray(models)) throw new LoginError('network', ODD);
@@ -180,26 +182,35 @@ async function listen(server: Server): Promise<number> {
   throw new LoginError('network', '本机无法开启登录回调端口，请关闭占用网络的程序后再试。');
 }
 
-function waitForCallback(server: Server, openBrowser: () => unknown, timeoutMs: number, signal: AbortSignal): Promise<URLSearchParams> {
+// 别的网页也能往这个端口发请求，所以只认这次的 state；认不出的不理，接着等
+function waitForCallback(server: Server, state: string, openBrowser: () => unknown, timeoutMs: number, signal: AbortSignal): Promise<URLSearchParams> {
   if (signal.aborted) throw new LoginError('cancelled');
   const {promise, resolve, reject} = Promise.withResolvers<URLSearchParams>();
-  const timer = setTimeout(() => reject(new LoginError('timeout')), timeoutMs);
+  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
   let received = false;
+  let stray = false;
+  const timer = setTimeout(() => reject(new LoginError(stray ? 'invalid' : 'timeout')), timeoutMs);
   server.on('request', (request, response) => {
     // 不用 new URL：本机乱发来的路径（如 //）会让它抛错
     const [path, ...query] = request.url!.split('?');
-    if (received || path !== CALLBACK_PATH) {
+    if (received || path !== CALLBACK_PATH || request.method !== 'GET' || request.headers.host !== host) {
       response.writeHead(404, {connection: 'close'}).end();
+      return;
+    }
+    const params = new URLSearchParams(query.join('?'));
+    if (params.get('state') !== state) {
+      stray = true;
+      response.writeHead(400, {'content-type': 'text/html; charset=utf-8', connection: 'close'}).end(STRAY_PAGE);
       return;
     }
     received = true;
     // 页面发完再往下走，免得关端口时把它截断
-    response.on('close', () => resolve(new URLSearchParams(query.join('?'))));
+    response.on('close', () => resolve(params));
     response.writeHead(200, {'content-type': 'text/html; charset=utf-8', connection: 'close'});
     response.end(CALLBACK_PAGE);
   });
   Promise.resolve().then(openBrowser).catch(() => {
-    reject(new LoginError('invalid', '打不开浏览器，请先设置默认浏览器后再试。'));
+    reject(new LoginError('no_browser'));
   });
   return orCancelled(promise, signal).finally(() => clearTimeout(timer));
 }
@@ -249,7 +260,7 @@ function readJson({ok, status, text}: Answer, rejected: string): any {
   throw new LoginError('network', ODD, status);
 }
 
-// 带令牌的表单不跟着转向走，免得交给别的网址
+// 带令牌的请求都不跟着转向走，免得把令牌交给别的网址
 const postForm = (form: Record<string, string>): RequestInit => ({method: 'POST', body: new URLSearchParams(form), redirect: 'error'});
 
 async function requestTokens({fetch, issuer}: AuthOptions, form: Record<string, string>, rejected: string) {

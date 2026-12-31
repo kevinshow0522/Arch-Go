@@ -1,28 +1,22 @@
 // ChatGPT 登录：令牌加密存在这台电脑上，只在主进程里用。界面只看得到 state()
-import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
-import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {openStore} from './login-store.ts';
+import type {Crypt} from './login-store.ts';
 import {listModels, LoginError, newHostId, refresh, revoke, signIn} from './openai-auth.ts';
 import type {Fetch, Model, Registration, Session} from './openai-auth.ts';
 
 const RENEW_BEFORE_MS = 5 * 60_000;
 const RETRY_MS = 60_000;
+const CLOSE_MS = 5_000;
 
-const UNREADABLE = '上次的登录信息在这里打不开（可能换了 Windows 账户），请重新登录。';
-const NOT_ENCRYPTED = '这台电脑不能加密保存登录信息。这次能用，关掉应用后要重新登录。';
-const NOT_SAVED = '新的登录信息没能存到这台电脑上。这次能用，关掉应用后要重新登录。';
 const NOT_REVOKED = '已经退出，这台电脑上的登录信息也删了，但没能通知 OpenAI。请到 ChatGPT 的设置里，把名叫 KI Arch 的应用断开。';
 const NOT_DELETED = '这台电脑上的登录信息没能删掉。请重新打开应用，再退出一次。';
 const NO_MODELS = '这个账号里没有能用的模型。';
+const CLOSING = '应用正在关闭。';
 
 export type AccountState = {status: '没登录' | '已登录' | '要重新登录' | '连不上'; models: Model[]; message: string | null};
 
-// 用系统账户加密。一直用不了的电脑也有，所以先问 available
-export type Crypt = {
-  available(): Promise<boolean>;
-  encrypt(text: string): Promise<Uint8Array>;
-  decrypt(data: Uint8Array): Promise<string>;
-};
+export type {Crypt};
 
 export type AccountOptions = {
   dataDir: string;
@@ -34,6 +28,7 @@ export type AccountOptions = {
   onChange?: () => void; // state() 变了
   timeoutMs?: number;
   retryMs?: number;
+  closeMs?: number;
 };
 
 export type Account = {
@@ -42,6 +37,7 @@ export type Account = {
   cancel(): void;
   logout(): Promise<void>;
   session(): Promise<{accessToken: string; expiresAt: number}>; // 令牌不能交给界面
+  close(): Promise<void>; // 关应用前等它：正在换的令牌要存好，不然下次就登录不上了
 };
 
 // OpenAI 明确说不认这个令牌了
@@ -61,7 +57,10 @@ export function openAccount(options: AccountOptions): Account {
   let waiting: {promise: Promise<void>; cancel: AbortController} | null = null;
   let refreshing: Promise<Session> | null = null; // OpenAI 的回答
   let renewing: Promise<Session> | null = null; // 回答来了，也存好了
+  let outdated = false; // 文件里还是上一次登录的
   let retry: NodeJS.Timeout | undefined;
+  let saveAgain: NodeJS.Timeout | undefined;
+  let closed = false;
 
   const view = (): AccountState => ({status, models, message: [problem, session && unsaved].filter(Boolean).join('') || null});
   let shown = JSON.stringify(view());
@@ -71,17 +70,29 @@ export function openAccount(options: AccountOptions): Account {
     const next = JSON.stringify(view());
     if (next === shown) return;
     shown = next;
-    options.onChange?.();
+    if (!closed) options.onChange?.();
   }
 
   async function save(): Promise<void> {
-    unsaved = await store.write(session ?? registration);
+    clearTimeout(saveAgain);
+    unsaved = await store.write(session ?? registration, outdated);
+    if (!unsaved) outdated = false;
+    else if (session) saveAgain = later(retrySave);
+  }
+
+  async function retrySave(): Promise<void> {
+    if (!session || !unsaved) return;
+    await save();
+    show();
+  }
+
+  function later(work: () => Promise<void>): NodeJS.Timeout | undefined {
+    return closed ? undefined : setTimeout(work, options.retryMs ?? RETRY_MS).unref();
   }
 
   const loaded = (async () => {
-    const saved = await store.read();
-    if (saved === null) return;
-    if (saved === '打不开') return show({problem: UNREADABLE});
+    const {saved, problem: unreadable} = await store.read();
+    if (!saved) return show({problem: unreadable});
     registration = {clientId: saved.clientId, hostId: saved.hostId};
     if (!('accessToken' in saved)) return;
     session = saved;
@@ -101,11 +112,11 @@ export function openAccount(options: AccountOptions): Account {
   function trouble(error: LoginError): void {
     show({status: error.code === 'network' ? '连不上' : '已登录', problem: error.message});
     clearTimeout(retry);
-    retry = setTimeout(checkModels, options.retryMs ?? RETRY_MS);
-    retry.unref();
+    retry = later(checkModels);
   }
 
-  function renew(): Promise<Session> {
+  async function renew(): Promise<Session> {
+    if (closed && !renewing) throw new LoginError('cancelled', CLOSING); // 现在换来的可能存不下
     renewing ??= doRenew().finally(() => { renewing = null; });
     return renewing;
   }
@@ -139,7 +150,7 @@ export function openAccount(options: AccountOptions): Account {
   }
 
   async function checkModels(): Promise<void> {
-    if (!session) return;
+    if (!session || closed) return;
     clearTimeout(retry);
     const own = loginCount;
     try {
@@ -149,7 +160,7 @@ export function openAccount(options: AccountOptions): Account {
       });
       if (own === loginCount) show({status: '已登录', models: found, problem: found.length ? null : NO_MODELS});
     } catch (error) {
-      if (own !== loginCount) return;
+      if (own !== loginCount || closed) return;
       if (rejected(error as LoginError)) await drop((error as LoginError).message);
       else trouble(error as LoginError);
     }
@@ -165,6 +176,7 @@ export function openAccount(options: AccountOptions): Account {
       });
       loginCount += 1;
       session = next;
+      outdated = true;
       askConsent = false;
       await save();
       show({status: '已登录', models: [], problem: null});
@@ -183,6 +195,14 @@ export function openAccount(options: AccountOptions): Account {
     waiting?.cancel.abort();
   }
 
+  async function settle(): Promise<void> {
+    await waiting?.promise.catch(() => {});
+    await loaded;
+    await renewing?.catch(() => {});
+    await retrySave();
+    await store.idle();
+  }
+
   return {
     async state() {
       await loaded;
@@ -191,6 +211,7 @@ export function openAccount(options: AccountOptions): Account {
     login() {
       if (!waiting) {
         const controller = new AbortController();
+        if (closed) controller.abort();
         const promise = doLogin(controller.signal).finally(() => { waiting = null; });
         waiting = {promise, cancel: controller};
       }
@@ -207,6 +228,7 @@ export function openAccount(options: AccountOptions): Account {
       session = null;
       registration = {hostId: newHostId()};
       clearTimeout(retry);
+      clearTimeout(saveAgain);
       const deleted = store.remove();
       show({status: '没登录', models: [], problem: null});
       if (!await deleted && !session) show({problem: NOT_DELETED});
@@ -220,56 +242,14 @@ export function openAccount(options: AccountOptions): Account {
       if (status === '连不上') void checkModels();
       return {accessToken, expiresAt};
     },
-  };
-}
-
-// login.bin：先写临时文件再改名，不会留下半份。读写排队，删掉以后不会又被前一次写回来
-function openStore(dataDir: string, crypt: Crypt) {
-  const file = path.join(dataDir, 'login.bin');
-  const draft = `${file}.tmp`;
-  let last: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const turn = last.then(work);
-    last = turn;
-    return turn;
-  };
-
-  return {
-    async read(): Promise<Session | Registration | '打不开' | null> {
-      try {
-        return JSON.parse(await crypt.decrypt(await readFile(file)));
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : '打不开';
-      }
+    async close() {
+      closed = true;
+      cancel();
+      clearTimeout(retry);
+      clearTimeout(saveAgain);
+      const limit = new AbortController();
+      await Promise.race([settle(), sleep(options.closeMs ?? CLOSE_MS, undefined, {signal: limit.signal})]);
+      limit.abort();
     },
-    // 返回没存下的原因
-    write: (value: Session | Registration) => inTurn(async () => {
-      try {
-        if (!await crypt.available()) return NOT_ENCRYPTED;
-        const data = await crypt.encrypt(JSON.stringify(value));
-        await mkdir(dataDir, {recursive: true});
-        await writeFile(draft, data, {mode: 0o600, flush: true});
-        await replace(draft, file);
-        return null;
-      } catch {
-        return NOT_SAVED;
-      }
-    }),
-    remove: () => inTurn(async () => {
-      const results = await Promise.allSettled([file, draft].map(item => rm(item, {force: true, maxRetries: 5, retryDelay: 100})));
-      return results.every(result => result.status === 'fulfilled');
-    }),
   };
-}
-
-// Windows 上刚写好的文件可能正被杀毒软件看着，等一下再试
-async function replace(from: string, to: string): Promise<void> {
-  for (const wait of [50, 200, 500]) {
-    try {
-      return await rename(from, to);
-    } catch {
-      await sleep(wait);
-    }
-  }
-  await rename(from, to);
 }

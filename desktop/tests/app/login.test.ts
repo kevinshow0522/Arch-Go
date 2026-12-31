@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createCipheriv, createDecipheriv, createHash, randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {createServer, get} from 'node:http';
+import {createServer, get, request} from 'node:http';
 import type {IncomingMessage} from 'node:http';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -130,7 +130,7 @@ test('首次注册的回调没给出 client_id 就算没注册完', async t => {
 test('state 不对就拒绝，不去换令牌', async t => {
   const {fake, signIn} = await setUp(t);
   fake.callback = params => ({...params, state: 'wrong'});
-  await rejectsWith(signIn(), 'invalid', fake);
+  await rejectsWith(signIn({timeoutMs: 200}), 'invalid', fake);
   assert.equal(fake.requests.token.length, 0);
 });
 
@@ -172,7 +172,7 @@ test('用户点拒绝', async t => {
 
   // state 不对的拒绝不可信
   fake.callback = () => ({error: 'access_denied', state: 'wrong'});
-  await rejectsWith(signIn(), 'invalid', fake);
+  await rejectsWith(signIn({timeoutMs: 200}), 'invalid', fake);
 });
 
 test('登录了但没同意用套餐', async t => {
@@ -201,6 +201,36 @@ test('别的路径返回 404，不影响这次登录', async t => {
   assert.ok(fake.issued.includes(session.accessToken));
 });
 
+test('别的网页和程序发来的回调不算数：不打断正在等的登录', async t => {
+  const {fake, signIn} = await setUp(t);
+  const answers: [number, string][] = [];
+  const session = await signIn({
+    openBrowser: async url => {
+      const callback = new URL(redirectOf(url));
+      const target = `/auth/callback?${new URLSearchParams({code: 'x', state: new URL(url).searchParams.get('state')!})}`;
+      const send = async (path: string, options: {method?: string; headers?: Record<string, string>} = {}) => {
+        const [response] = await once(request({host: '127.0.0.1', port: callback.port, path, ...options}).end(), 'response') as [IncomingMessage];
+        let body = '';
+        for await (const chunk of response) body += chunk;
+        answers.push([response.statusCode!, body]);
+      };
+      await send(target, {method: 'POST'});
+      await send(target, {method: 'HEAD'});
+      await send(target, {headers: {host: `evil.example:${callback.port}`}});
+      await send('/auth/callback?code=x&state=wrong');
+      await send('/auth/callback');
+      await visit(url);
+    },
+  });
+  assert.deepEqual(answers.slice(0, 3).map(([code]) => code), [404, 404, 404]);
+  for (const [code, body] of answers.slice(3)) {
+    assert.equal(code, 400);
+    assert.match(body, /不是这次登录/);
+    assert.doesNotMatch(body, /已收到/);
+  }
+  assert.ok(fake.issued.includes(session.accessToken));
+});
+
 test('两分钟没完成就退出并关掉端口', async t => {
   const {signIn} = await setUp(t);
   let redirectUri = '';
@@ -215,6 +245,11 @@ test('两分钟没完成就退出并关掉端口', async t => {
 test('打开浏览器的函数一直不返回，也按时退出', async t => {
   const {signIn} = await setUp(t);
   await rejectsWith(signIn({timeoutMs: 200, openBrowser: () => new Promise(() => {})}), 'timeout');
+});
+
+test('打不开浏览器就马上说明', async t => {
+  const {signIn} = await setUp(t);
+  await rejectsWith(signIn({openBrowser: async () => { throw new Error('spawn failed'); }}), 'no_browser');
 });
 
 test('1455 被占用时换端口', async t => {
@@ -375,7 +410,7 @@ test('登录失败时也交出刚注册的 client_id，信不过的不交', asyn
   // 没等到回调、state 不对、还是占位的 client_id、和保存的对不上：都不交
   await rejectsWith(signIn({timeoutMs: 100, openBrowser: () => {}}), 'timeout');
   fake.callback = params => ({...params, state: 'wrong'});
-  await rejectsWith(signIn(), 'invalid', fake);
+  await rejectsWith(signIn({timeoutMs: 200}), 'invalid', fake);
   fake.callback = params => ({...params, client_id: 'dynamic_agent_client'});
   await rejectsWith(signIn(), 'invalid', fake);
   fake.callback = params => ({...params, client_id: 'client-other'});
@@ -399,6 +434,8 @@ test('所有请求都走传进来的 fetch（它跟随系统代理），不带 c
     seen.push(new URL(url).pathname);
     assert.deepEqual([init?.credentials, init?.cache], ['omit', 'no-store']);
     assert.ok(init?.signal, '没有时限');
+    const carriesToken = init?.body || new Headers(init?.headers).has('authorization');
+    if (carriesToken) assert.equal(init?.redirect, 'error', `${url} 会带着令牌转向别处`);
     return fetch(url, init);
   };
   const auth = {fetch: watched, issuer: fake.issuer};
@@ -426,13 +463,14 @@ test('令牌不跟着转向交给别的网址', async t => {
   }
   const issuer = `http://127.0.0.1:${(redirecting.address() as {port: number}).port}`;
   await rejectsWith(refresh(session, {...auth, issuer}), 'network', fake);
+  await rejectsWith(listModels(session, {fetch, apiBase: issuer}), 'network', fake);
   assert.equal(reached, false);
 });
 
 // ---- 登录信息怎么存、怎么续、出错时怎么说 ----
 
 // 像 Windows 那样：换了账户就解不开
-function cryptOf(user: string, available = true): Crypt {
+function cryptOf(user: string, available = true, shouldReEncrypt = false): Crypt {
   const key = createHash('sha256').update(user).digest();
   return {
     available: async () => available,
@@ -443,9 +481,10 @@ function cryptOf(user: string, available = true): Crypt {
       return Buffer.concat([iv, cipher.getAuthTag(), body]);
     },
     async decrypt(data) {
+      if (!available) throw new Error('不能用');
       const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
       decipher.setAuthTag(data.subarray(12, 28));
-      return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8');
+      return {result: Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8'), shouldReEncrypt};
     },
   };
 }
@@ -475,7 +514,7 @@ async function computer(t: TestContext) {
     t.after(() => account.cancel());
     return {...account, changes};
   };
-  const saved = async () => JSON.parse(await crypt.decrypt(readFileSync(file)));
+  const saved = async () => JSON.parse((await crypt.decrypt(readFileSync(file))).result);
   // 上次登录过，现在应用关着；过了很久，令牌到期了
   const signedInBefore = async () => {
     const account = open();
@@ -820,7 +859,7 @@ test('打不开浏览器：马上说明，不干等；原来的登录还在', as
   for (const openBrowser of [async () => { throw new Error(secret); }, () => { throw new Error(secret); }]) {
     const account = open({openBrowser});
     const started = Date.now();
-    const error = await rejectsWith(account.login(), 'invalid', fake);
+    const error = await rejectsWith(account.login(), 'no_browser', fake);
     assert.ok(Date.now() - started < 1000);
     assert.match(error.message, /打不开浏览器/);
     hides(`${error.stack}${JSON.stringify(error)}`, [secret]);
@@ -913,4 +952,138 @@ test('账号里没有能用的模型：说明一下', async t => {
   const state = await until(account, item => item.message !== null);
   assert.deepEqual([state.status, state.models], ['已登录', []]);
   assert.match(state.message!, /没有能用的模型/);
+});
+
+test('打不开浏览器不说明编号失效：下次还用原来的编号', async t => {
+  const {fake, open, saved, signedInBefore} = await computer(t);
+  await signedInBefore();
+  const {clientId} = await saved();
+  fake.disconnect();
+  let works = false;
+  const account = open({openBrowser: async url => {
+    if (!works) throw new Error('没有浏览器');
+    await visit(url);
+  }});
+  await until(account, status('要重新登录'));
+  await rejectsWith(account.login(), 'no_browser', fake);
+  works = true;
+  await account.login();
+  assert.equal(fake.requests.authorize[0].client_id, clientId);
+});
+
+test('这一次开着时不能加密，又换了账号登录：下次打开不会变回旧账号', async t => {
+  const {file, open} = await computer(t);
+  await open().login();
+  const account = open({crypt: cryptOf('张三', false)});
+  assert.equal((await account.state()).status, '没登录');
+  await account.login();
+  assert.match((await ready(account)).message!, /不能加密/);
+  assert.ok(!existsSync(file));
+  assert.deepEqual(await open().state(), SIGNED_OUT);
+});
+
+test('换账号时存不下：旧账号的文件删掉，下次打开不会变回旧账号', async t => {
+  const {file, open} = await computer(t);
+  const account = open();
+  await account.login();
+  await ready(account);
+  mkdirSync(`${file}.tmp`);
+  await account.login();
+  assert.match((await ready(account)).message!, /没能存/);
+  assert.ok(!existsSync(file));
+  assert.deepEqual(await open().state(), SIGNED_OUT);
+});
+
+test('没存下的登录信息：过一会儿自己再存，不用等下次续期', async t => {
+  const {fake, file, open, saved, signedInBefore} = await computer(t);
+  await signedInBefore();
+  mkdirSync(`${file}.tmp`);
+  const account = open({retryMs: 30});
+  const {accessToken} = await account.session();
+  assert.match((await ready(account)).message!, /没能存/);
+  rmSync(`${file}.tmp`, {recursive: true});
+  assert.deepEqual(await until(account, state => state.message === null), SIGNED_IN);
+  assert.equal((await saved()).accessToken, accessToken);
+  assert.equal(fake.requests.token.length, 1);
+});
+
+test('续期的回答还在路上就关应用：等它存好再关，重开还是已登录', async t => {
+  const {fake, net, open, saved, signedInBefore} = await computer(t);
+  await signedInBefore();
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  net.hold = url => (url.endsWith('/oauth/token') ? (reached.resolve(), release.promise) : undefined);
+  const account = open();
+  await reached.promise;
+  const closing = account.close();
+  await sleep(50);
+  release.resolve();
+  await closing;
+  assert.equal((await saved()).refreshToken, fake.issued.at(-1), '新令牌没有存下');
+  net.hold = null;
+  assert.deepEqual(await ready(open()), SIGNED_IN);
+});
+
+test('关应用：最多等一小会儿；停下登录和重试；之后不再开始续期，也不再通知', async t => {
+  const {fake, net, open, signedInBefore} = await computer(t);
+  await signedInBefore();
+  const reached = Promise.withResolvers<void>();
+  net.hold = url => (url.endsWith('/oauth/token') ? (reached.resolve(), new Promise(() => {})) : undefined);
+  const stuck = open({closeMs: 100});
+  await reached.promise;
+  const started = Date.now();
+  await stuck.close();
+  assert.ok(Date.now() - started < 2000);
+
+  net.hold = null;
+  net.down = true;
+  const signal = Promise.withResolvers<void>();
+  const account = open({retryMs: 30, openBrowser: () => signal.resolve()});
+  await until(account, status('连不上'));
+  const login = rejectsWith(account.login(), 'cancelled', fake);
+  await signal.promise;
+  await account.close();
+  await login;
+  const [asked, told] = [fake.requests.token.length, account.changes.length];
+  net.down = false;
+  await sleep(100);
+  await rejectsWith(account.session(), 'cancelled', fake);
+  await rejectsWith(account.login(), 'cancelled', fake);
+  assert.deepEqual([fake.requests.token.length, account.changes.length], [asked, told]);
+});
+
+test('login.bin 暂时被别的程序占着：等一下再读；一直读不到也不说换了账户', async t => {
+  const {file, open} = await computer(t);
+  await open().login();
+  const data = readFileSync(file);
+  rmSync(file);
+  mkdirSync(file); // 读它会出错，但不是“没有这个文件”
+  const stuck = open();
+  const state = await stuck.state();
+  assert.equal(state.status, '没登录');
+  assert.match(state.message!, /读不出来/);
+  assert.doesNotMatch(state.message!, /Windows 账户/);
+
+  const account = open();
+  await sleep(20);
+  rmSync(file, {recursive: true});
+  writeFileSync(file, data);
+  assert.equal((await account.state()).status, '已登录');
+});
+
+test('系统换了加密用的钥匙：用新的再存一遍', async t => {
+  const {file, open, saved} = await computer(t);
+  const first = open();
+  await first.login();
+  await ready(first);
+  const [before, kept] = [readFileSync(file), await saved()];
+  const usual = open();
+  await ready(usual);
+  await usual.close();
+  assert.deepEqual(readFileSync(file), before, '没换就不用再存');
+  const account = open({crypt: cryptOf('张三', true, true)});
+  await ready(account);
+  await account.close();
+  assert.notDeepEqual(readFileSync(file), before);
+  assert.deepEqual(await saved(), kept);
 });
