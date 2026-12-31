@@ -4,7 +4,7 @@
 
 底座管这些事：项目和成员、资料登记、每一步的成果和版本、谁正在做哪一步、上游改了提示重看、确认和主线卡、上级项目转出下级项目，还有给人看的记录和数据库升级。
 
-设计写在 [桌面应用设计](../docs/superpowers/specs/2026-12-26-windows-desktop-app-design.md) 和 [K 系列功能框架](../docs/superpowers/specs/2026-12-26-k-suite-framework.md)。
+设计写在 [桌面应用设计](../docs/superpowers/specs/2026-12-26-windows-desktop-app-design.md) 和 [KI 六板块功能框架](../docs/superpowers/specs/2026-12-26-k-suite-framework.md)。
 
 ## 里面有什么
 
@@ -141,7 +141,7 @@ node --input-type=module -e "import('./src/core/module-definition.ts').then(m =>
 
 文件夹位置里的反斜杠 `\` 要写成 `/`。假模块的方法是虚构的，直接检查它时，把 `../workflow/skills` 换成 `tests/fixtures/skills`。
 
-正式的模块以后放在 `desktop/modules/`，第一个是 K-Project，在第 3 步写。
+正式的模块以后放在 `desktop/modules/`，第一个是“建筑项目”，在第 3 步写。
 
 ### 整个模块
 
