@@ -204,8 +204,16 @@ function shorten(heading: string): string {
   return letters.length > LABEL_SIZE ? `${letters.slice(0, LABEL_SIZE).join('')}…` : letters.join('');
 }
 
-async function readNotes(parts: Package, part: string | undefined, kind: NoteKind, context: Context): Promise<void> {
+// 正文、页眉、脚注各有自己的一套关系编号，换一个文件就要换一套
+async function contextOf(parts: Package, part: string, base: Context): Promise<Context> {
+  const related = new Map<string, string[]>();
+  for (const relation of await parts.relations(part)) related.set(relation.id, await relatedText(parts, relation, base.missed));
+  return {...base, related};
+}
+
+async function readNotes(parts: Package, part: string | undefined, kind: NoteKind, base: Context): Promise<void> {
   if (!part) return;
+  const context = await contextOf(parts, part, base);
   for await (const node of parts.elements(part, [kind])) {
     // 分隔线也记在里面，带着 type
     if (attr(node, 'type') && attr(node, 'type') !== 'normal') continue;
@@ -215,10 +223,11 @@ async function readNotes(parts: Package, part: string | undefined, kind: NoteKin
 }
 
 // 每一节都各存一份页眉页脚，多半一样，只留一份
-async function readHeaders(parts: Package, relations: Relation[], context: Context): Promise<string> {
+async function readHeaders(parts: Package, relations: Relation[], base: Context): Promise<string> {
   const lines = new Set<string>();
   for (const {type, target} of relations) {
     if (type !== 'header' && type !== 'footer') continue;
+    const context = await contextOf(parts, target, base);
     for (const block of readBlocks(await parts.tree(target), context)) {
       for (const line of block.text.split('\n')) if (!isPageNumber(line)) lines.add(line);
     }
@@ -231,9 +240,8 @@ export const readDocx = (file: string, missed: Set<string>): AsyncGenerator<Foun
   const partOf = (type: string) => relations.find(item => item.type === type)?.target;
   const small = async (type: string) => (partOf(type) ? parts.tree(partOf(type)!) : []);
   const styles = await small('styles');
-  const context: Context = {styles: readStyles(styles), raised: readRaisedStyles(styles), numbering: readNumbering(await small('numbering')),
-    notes: new Map(), noteCount: {注: 0, 批注: 0}, related: new Map(), missed, picture: false};
-  for (const relation of relations) context.related.set(relation.id, await relatedText(parts, relation, missed));
+  const context = await contextOf(parts, main, {styles: readStyles(styles), raised: readRaisedStyles(styles), numbering: readNumbering(await small('numbering')),
+    notes: new Map(), noteCount: {注: 0, 批注: 0}, related: new Map(), missed, picture: false});
   await optional(readNotes(parts, partOf('footnotes'), 'footnote', context), '脚注', missed);
   await optional(readNotes(parts, partOf('endnotes'), 'endnote', context), '尾注', missed);
   await optional(readNotes(parts, partOf('comments'), 'comment', context), '批注', missed);

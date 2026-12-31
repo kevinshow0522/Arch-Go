@@ -701,6 +701,18 @@ test('XLSX：能回复的新批注', async t => {
   assert.deepEqual(texts(result), ['第1行\t7\n批注 A1：核对一下；已核对']);
 });
 
+test('DOCX：脚注和页眉里的图表各按自己的关系找，不会拿成正文的', async t => {
+  const other = chart.replace('面积构成', '人数构成');
+  const picture = '<w:p><w:r><w:drawing><c:chart r:id="c1"/></w:drawing></w:r></w:p>';
+  const result = await read(t, '页眉图表.docx', docx(`${p('正文')}${picture}<w:p><w:r><w:footnoteReference w:id="2"/></w:r></w:p>`, {
+    'word/_rels/document.xml.rels': rels([['c1', 'chart', 'charts/chart1.xml'], ['h', 'header', 'header1.xml'], ['f', 'footnotes', 'footnotes.xml']]),
+    'word/charts/chart1.xml': chart, 'word/charts/chart2.xml': other,
+    'word/header1.xml': `<w:hdr>${picture}</w:hdr>`, 'word/_rels/header1.xml.rels': rels([['c1', 'chart', 'charts/chart2.xml']]),
+    'word/footnotes.xml': `<w:footnotes><w:footnote w:id="2">${p('见图')}${picture}</w:footnote></w:footnotes>`,
+  }));
+  assert.deepEqual(texts(result), [`正文\n${CHART_TEXT}\n[注1]\n[注1] 见图`, CHART_TEXT.replace('面积构成', '人数构成')]);
+});
+
 test('XLSX：批注、文本框、图表、单独的图表页、页眉页脚都取出来；嵌入的文件说明没取', async t => {
   const sheetRels = 'xl/worksheets/_rels/sheet1.xml.rels';
   const parts = {
