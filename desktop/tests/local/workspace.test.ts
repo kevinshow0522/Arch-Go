@@ -321,3 +321,16 @@ test('对应关系文件坏了：报错，原样留着', async t => {
   assert.deepEqual(readdirSync(another), []);
   assert.ok(existsSync(folder));
 });
+
+test('导入时另起名字：按新名字存；原文件名不变；名字里不能带位置', async t => {
+  const {materials, projectId, workspace, source} = await setup(t);
+  const file = source('说明.docx', '合同说明');
+  const result = await workspace.importFile(projectId, file, '说明（合同）.docx');
+  assert.deepEqual([result.name, result.rel_path], ['说明（合同）.docx', '项目资料/说明（合同）.docx']);
+  assert.deepEqual(readdirSync(materials), ['说明（合同）.docx']);
+  assert.ok(existsSync(file));
+  for (const name of ['../说明.docx', '合同/说明.docx', '合同\\说明.docx', '说明.docx.', '']) {
+    await rejects(workspace.importFile(projectId, file, name), 'invalid');
+  }
+  assert.deepEqual(readdirSync(materials), ['说明（合同）.docx']);
+});

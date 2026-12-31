@@ -1,0 +1,423 @@
+import assert from 'node:assert/strict';
+import {existsSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import test from 'node:test';
+import {ApiError} from '../../src/core/errors.ts';
+import {EXTRACT_VERSION} from '../../src/local/extract/index.ts';
+import {startReader} from '../../src/local/reader-process.ts';
+import {fixtures, send} from '../helpers.ts';
+import {desk, hash, readContent, until} from './desk.ts';
+
+const marked = ({snippet, marks}: {snippet: string; marks: [number, number][]}) => marks.map(([from, to]) => snippet.slice(from, to));
+
+test('两个字的词搜得到：“停车”', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {sha256} = await d.addRead(library, '规划条件.pdf', '总则\f公共停车位不少于 300 个');
+  const {hits, more, unread} = library.search('停车', [sha256]);
+  assert.deepEqual(hits, [{sha256, page: 2, label: '第 2 页', snippet: '公共停车位不少于 300 个', marks: [[2, 4]]}]);
+  assert.deepEqual([more, unread], [false, []]);
+  assert.deepEqual(library.search('消防', [sha256]).hits, []);
+  assert.deepEqual(library.search('停车', []).hits, [], '只搜点名的文件');
+  assert.deepEqual(library.search('　 ', [sha256]).hits, []);
+});
+
+test('全角半角、大小写、PDF 里多出来的空格不影响：“容积率 2.5”搜得到“容积率２．５”', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {sha256} = await d.addRead(library, 'a.pdf', '容积率２．５\f容 积 率 不 大 于 2 . 5\f按 ＧＢ 50016 执行，面积 300㎡，cafe\u0301');
+  const pages = (query: string) => library.search(query, [sha256]).hits.map(hit => hit.page);
+  assert.deepEqual(pages('容积率 2.5'), [1, 2]);
+  assert.deepEqual(pages('容积率２．５'), [1]);
+  for (const query of ['gb50016', 'GB　50016', '300m2', '300㎡', 'CAFÉ']) assert.deepEqual(pages(query), [3], query);
+  assert.deepEqual(marked(library.search('m2', [sha256]).hits[0]!), ['㎡']);
+  assert.deepEqual(marked(library.search('caf\u00e9', [sha256]).hits[0]!), ['cafe\u0301']);
+});
+
+test('一个词分在两行也搜得到，标出的是原文里从头到尾那一段', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {sha256} = await d.addRead(library, 'a.pdf', '（三）设 𠮷 字无障\n  碍车位 6 个，无障碍车位靠近电梯');
+  const [hit] = library.search('无障碍车位', [sha256]).hits;
+  assert.deepEqual(marked(hit!), ['无障\n  碍车位', '无障碍车位']);
+});
+
+test('空格隔开的几个词，要在同一页都出现', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {sha256} = await d.addRead(library, 'a.pdf', '停车位\f充电桩\f停车位里要有充电桩');
+  const {hits} = library.search('停车 充电', [sha256]);
+  assert.deepEqual(hits.map(hit => hit.page), [3]);
+  assert.deepEqual(marked(hits[0]!), ['停车', '充电']);
+  assert.deepEqual(marked(library.search('停车 车位', [sha256]).hits[0]!), ['停车位'], '挨着的合成一段');
+});
+
+test('摘录是原文，标出的位置对得上', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const text = `${'前面的话 😀Ａ\n'.repeat(500)}地下 停车\n库 建筑面积${'，后面的话 😀é'.repeat(500)}`;
+  const {sha256} = await d.addRead(library, 'a.pdf', text);
+  const [hit] = library.search('停车库 面积', [sha256]).hits;
+  assert.ok(text.includes(hit!.snippet));
+  assert.ok(hit!.snippet.isWellFormed() && hit!.snippet.length < 150);
+  assert.deepEqual(marked(hit!), ['停车\n库', '面积']);
+});
+
+test('最多给 50 条，还有就说还有', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const one = await d.addRead(library, 'a.pdf', Array(49).fill('停车').join('\f'));
+  const two = await d.addRead(library, 'b.pdf', '停车\f没有');
+  const three = await d.addRead(library, 'c.pdf', '停车楼');
+  const exact = library.search('停车', [two.sha256, one.sha256]);
+  assert.deepEqual([exact.hits.length, exact.more, exact.hits[0]!.sha256], [50, false, two.sha256]);
+  const cut = library.search('停车', [one.sha256, two.sha256, three.sha256]);
+  assert.deepEqual([cut.hits.length, cut.more], [50, true]);
+});
+
+test('2 万页 1 秒内搜完', async t => {
+  const d = await desk(t);
+  d.open().close();
+  const db = new DatabaseSync(d.textDb);
+  const files = Array.from({length: 200}, (_, i) => hash(String(i)));
+  const page = '本项目地下室按规范设置消防水池和配电间，疏散宽度按人数算，外墙保温用岩棉板。'.repeat(42).slice(0, 1600);
+  db.exec('BEGIN');
+  const file = db.prepare("INSERT INTO files VALUES (?, ?, '已读', '页', 100, NULL, '.pdf')");
+  const add = db.prepare('INSERT INTO pages VALUES (?, ?, ?, ?, ?, 0)');
+  for (const sha256 of files) {
+    file.run(sha256, EXTRACT_VERSION);
+    for (let n = 1; n <= 100; n++) add.run(sha256, n, `第 ${n} 页`, page, page);
+  }
+  add.run(files.at(-1)!, 101, '第 101 页', '停车 充电', '停车充电');
+  db.exec('COMMIT');
+  db.close();
+  const library = d.open();
+  const start = performance.now();
+  const {hits} = library.search('停车 充电', files);
+  const ms = performance.now() - start;
+  assert.equal(hits.length, 1);
+  assert.ok(ms < 1000, `用了 ${Math.round(ms)} 毫秒`);
+  t.diagnostic(`${Math.round(ms)} 毫秒`);
+});
+
+test('没有文字的、读不了的、还没读的都列在 unread；只有几页没有文字的写明是哪几页', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const scan = await d.addRead(library, '扫描.pdf', '\f');
+  const bad = await d.addRead(library, '坏的.pdf', '停车');
+  const drawing = await d.addRead(library, '首层.dwg', '停车图');
+  const part = await d.addRead(library, '一半.pdf', '停车\f\f\f车库');
+  const waiting = await d.add('新来的.pdf', '停车场');
+  const all = [scan, bad, drawing, part, waiting].map(item => item.sha256);
+  const {hits, unread} = library.search('停车', all);
+  assert.deepEqual(hits.map(hit => hit.sha256), [part.sha256]);
+  assert.deepEqual(unread, all.filter(sha256 => sha256 !== part.sha256));
+  assert.deepEqual(library.about(scan.sha256), {state: '扫描件', unit: '页', count: 2, reason: '是图片，搜不到文字'});
+  assert.deepEqual(library.about(bad.sha256), {state: '读不了', unit: null, count: null, reason: '文件坏了，读不出来'});
+  assert.equal(library.about(part.sha256)!.reason, '第 2、3 页没有取到文字，搜不到');
+  assert.equal(library.about(waiting.sha256), null);
+  assert.deepEqual(await d.pagesOf(), {
+    '扫描.pdf': {state: '扫描件', unit: '页', count: 2}, '坏的.pdf': {state: '读不了', unit: null, count: null},
+    '首层.dwg': {state: '未读', unit: null, count: null}, '一半.pdf': {state: '已读', unit: '页', count: 4}, '新来的.pdf': null});
+});
+
+test('按页取文字；没读的文件是空的', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {sha256} = await d.addRead(library, 'a.pdf', '一\f\f三\f四');
+  assert.deepEqual(library.pages(sha256, 2, 3), [{n: 2, label: '第 2 页', text: '', scanned: true}, {n: 3, label: '第 3 页', text: '三', scanned: false}]);
+  assert.deepEqual(library.pages(hash('没有'), 1, 9), []);
+});
+
+test('真的读文件进程：读出来，搜得到，登记页数', async t => {
+  const d = await desk(t);
+  const reader = startReader();
+  t.after(() => reader.close());
+  const library = d.open({read: reader});
+  const copied = await d.workspace.importFile(d.project_id, path.join(fixtures, 'files', '规划条件.pdf'));
+  const {material_id} = await send(d.owner, 'registerMaterial', {project_id: d.project_id, ...copied});
+  library.enqueue({project_id: d.project_id, material_id, version: 1});
+  await until(() => library.status().waiting === 0);
+  assert.ok(library.search('停车', [copied.sha256]).hits.length);
+  assert.equal((await d.pagesOf())['规划条件.pdf'].state, '已读');
+});
+
+// 另建一个项目，有自己的文件夹
+async function second(d: Awaited<ReturnType<typeof desk>>): Promise<string> {
+  const {project_id} = await send(d.owner, 'createProject', {name: '另一个', module_id: 'k-test', type_id: null});
+  await send(d.owner, 'setMember', {project_id, user_id: d.users.member, role: '成员'});
+  await send(d.owner, 'setMember', {project_id, user_id: d.users.reader, role: '只读'});
+  await d.workspace.bind(project_id, d.outside);
+  return String(project_id);
+}
+
+test('同一份文件在两个项目里只读一次', async t => {
+  const d = await desk(t);
+  const other = await second(d);
+  const library = d.open();
+  library.enqueue(await d.add('甲.pdf', '停车'));
+  library.enqueue(await d.add('乙.pdf', '停车', other));
+  await until(() => library.status().waiting === 0);
+  assert.deepEqual(d.reader.read, ['甲.pdf']);
+  assert.deepEqual([await d.pagesOf(), await d.pagesOf(other)],
+    [{'甲.pdf': {state: '已读', unit: '页', count: 1}}, {'乙.pdf': {state: '已读', unit: '页', count: 1}}]);
+});
+
+test('后缀不对没读出来的，另一个项目里后缀对的那份要再读', async t => {
+  const d = await desk(t);
+  const other = await second(d);
+  const library = d.open();
+  await d.addRead(library, '甲.dwg', '停车');
+  const right = await d.add('甲.pdf', '停车', other);
+  library.enqueue(right);
+  await until(() => library.status().waiting === 0);
+  assert.equal((await d.pagesOf(other))['甲.pdf'].state, '已读');
+  assert.equal(library.search('停车', [right.sha256]).hits.length, 1);
+});
+
+test('读到一半关掉，重开后接着读；已读的不重读', async t => {
+  const d = await desk(t);
+  const items = [];
+  for (let i = 1; i <= 300; i++) items.push(await d.add(`${i}.pdf`, `停车 ${i}`));
+  const {extracting} = d.reader;
+  const hang = Promise.withResolvers<void>();
+  d.reader.extracting = async (file, name) => {
+    if (d.reader.read.length === 100) await hang.promise; // 正在读第 100 份时关掉
+    return extracting(file, name);
+  };
+  const first = d.open();
+  first.resume();
+  await until(() => d.reader.read.length === 100);
+  assert.deepEqual(first.status(), {waiting: 201, current: '100.pdf', stopped: null});
+  first.close();
+  hang.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(d.reader.read.length, 100, '关掉以后不再读');
+  assert.equal(d.count('material_pages'), 99);
+
+  d.reader.read.length = 0;
+  d.reader.extracting = extracting;
+  const again = d.open();
+  again.resume();
+  await until(() => d.reader.read.length > 0 && again.status().waiting === 0);
+  assert.deepEqual(d.reader.read, items.slice(99).map((_, i) => `${i + 100}.pdf`), '只读没读完的');
+  assert.equal(again.search('停车', items.map(item => item.sha256)).unread.length, 0);
+  assert.ok(Object.values(await d.pagesOf()).every((pages: any) => pages.count === 1));
+  assert.equal(d.count('material_pages'), 300);
+
+  // 都读完了，再开也没有要做的
+  again.close();
+  d.reader.read.length = 0;
+  d.changed.length = 0;
+  const third = d.open();
+  third.resume();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual([d.reader.read, d.changed, third.status()], [[], [], {waiting: 0, current: null, stopped: null}]);
+});
+
+test('文字存好了、页数还没登记时关掉：重开后只补登记', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  await d.addRead(library, 'a.pdf', '停车');
+  library.close();
+  d.db.exec('DELETE FROM material_pages');
+  d.reader.read.length = 0;
+  const again = d.open();
+  again.resume();
+  await until(() => d.count('material_pages') === 1);
+  assert.deepEqual(d.reader.read, []);
+});
+
+test('文字存到一半时关掉：这份算没读，重开后重读，不留半份', async t => {
+  const d = await desk(t);
+  d.open().close();
+  const {sha256} = await d.add('a.pdf', '停车\f车库');
+  const db = new DatabaseSync(d.textDb);
+  db.prepare("INSERT INTO pages VALUES (?, 1, '第 1 页', '停车', '停车', 0)").run(sha256);
+  db.close();
+  const library = d.open();
+  assert.deepEqual([library.pages(sha256, 1, 9), library.search('停车', [sha256])], [[], {hits: [], more: false, unread: [sha256]}]);
+  library.resume();
+  await until(() => library.about(sha256) !== null);
+  assert.equal(library.pages(sha256, 1, 9).length, 2);
+});
+
+test('很长的文件分几次存，存完才看得到', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {sha256} = await d.addRead(library, 'a.pdf', Array.from({length: 30}, (_, i) => `停车${i}${'长'.repeat(50_000)}`).join('\f'));
+  assert.equal(library.pages(sha256, 1, 99).length, 30);
+  assert.equal(library.search('停车29', [sha256]).hits[0]!.page, 30);
+});
+
+test('提取规则升级后，旧文字作废重读', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {sha256} = await d.addRead(library, 'a.pdf', '停车');
+  library.close();
+  const db = new DatabaseSync(d.textDb);
+  db.prepare('UPDATE files SET rule_version = ?').run(EXTRACT_VERSION - 1);
+  db.close();
+  d.reader.extracting = async (file, name) => {
+    const old = readContent(file, name);
+    return {...old, pages: [...old.pages, {n: 2, label: '第 2 页', text: '批注', scanned: false}]};
+  };
+  const again = d.open();
+  assert.equal(again.about(sha256), null);
+  again.resume();
+  await until(() => again.status().waiting === 0 && again.about(sha256) !== null);
+  assert.equal(d.reader.read.length, 2);
+  assert.equal((await d.pagesOf())['a.pdf'].count, 2, '页数也重新登记');
+});
+
+test('text.db 坏了或没了：重建后重读，页数和项目不受影响', async t => {
+  const d = await desk(t);
+  for (const damage of [
+    () => writeFileSync(d.textDb, '不是数据库'.repeat(1000)),
+    () => rmSync(d.textDb),
+    () => { rmSync(d.textDb); const db = new DatabaseSync(d.textDb); db.exec('CREATE TABLE files (a)'); db.close(); },
+  ]) {
+    const library = d.open();
+    const {sha256} = await d.add('a.pdf', '停车');
+    library.resume();
+    await until(() => library.about(sha256) !== null);
+    library.close();
+    damage();
+    d.reader.read.length = 0;
+    const again = d.open();
+    again.resume();
+    await until(() => again.about(sha256) !== null);
+    assert.deepEqual(d.reader.read, ['a.pdf']);
+    again.close();
+  }
+  assert.deepEqual(await d.pagesOf(), {'a.pdf': {state: '已读', unit: '页', count: 1}});
+});
+
+test('开着的时候 text.db 坏了：重建重读，不会当成搜过了、没有', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const files: string[] = [];
+  for (let i = 0; i < 40; i++) files.push((await d.addRead(library, `${i}.pdf`, `停车 ${i}\f车库`)).sha256);
+  // 让 pages 表指到别的内容上，files 表还是好的
+  const db = new DatabaseSync(d.textDb, {defensive: false});
+  db.exec(`PRAGMA writable_schema = ON; UPDATE sqlite_schema SET rootpage =
+    (SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_files_1') WHERE name = 'pages'; PRAGMA schema_version = 99`);
+  db.close();
+  const {hits, unread} = library.search('停车', files);
+  assert.deepEqual([hits.length, unread.length], [0, 40]);
+  await until(() => library.search('停车', files).unread.length === 0);
+  assert.equal(library.search('停车', files).hits.length, 40);
+});
+
+test('只读的人：在本机读出文字，不登记页数，也不当成故障', async t => {
+  const d = await desk(t);
+  const {sha256} = await d.add('a.pdf', '停车');
+  const library = d.open({client: d.viewer});
+  library.resume();
+  await until(() => library.about(sha256) !== null && library.status().waiting === 0);
+  assert.equal(library.search('停车', [sha256]).hits.length, 1);
+  assert.deepEqual([d.count('material_pages'), library.status().stopped], [0, null]);
+  library.enqueue({project_id: d.project_id, material_id: '没有', version: 1});
+  await until(() => library.status().waiting === 0);
+});
+
+test('一份坏文件只影响它自己；重开后也不再试它', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  for (const name of ['a.pdf', '坏的.pdf', 'b.pdf']) library.enqueue(await d.add(name, `停车 ${name}`));
+  await until(() => library.status().waiting === 0);
+  assert.deepEqual(Object.values(await d.pagesOf()).map((pages: any) => pages.state), ['已读', '读不了', '已读']);
+  library.close();
+  d.open().resume();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(d.reader.read.length, 3);
+});
+
+test('读文件的程序开不起来：停下说明原因，资料留在队里，不标读不了；再试就接着读', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const {extracting} = d.reader;
+  d.reader.extracting = async () => { throw new ApiError('blocked', '读文件的程序没有启动。请重新打开应用；还不行就重新安装。'); };
+  const items = [await d.add('a.pdf', '停车'), await d.add('b.pdf', '车库')];
+  for (const item of items) library.enqueue(item);
+  await until(() => library.status().stopped !== null);
+  assert.deepEqual(library.status(), {waiting: 2, current: null, stopped: '读文件的程序没有启动。请重新打开应用；还不行就重新安装。'});
+  assert.equal(d.reader.read.length, 1, '不反复试');
+  assert.equal(d.count('material_pages'), 0);
+  d.reader.extracting = extracting;
+  library.resume();
+  await until(() => library.status().waiting === 0 && d.count('material_pages') === 2);
+  assert.equal(library.status().stopped, null);
+});
+
+test('项目文件夹在移动硬盘上，没插：不建空文件夹，已读的照样搜；没读的说明原因，插上再试就读', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const old = await d.addRead(library, 'a.pdf', '停车');
+  const item = await d.add('b.pdf', '停车场');
+  const away = path.join(d.dir, '拔下来的硬盘');
+  renameSync(d.folder, away);
+  library.resume();
+  await until(() => library.about(item.sha256) !== null);
+  assert.deepEqual(library.about(item.sha256), {state: '未读', unit: null, count: null,
+    reason: '找不到项目文件夹。如果它在移动硬盘上，请先接好；如果搬了地方，请重新选一次'});
+  assert.deepEqual(library.search('停车', [old.sha256, item.sha256]).unread, [item.sha256]);
+  assert.equal(library.search('停车', [old.sha256]).hits.length, 1);
+  assert.equal((await d.pagesOf())['b.pdf'], null, '不登记成读不了');
+  assert.deepEqual([existsSync(d.folder), library.status().waiting, library.status().stopped], [false, 0, null]);
+  renameSync(away, d.folder);
+  library.resume();
+  await until(() => library.about(item.sha256)?.state === '已读');
+});
+
+test('项目里的文件被改过、删掉：不读，说明原因', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const [edited, removed] = [await d.add('a.pdf', '停车'), await d.add('b.pdf', '车库')];
+  writeFileSync(path.join(d.materials, 'a.pdf'), '改过');
+  rmSync(path.join(d.materials, 'b.pdf'));
+  library.resume();
+  await until(() => library.about(removed.sha256) !== null);
+  assert.match(library.about(edited.sha256)!.reason!, /和登记的不一样/);
+  assert.match(library.about(removed.sha256)!.reason!, /找不到这份文件/);
+  assert.deepEqual(d.reader.read, []);
+});
+
+test('读的时候文件被换掉、硬盘拔了、被别的程序占着：不存，不标读不了，再试就读', async t => {
+  const d = await desk(t);
+  const {extracting} = d.reader;
+  const file = path.join(d.materials, 'a.pdf');
+  const library = d.open();
+  const {sha256} = await d.add('a.pdf', '停车');
+  for (const [happens, back] of [
+    [() => writeFileSync(file, '换掉了'), () => writeFileSync(file, '停车')],
+    [() => renameSync(d.folder, `${d.folder}-拔了`), () => renameSync(`${d.folder}-拔了`, d.folder)],
+    [() => {}, () => {}],
+  ]) {
+    d.reader.extracting = async () => {
+      happens();
+      return {state: '读不了', unit: null, pages: [], reason: '打不开，文件可能被移走了，或者正被别的程序占着'};
+    };
+    library.resume();
+    await until(() => library.about(sha256) !== null && library.status().waiting === 0);
+    assert.equal(library.about(sha256)!.state, '未读');
+    assert.equal(d.count('material_pages'), 0);
+    back();
+  }
+  d.reader.extracting = extracting;
+  library.resume();
+  await until(() => library.about(sha256)?.state === '已读');
+});
+
+test('记得每份资料从哪个文件夹来；升级取字规则时不丢', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  assert.equal(library.origin(d.project_id, '一'), null);
+  library.setOrigin(d.project_id, '一', '/甲');
+  library.setOrigin(d.project_id, '一', '/乙');
+  library.close();
+  const again = d.open();
+  assert.equal(again.origin(d.project_id, '一'), '/乙');
+  assert.equal(again.origin('别的项目', '一'), null);
+});

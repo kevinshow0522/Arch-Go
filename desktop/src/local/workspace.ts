@@ -14,7 +14,8 @@ const AREAS = [MATERIALS, '工作文件', '成果输出'];
 
 export type Workspace = {
   bind(projectId: string, folder: string): Promise<void>;
-  importFile(projectId: string, source: string): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
+  // name 是另起的名字，不写就用原来的
+  importFile(projectId: string, source: string, name?: string): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
   locate(projectId: string, relPath: string, sha256: string): Promise<{state: '正常' | '找不到' | '内容变了'; path: string | null}>;
 };
 
@@ -49,7 +50,7 @@ function requireFolder(folder: string): string {
   return folder;
 }
 
-async function hashFile(file: string): Promise<{sha256: string; size: number}> {
+export async function hashFile(file: string): Promise<{sha256: string; size: number}> {
   const hash = createHash('sha256');
   let size = 0;
   const handle = await fs.open(file);
@@ -65,7 +66,7 @@ async function hashFile(file: string): Promise<{sha256: string; size: number}> {
 }
 
 // 系统报错里有本机路径，换成自己的话
-async function guard<T>(run: () => Promise<T>): Promise<T> {
+export async function guard<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
@@ -249,13 +250,12 @@ export function openWorkspace(dataDir: string): Workspace {
   return {
     bind: (projectId, folder) => guard(async () => bindNow(projectId, folder)),
 
-    importFile: (projectId, source) => guard(() => inTurn(async () => {
+    importFile: (projectId, source, name = path.basename(source)) => guard(() => inTurn(async () => {
       const area = path.join(folderOf(projectId), MATERIALS);
       const stat = statOrNull(source);
       if (!stat) throw new ApiError('not_found', '找不到要导入的文件。');
       if (!stat.isFile()) throw new ApiError('invalid', '只能导入文件，不能导入文件夹或快捷链接。');
-      const name = path.basename(source);
-      if (!safeRecordFile(`${MATERIALS}/${name}`) || name.includes('\\')) {
+      if (!safeRecordFile(`${MATERIALS}/${name}`) || /[\/\\]/.test(name)) {
         throw new ApiError('invalid', '文件名里有不能用的字符，请改名后再导入。');
       }
       const areaStat = statOrNull(area);
@@ -263,7 +263,7 @@ export function openWorkspace(dataDir: string): Workspace {
       if (!areaStat.isDirectory()) {
         throw new ApiError('invalid', '“项目资料”被换成了链接或文件，没有导入。请换回普通文件夹。');
       }
-      if (TEMP.test(name)) throw new ApiError('invalid', '这是上次没有导完留下的临时文件，请重新选原来的那份。');
+      if (TEMP.test(path.basename(source))) throw new ApiError('invalid', '这是上次没有导完留下的临时文件，请重新选原来的那份。');
       await clearLeftovers(area);
       const {sha256, size} = await hashFile(source);
       const realArea = realpathSync(area);
