@@ -3,7 +3,8 @@
 export type Page = {n: number; label: string; text: string; scanned: boolean}; // label 如“第 3 页”“工作表 指标”
 export type Unit = '页' | '张' | '工作表' | '段';
 export type Extraction = {state: '已读' | '扫描件' | '未读' | '读不了';
-  unit: Unit | null; pages: Page[]; reason: string | null};
+  unit: Unit | null; pages: Page[]; reason: string | null;
+  retry?: true}; // 读得太久、读的进程没了：文件不一定坏，再读一次可能就好
 
 // 各种格式的读法交出来的一页。failed 是这一页读不出来，别的页还能读
 export type FoundPage = {label: string; text: string; scanned: boolean; failed?: boolean};

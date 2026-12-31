@@ -493,8 +493,11 @@ test('一份超时：返回“读不了”，进程重开后能读下一份', as
   const reader = open(t, {timeoutMs: 300});
   const slow = reader.extract(file, '很慢.pdf');
   const next = reader.extract(sample('指标表.xlsx'), '指标表.xlsx');
-  unreadable(await slow, /太久/);
+  const stopped = await slow;
+  unreadable(stopped, /太久/);
+  assert.equal(stopped.retry, true);
   assert.equal((await next).state, '已读');
+  assert.equal('retry' in await next, false);
 });
 
 test('读到一半进程没了：这份“读不了”，后面的照常', async t => {
@@ -508,7 +511,15 @@ test('读到一半进程没了：这份“读不了”，后面的照常', async
   const [first, second] = await Promise.all([
     reader.extract(sample('有密码.pdf'), '有密码.pdf'), reader.extract(sample('设计说明.docx'), '设计说明.docx')]);
   unreadable(first, /出了问题/);
+  assert.equal(first.retry, true);
   assert.equal(second.state, '已读');
+  // 文件本身读不了的，再读也一样
+  assert.equal('retry' in await reader.extract(sample('有密码.pdf').replace('有密码', '没有这个'), '没有这个.pdf'), false);
+  const broken = path.join(tempDir(t).dir, '坏.docx');
+  writeFileSync(broken, 'PK坏');
+  const result = await reader.extract(broken, '坏.docx');
+  assert.equal(result.state, '读不了');
+  assert.equal('retry' in result, false);
 });
 
 test('长时间取字的时候，页面图不用等', async t => {

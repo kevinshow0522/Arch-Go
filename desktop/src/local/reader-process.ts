@@ -164,7 +164,7 @@ export function startReader(options: ReaderOptions = {}): Reader {
   return {
     extract: (path, name) => new Promise((resolve, reject) => {
       const pages: Page[] = [];
-      const cannot = (reason: string) => resolve({state: '读不了', unit: null, pages: [], reason});
+      const cannot = (reason: string) => resolve({state: '读不了', unit: null, pages: [], reason, retry: true});
       forText.add({request: {type: 'extract', id: ++lastId, path, name}, timeoutMs: options.timeoutMs ?? EXTRACT_MS,
         answer(message) {
           if (message.type === 'pages') for (const page of message.pages) pages.push(page);
