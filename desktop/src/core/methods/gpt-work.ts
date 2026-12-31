@@ -6,11 +6,11 @@ import type {Authorization, Ref, RefChange, Task} from '../basis.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
 import type {ResolvedDef, StepDef} from '../module-definition.ts';
+import {pagesBeyond} from '../pages.ts';
 import {hideMaterials, mainlineColumns, resultSchema} from '../result-schema.ts';
 import type {Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {reviewCard} from './confirmations.ts';
-import {pagesBeyond} from './reading.ts';
 import {addVersion, basisFor, markSubmitted, questionsOf, refuseAbsent, refuseConfirmed, refuseIncomplete,
   refuseMarks, refuseWrong, stepOf, wrongContent} from './results.ts';
 

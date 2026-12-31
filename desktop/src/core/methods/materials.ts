@@ -3,9 +3,9 @@ import {z} from 'zod';
 import {safeRecordFile} from '../../../../workflow/kigaga-workflow-v0.3/src/workflow-records.mjs';
 import {ApiError} from '../errors.ts';
 import {sameName} from '../names.ts';
+import {pagesOf} from '../pages.ts';
 import type {MethodDef} from '../service.ts';
 import {addEvent} from './history.ts';
-import {pagesOf} from './reading.ts';
 
 const id = z.string().min(1);
 const fileName = z.string().min(1).refine(name => !/[\/\\\p{Cc}]/u.test(name) && name !== '.' && name !== '..');

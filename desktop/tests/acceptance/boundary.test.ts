@@ -212,6 +212,7 @@ test('GPT 凭证拿着别的项目的编号，看不到也改不了那个项目'
       (material_id: string) => call(gpt, 'gpt.search_materials', {query: '层数', material_ids: [material_id]}),
       (material_id: string) => call(gpt, 'gpt.read_pages', {material_id, from: 1, to: 9}),
       (material_id: string) => call(gpt, 'gpt.view_page', {material_id, page: 1}),
+      (material_id: string) => call(gpt, 'gpt.view_page', {material_id, version: 7, page: 1}),
     ]) {
       const [real, made] = [await rejects(read(foreign), 'not_found'), await rejects(read(randomUUID()), 'not_found')];
       assert.deepEqual([real.message, real.details], [made.message, made.details]);

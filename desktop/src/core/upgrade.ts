@@ -15,6 +15,7 @@ const UPGRADES: {to: number; sql: string}[] = [
     // materials.hidden_by：是谁标的“不给 GPT 看”，没标时不用看。版本 4 没有记，都算负责人标的
     // runs.ended_by：是谁停下的。自己过期的，和版本 4 里的，是空的
     // confirmations.returned_steps：退回了哪几步。版本 4 没有记，是空的
+    // result_versions.edited_from：用户改的是哪一版。从头写的、外部已有的、GPT 做的，和版本 4 里的，是空的
     // project_events：成员和资料的动态。payload 的写法见 methods/history.ts
     // material_pages：应用从每一版资料里读出多少页。读出了内容才有单位和页数
     // read_log：GPT 在哪一轮读了哪份资料的第几页，或者搜了什么、搜的是哪几份的哪一版
@@ -23,6 +24,7 @@ const UPGRADES: {to: number; sql: string}[] = [
 ALTER TABLE materials ADD COLUMN hidden_by TEXT NOT NULL DEFAULT '负责人' CHECK (hidden_by IN ('负责人', '成员'));
 ALTER TABLE runs ADD COLUMN ended_by TEXT REFERENCES users (id);
 ALTER TABLE confirmations ADD COLUMN returned_steps TEXT CHECK (json_valid(returned_steps));
+ALTER TABLE result_versions ADD COLUMN edited_from INTEGER CHECK (edited_from < version);
 
 CREATE TABLE project_events (
   id TEXT PRIMARY KEY,

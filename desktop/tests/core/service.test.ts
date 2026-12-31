@@ -407,7 +407,7 @@ test('版本表不能改也不能删', async t => {
       VALUES ('${confirmation}', '${f.projectId}', 'P1', '${sha}', '[]', 'open', '${user}', '${at}');`);
   const rows: Record<string, string> = {
     material_versions: `'${material}', 1, '${sha}', '甲.pdf', '项目资料/甲.pdf', '${user}', '${at}'`,
-    result_versions: `'${task}', 1, '${run}', 'gpt', '{}', '[]', '[]', '${user}', '${at}'`,
+    result_versions: `'${task}', 1, '${run}', 'gpt', '{}', '[]', '[]', '${user}', '${at}', NULL`,
     basis_acks: `'${task}', 1, 'material:甲', '${sha}', '看过', '${user}', '${at}'`,
     run_notes: `'${note}', '${run}', '${task}', 'progress', '{}', '${user}', '${at}'`,
     step_drops: `'${note}', '${task}', 0, '不用做', '${user}', '${at}'`,

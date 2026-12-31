@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
-import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
 import {describeRef, freezeBasis, refKey} from '../basis.ts';
 import type {Ref, RefChange} from '../basis.ts';
 import {ApiError} from '../errors.ts';
-import {howMany, wrongPages} from '../result-schema.ts';
-import type {PageCount, Problem, Result, Unit} from '../result-schema.ts';
+import type {Json} from '../errors.ts';
+import {howMany, pagesOf} from '../pages.ts';
+import type {Pages} from '../pages.ts';
 import type {Ctx, MethodDef} from '../service.ts';
 import {reviewMaterials} from './confirmations.ts';
 import {describeChanges, roundOf} from './gpt-work.ts';
@@ -15,38 +15,10 @@ const text = z.string().trim().min(1);
 const page = z.int().positive();
 const MAX_PAGES = 10; // 一次最多读几页
 
-type Pages = {state: '已读' | '扫描件' | '未读' | '读不了'; unit: Unit | null; count: number | null};
-
-// 这一版有多少页。按资料和版本记，不按文件内容记，不然一个项目能试出别的项目有没有同一份文件
-export function pagesOf(db: DatabaseSync, materialId: string, version: number): Pages | null {
-  const row = db.prepare('SELECT state, unit, count FROM material_pages WHERE material_id = ? AND version = ?').get(materialId, version);
-  return row ? {...row} as Pages : null;
-}
-
 // 读出了内容才有单位和页数；空的文件是“已读”、0 页
 const fits = ({state, unit, count}: Pages) => state === '已读' || state === '扫描件'
   ? unit !== null && count !== null && (state === '已读' || count > 0)
   : unit === null && count === null;
-
-// 成果引用的页有没有超出页数。refs 是引用的资料记的是哪一版；同一份有两版时，有一版对得上就行
-export function pagesBeyond(ctx: Ctx, result: Result, refs: Ref[]): Problem[] {
-  return wrongPages(result, id => refs.filter(ref => ref.kind === 'material' && ref.id === id).map((ref): PageCount | null => {
-    const pages = pagesOf(ctx.db, id, ref.version);
-    return pages?.unit && pages.count !== null ? {name: describeRef(ctx, ref).name, unit: pages.unit, count: pages.count} : null;
-  }));
-}
-
-// 这一轮最近看的是哪份资料的哪一页。看过以后又存了草稿或提了问，就不算正在看了
-export function readingIn(db: DatabaseSync, runId: string): {name: string; page: number | null; at: string} | null {
-  const row = db.prepare(`
-    SELECT v.name, l.last_page AS page, l.created_at AS at
-    FROM read_log l JOIN material_versions v ON v.material_id = l.material_id AND v.version = l.version
-    WHERE l.run_id = :run
-      AND NOT EXISTS (SELECT 1 FROM result_versions WHERE run_id = :run AND created_at >= l.created_at)
-      AND NOT EXISTS (SELECT 1 FROM questions WHERE run_id = :run AND created_at >= l.created_at)
-    ORDER BY l.rowid DESC LIMIT 1`).get({run: runId});
-  return row ? {...row} as any : null;
-}
 
 type Material = {material_id: string; name: string; version: number};
 
@@ -72,7 +44,7 @@ function workMaterials(ctx: Ctx, wanted?: string[]): Ref[] {
   return chosen;
 }
 
-// 这一轮能读的资料，各读哪一版。不写 wanted 就是全部
+// 这一轮能读的资料的各版。做包时每份只有一版，复核时可能有几版，新的在前。不写 wanted 就是全部
 function readable(ctx: Ctx, wanted?: string[]): Material[] {
   const {actor} = ctx;
   const refs = actor.kind === 'gpt' && actor.run_kind === 'review' ? pick(reviewMaterials(ctx), wanted) : workMaterials(ctx, wanted);
@@ -92,18 +64,31 @@ function addRead({db, actor, now}: Ctx, tool: 'search_materials' | 'read_pages' 
       query: null, scope: null, ...read, user_id: actor.user_id, at: now.toISOString()});
 }
 
-// 查能不能读这几页，能读就记一笔
-function openPages(ctx: Ctx, tool: 'read_pages' | 'view_page', materialId: string, from: number, to: number): Material {
-  const [material] = readable(ctx, [materialId]);
-  const {name, version} = material;
-  const pages = pagesOf(ctx.db, materialId, version);
-  if (!pages) throw new ApiError('blocked', '这份资料应用还没有读完，请过一会儿再看。', {name, state: null});
-  const {state, unit, count} = pages;
-  if (unit === null || count === null) {
-    throw new ApiError('blocked', `这份资料的状态是“${state}”，应用没有读出内容，不能看。`, {name, state});
+const those = (versions: number[]) => `第 ${versions.join('、')} 版`;
+
+// 查能不能读这几页，能读就记一笔。做包只有一版能读；复核可能有几版，不写 version 就读其中最新的
+function openPages(ctx: Ctx, tool: 'read_pages' | 'view_page', {material_id, version, from, to}:
+  {material_id: string; version?: number; from: number; to: number}): Material {
+  const allowed = readable(ctx, [material_id]);
+  const material = version === undefined ? allowed[0] : allowed.find(item => item.version === version);
+  if (!material) {
+    const versions = allowed.map(item => item.version);
+    throw new ApiError('invalid', `这一轮只能读这份资料的${those(versions)}。`, {name: allowed[0].name, versions});
   }
-  if (to > count) throw new ApiError('invalid', `这份资料${howMany({unit, count})}。`, {name, unit, count});
-  addRead(ctx, tool, {material_id: materialId, version, first_page: from, last_page: to});
+
+  const pagesIn = (item: Material) => pagesOf(ctx.db, material_id, item.version);
+  const refused = (code: 'blocked' | 'invalid', message: string, details: {[key: string]: Json}) => {
+    const others = allowed.filter(item => item !== material && to <= (pagesIn(item)?.count ?? 0)).map(item => item.version);
+    const hint = others.length ? `${those(others)}里有，要看请写明读第 ${others[0]} 版。` : '';
+    return new ApiError(code, `这份资料第 ${material.version} 版${message}。${hint}`,
+      {name: material.name, version: material.version, ...details, other_versions: others});
+  };
+  const pages = pagesIn(material);
+  if (!pages) throw refused('blocked', '应用还没有读完，请过一会儿再看', {state: null});
+  const {state, unit, count} = pages;
+  if (unit === null || count === null) throw refused('blocked', `的状态是“${state}”，应用没有读出内容，不能看`, {state});
+  if (to > count) throw refused('invalid', howMany(unit, count), {unit, count});
+  addRead(ctx, tool, {material_id, version: material.version, first_page: from, last_page: to});
   return material;
 }
 
@@ -136,7 +121,7 @@ export const readingMethods: MethodDef[] = [
     },
   },
   readTool({
-    // 读不了的、还没读完的也在范围里，由本机那部分说明没搜到它们
+    // 读不了的、还没读完的也在范围里，由本机那部分说明没搜到它们。复核时能读几版的，每一版都搜
     name: 'gpt.search_materials',
     input: z.strictObject({query: text.max(200), material_ids: z.array(text).min(1).optional()}),
     run(ctx, {query, material_ids}) {
@@ -149,16 +134,17 @@ export const readingMethods: MethodDef[] = [
   }),
   readTool({
     name: 'gpt.read_pages',
-    input: z.strictObject({material_id: text, from: page, to: page}),
-    run(ctx, {material_id, from, to}) {
+    input: z.strictObject({material_id: text, version: page.optional(), from: page, to: page}),
+    run(ctx, input) {
+      const {from, to} = input;
       if (to < from) throw new ApiError('invalid', '结束的页不能在开始的页前面。');
       if (to - from >= MAX_PAGES) throw new ApiError('invalid', `一次最多读 ${MAX_PAGES} 页，请分几次读。`);
-      return {...openPages(ctx, 'read_pages', material_id, from, to), from, to};
+      return {...openPages(ctx, 'read_pages', input), from, to};
     },
   }),
   readTool({
     name: 'gpt.view_page',
-    input: z.strictObject({material_id: text, page}),
-    run: (ctx, {material_id, page}) => ({...openPages(ctx, 'view_page', material_id, page, page), page}),
+    input: z.strictObject({material_id: text, version: page.optional(), page}),
+    run: (ctx, {page, ...input}) => ({...openPages(ctx, 'view_page', {...input, from: page, to: page}), page}),
   }),
 ];

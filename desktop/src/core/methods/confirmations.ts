@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import {z} from 'zod';
-import {conclusionState, currentRef, definitionOf, describeRef, describeStale, staleRefsOf, statusOf, versionAt} from '../basis.ts';
+import {acknowledgedMaterials, conclusionState, currentRef, definitionOf, describeRef, describeStale, materialVersions, staleRefsOf,
+  statusOf, versionAt} from '../basis.ts';
 import type {Ref, Task} from '../basis.ts';
 import {allCards, cardRow, cardState, decisionOf, fingerprintOf, itemsOf, latestMainline, mainlineOf, openCards, openItems,
   pointOf, reviewOf, showCard, titleOf, whyNotReady} from '../cards.ts';
@@ -66,34 +67,46 @@ export function reviewCard(ctx: Ctx): Json {
   };
 }
 
-// 复核能看到的资料和做这一版时一样，去掉现在隐藏的。GPT 做的，看那一轮用的授权；
-// 用户自己交的没有哪一轮，看那时最近的一份授权，那时还没有的看以后最近的一份
-function visibleMaterials(db: DatabaseSync, task: Task): Set<string> {
-  const key = {task: task.id, version: task.submitted_version};
-  const row = db.prepare(`
+// 做这一版时授权的资料。GPT 做的，看那一轮用的授权；用户自己交的没有哪一轮，看那时最近的一份，那时还没有的看以后最近的一份。
+// 用户改的，还算上原来那一版能用、改完仍然引用的：换过授权以后只改个错字，不该让复核看不到来源
+function authorizedMaterials(db: DatabaseSync, task: Task, version: number): string[] {
+  const key = {task: task.id, version};
+  const idsIn = (row?: Record<string, unknown>): string[] => row ? JSON.parse(String(row.material_ids)) : [];
+  const round = db.prepare(`
     SELECT a.material_ids FROM result_versions v JOIN runs r ON r.id = v.run_id JOIN authorizations a ON a.id = r.authorization_id
-    WHERE v.task_id = :task AND v.version = :version`).get(key) ?? db.prepare(`
+    WHERE v.task_id = :task AND v.version = :version`).get(key);
+  if (round) return idsIn(round);
+  const own = idsIn(db.prepare(`
     SELECT a.material_ids FROM result_versions v JOIN authorizations a ON a.project_id = :project
     WHERE v.task_id = :task AND v.version = :version AND EXISTS (SELECT 1 FROM json_each(a.step_ids) WHERE value = :step)
-    ORDER BY a.created_at <= v.created_at DESC, a.rowid DESC LIMIT 1`).get({...key, project: task.project_id, step: task.step_id});
-  const ids: string[] = row ? JSON.parse(String(row.material_ids)) : [];
+    ORDER BY a.created_at <= v.created_at DESC, a.rowid DESC LIMIT 1`).get({...key, project: task.project_id, step: task.step_id}));
+  const {basis, edited_from} = versionAt(db, task.id, version);
+  if (edited_from === null) return own;
+  const earlier = authorizedMaterials(db, task, edited_from);
+  return [...own, ...basis.filter(ref => ref.kind === 'material' && earlier.includes(ref.id)).map(ref => ref.id)];
+}
+
+// 复核能看到的资料和做交回的这一版时一样，去掉现在隐藏的
+function visibleMaterials(db: DatabaseSync, task: Task): Set<string> {
+  const ids = authorizedMaterials(db, task, task.submitted_version!);
   return new Set(ids.filter(id => db.prepare('SELECT 1 FROM materials WHERE id = ? AND hidden = 0').get(id)));
 }
 
-// 复核时能读的资料：被复核的步骤里，有一步能用就能读。读成果依据的那一版，没有记的读最新版。
-// 几步依据的版本不一样时读其中最新的：依据旧版的那一步，成果里已经标着“有新版”，或者有人看过说不用改
+// 复核时能读的资料，同一份的几版挨着，新的在前。被复核的步骤里，有一步能用就能读；
+// 能读的是这些步骤依据的各版，和有人看过说不用改的各版，都没有的才读最新版
 export function reviewMaterials(ctx: Ctx): Ref[] {
   const {project_id, steps} = reviewedPoint(ctx);
-  const recorded = new Map<string, Ref | null>();
+  const allowed = new Map<string, Map<number, Ref>>();
   for (const {task} of steps) {
-    const {basis} = versionAt(ctx.db, task.id, task.submitted_version!);
+    const mentioned = materialVersions(ctx.db, task.id, task.submitted_version!);
     for (const id of visibleMaterials(ctx.db, task)) {
-      const ref = basis.find(item => item.kind === 'material' && item.id === id) ?? null;
-      const earlier = recorded.get(id) ?? null;
-      recorded.set(id, ref && (!earlier || ref.version > earlier.version) ? ref : earlier);
+      const versions = allowed.get(id) ?? new Map();
+      for (const ref of mentioned.filter(item => item.id === id)) versions.set(ref.version, ref);
+      allowed.set(id, versions);
     }
   }
-  return [...recorded].map(([id, ref]) => ref ?? currentRef(ctx, {kind: 'material', id, project_id})!);
+  return [...allowed].flatMap(([id, versions]) => versions.size ? [...versions.values()].sort((a, b) => b.version - a.version)
+    : [currentRef(ctx, {kind: 'material', id, project_id})!]);
 }
 
 // 这一轮复核看的是哪个样子，用来在保存时发现中途变过
@@ -139,10 +152,16 @@ export const confirmationMethods: MethodDef[] = [
           .get(task.id, version)!;
         const allowed = visibleMaterials(db, task);
         const basis: Ref[] = JSON.parse(String(row.basis));
+        const acknowledged = new Map(acknowledgedMaterials(db, task.id, version).map(ref => [ref.id, ref.version]));
+        // 看过说不用改的资料，写明看的是哪一版，复核时才知道该翻哪几版
+        const describe = (ref: Ref) => {
+          const seen = ref.kind === 'material' ? acknowledged.get(ref.id) : undefined;
+          return {...describeRef(ctx, ref), ...seen === undefined || seen === ref.version ? {} : {acknowledged_version: seen}};
+        };
         return {
           step_id: step.id, title: step.title, version, origin: String(row.origin),
           result: hideMaterials(JSON.parse(String(row.payload)), allowed),
-          basis: basis.map(ref => ref.kind === 'material' && !allowed.has(ref.id) ? {kind: ref.kind} : describeRef(ctx, ref)),
+          basis: basis.map(ref => ref.kind === 'material' && !allowed.has(ref.id) ? {kind: ref.kind} : describe(ref)),
           stale: describeStale(ctx, staleRefsOf(ctx, task.id, version), allowed),
         };
       });

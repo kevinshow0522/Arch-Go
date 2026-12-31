@@ -4,7 +4,7 @@ import {definitionOf} from '../basis.ts';
 import type {Task} from '../basis.ts';
 import type {Item, ReviewItem} from '../cards.ts';
 import type {Ctx, MethodDef, Role} from '../service.ts';
-import {unitWord} from '../result-schema.ts';
+import {unitWord} from '../pages.ts';
 import {questionsOf, questionsToAnswer, stepOf} from './results.ts';
 import {EXPIRED, findTask, latestAuthorization} from './runs.ts';
 
@@ -154,7 +154,7 @@ function reviewEntries(ctx: Ctx, task: Task): Entry[] {
 // GPT 读资料的一条或几条记录，还没写成句子
 type Reads = {at: string; reads: Row[]};
 
-// 复核时读的，写在确认点那几步里，条件和 reviewEntries 一样
+// 复核时读的，写在那次复核的几步里。没存意见就结束的没有记是哪几步，算写这个确认点的结论、那时有成果又没有写明不做的
 function readRows(ctx: Ctx, task: Task): Reads[] {
   const def = definitionOf(ctx, task.project_id);
   const {concludes} = stepOf(def, task.step_id);
@@ -167,8 +167,12 @@ function readRows(ctx: Ctx, task: Task): Reads[] {
     LEFT JOIN material_pages p ON p.material_id = l.material_id AND p.version = l.version
     WHERE r.kind = 'work' AND r.task_id = :task OR r.kind = 'review' AND r.project_id = :project
       AND r.point_id IN (SELECT value FROM json_each(:points))
-      AND EXISTS (SELECT 1 FROM result_versions WHERE task_id = :task AND created_at <= l.created_at)
-    ORDER BY l.rowid`).all({task: task.id, project: task.project_id, points: JSON.stringify(points)});
+      AND CASE WHEN EXISTS (SELECT 1 FROM run_notes WHERE run_id = r.id AND kind = 'review')
+        THEN EXISTS (SELECT 1 FROM run_notes n, json_each(n.payload, '$.steps') s
+          WHERE n.run_id = r.id AND n.kind = 'review' AND s.value ->> 'step_id' = :step)
+        ELSE EXISTS (SELECT 1 FROM result_versions WHERE task_id = :task AND created_at <= l.created_at AND version >
+          (SELECT coalesce(max(version), 0) FROM step_drops WHERE task_id = :task AND created_at <= l.created_at)) END
+    ORDER BY l.rowid`).all({task: task.id, step: task.step_id, project: task.project_id, points: JSON.stringify(points)});
   return rows.map(row => ({at: row.at, reads: [row]}));
 }
 

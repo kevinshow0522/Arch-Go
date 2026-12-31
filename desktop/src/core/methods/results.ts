@@ -11,10 +11,10 @@ import type {Claim} from '../claims.ts';
 import {ApiError} from '../errors.ts';
 import type {Json} from '../errors.ts';
 import type {ResolvedDef, StepDef} from '../module-definition.ts';
+import {pagesBeyond, readingIn, versionsBehind} from '../pages.ts';
 import {checkMarks, missingParts, resultSchema, wrongParts} from '../result-schema.ts';
 import type {Problem, Result} from '../result-schema.ts';
 import type {Ctx, MethodDef} from '../service.ts';
-import {pagesBeyond, readingIn} from './reading.ts';
 import {endExpired, endRun, findTask, latestAuthorization} from './runs.ts';
 
 const text = z.string().trim().min(1);
@@ -23,13 +23,13 @@ const stepInput = {project_id: text, step_id: text};
 export const stepOf = (def: ResolvedDef, stepId: string): StepDef => def.steps.find(step => step.id === stepId)!;
 
 export function addVersion(ctx: Ctx, taskId: string, origin: 'gpt' | 'user' | 'external',
-  {result, basis, waived}: {result: Result; basis: Ref[]; waived: string[]}): number {
+  {result, basis, waived, edited_from = null}: {result: Result; basis: Ref[]; waived: string[]; edited_from?: number | null}): number {
   const {db, actor, now} = ctx;
   const version = latestVersion(db, taskId) + 1;
-  db.prepare(`INSERT INTO result_versions (task_id, version, run_id, origin, payload, basis, waived, created_by, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  db.prepare(`INSERT INTO result_versions (task_id, version, run_id, origin, payload, basis, waived, created_by, created_at,
+    edited_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(taskId, version, actor.kind === 'gpt' ? actor.run_id : null, origin, JSON.stringify(result), JSON.stringify(basis),
-      JSON.stringify(waived), actor.user_id, now.toISOString());
+      JSON.stringify(waived), actor.user_id, now.toISOString(), edited_from);
   return version;
 }
 
@@ -191,12 +191,12 @@ export const resultMethods: MethodDef[] = [
       refuseWrong([
         ...wrongContent(ctx, project_id, step, def, result, available),
         ...missingParts(result, step, def.confirm_points),
-        // 照旧记着旧版的，用户可能是照旧版写的，也可能是照新版改的，页数合得上一版就行
-        ...pagesBeyond(ctx, result, [...available, ...kept]),
+        // 页码可能是照旧版写的，也可能是照新版或新草稿改的，合得上一版就行
+        ...pagesBeyond(ctx, result, [...available, ...shown === null ? [] : versionsBehind(db, task.id, shown)]),
       ]);
       const pending = new Set([...kept, ...unseen].map(refKey));
       const basis = basisFor(ctx, project_id, result, available).filter(ref => !pending.has(refKey(ref)));
-      const version = addVersion(ctx, task.id, origin, {result, basis: [...kept, ...basis], waived});
+      const version = addVersion(ctx, task.id, origin, {result, basis: [...kept, ...basis], waived, edited_from: shown});
       markSubmitted(ctx, task.id, version);
       return {version};
     },

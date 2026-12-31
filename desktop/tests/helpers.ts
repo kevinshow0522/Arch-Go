@@ -133,7 +133,8 @@ export function seedResult(db: DatabaseSync, projectId: string, stepId: string, 
   const version = 1 + Number(db.prepare('SELECT count(*) AS n FROM result_versions WHERE task_id = ?').get(taskId)!.n);
   const step = definitionOf({db}, projectId).steps.find(item => item.id === stepId)!;
   const recorded = basis ?? currentUpstream({db, now: new Date()}, projectId, step, waived);
-  db.prepare("INSERT INTO result_versions VALUES (?, ?, NULL, 'user', ?, ?, ?, ?, '2026-01-01T00:00:00.000Z')")
+  db.prepare(`INSERT INTO result_versions (task_id, version, origin, payload, basis, waived, created_by, created_at)
+    VALUES (?, ?, 'user', ?, ?, ?, ?, '2026-01-01T00:00:00.000Z')`)
     .run(taskId, version, JSON.stringify(payload), JSON.stringify(recorded), JSON.stringify(waived), task.created_by);
   if (submit) db.prepare("UPDATE tasks SET submitted_version = ?, status = 'submitted' WHERE id = ?").run(version, taskId);
   return {task_id: taskId, version};

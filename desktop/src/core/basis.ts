@@ -63,10 +63,13 @@ function producerOf(ctx: Read, ref: RefKey): Task | null {
   return null;
 }
 
-// 一版成果，和它记下的依据、写明跳过的内容
-export function versionAt(db: DatabaseSync, taskId: string, version: number): {result: Result; basis: Ref[]; waived: string[]} {
-  const row = db.prepare('SELECT payload, basis, waived FROM result_versions WHERE task_id = ? AND version = ?').get(taskId, version)!;
-  return {result: JSON.parse(String(row.payload)), basis: JSON.parse(String(row.basis)), waived: JSON.parse(String(row.waived))};
+// 一版成果，和它记下的依据、写明跳过的内容。edited_from 是用户改的哪一版，不是改出来的就是 null
+export function versionAt(db: DatabaseSync, taskId: string, version: number):
+  {result: Result; basis: Ref[]; waived: string[]; edited_from: number | null} {
+  const row = db.prepare('SELECT payload, basis, waived, edited_from FROM result_versions WHERE task_id = ? AND version = ?')
+    .get(taskId, version)!;
+  return {result: JSON.parse(String(row.payload)), basis: JSON.parse(String(row.basis)), waived: JSON.parse(String(row.waived)),
+    edited_from: row.edited_from as number | null};
 }
 
 function submittedPayload(db: DatabaseSync, task: Task): any {
@@ -346,6 +349,21 @@ export function staleRefs(ctx: Read, taskId: string, known = new Map<string, Sta
 const isAcknowledged = (ctx: Read, taskId: string, version: number, current: Ref) => !!ctx.db.prepare(
   'SELECT 1 FROM basis_acks WHERE task_id = ? AND result_version = ? AND ref_key = ? AND digest = ?')
   .get(taskId, version, refKey(current), current.digest);
+
+// 在成果的这一版上点过“看过，不用改”的资料，当时看的是哪一版。库里记的是内容，同样内容的取点的时候最新的
+export function acknowledgedMaterials(db: DatabaseSync, taskId: string, version: number): Ref[] {
+  return db.prepare(`
+    SELECT 'material' AS kind, m.id, m.project_id, max(v.version) AS version, a.digest
+    FROM basis_acks a JOIN material_versions v ON a.ref_key = 'material:' || v.material_id AND v.sha256 = a.digest
+      AND v.created_at <= a.created_at
+    JOIN materials m ON m.id = v.material_id
+    WHERE a.task_id = ? AND a.result_version = ? GROUP BY a.ref_key, a.digest ORDER BY v.version`)
+    .all(taskId, version).map(row => ({...row}) as Ref);
+}
+
+// 成果的这一版提到了资料的哪几版：依据里记的，和看过说不用改的
+export const materialVersions = (db: DatabaseSync, taskId: string, version: number): Ref[] =>
+  [...versionAt(db, taskId, version).basis.filter(ref => ref.kind === 'material'), ...acknowledgedMaterials(db, taskId, version)];
 
 // 要用的上游在这一版存好以后才交回，所以没记进依据
 function lateUpstream(ctx: Read, taskId: string, version: number): Ref[] {
