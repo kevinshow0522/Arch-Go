@@ -10,7 +10,7 @@ import {EXTRACT_VERSION, extractFile, extractPages, renderPage} from '../../src/
 import type {Extraction} from '../../src/local/extract/index.ts';
 import {numberFormat} from '../../src/local/extract/number-format.ts';
 import {startChild, startReader} from '../../src/local/reader-process.ts';
-import type {ReaderOptions} from '../../src/local/reader-process.ts';
+import type {ReaderChild, ReaderOptions} from '../../src/local/reader-process.ts';
 import {fixtures, tempDir} from '../helpers.ts';
 
 const FILES = path.join(fixtures, 'files');
@@ -219,9 +219,9 @@ test('XLSX：每张表一页，写显示的值，隐藏的表写明', async () =
   const result = await readSample('指标表.xlsx');
   assert.equal(result.state, '已读');
   assert.equal(result.unit, '工作表');
-  assert.deepEqual(labels(result), ['工作表 指标', '工作表 旧数据（隐藏）']);
+  assert.deepEqual(labels(result), ['工作表 指标（有隐藏的行）', '工作表 旧数据（隐藏）']);
   assert.equal(result.pages[0]!.text, [
-    '第1行\t经济技术指标', '第2行\t总建筑面积\t12,500.50\t㎡', '第3行\t绿地率\t30.5%', '第4行\t批复日期\t2026年3月9日',
+    '第1行\t经济技术指标', '第2行\t总建筑面积\t12,500.50\t㎡', '第3行（隐藏）\t绿地率\t30.5%', '第4行\t批复日期\t2026年3月9日',
     '第5行\t合计\t（没有算出结果）', '第8行\t隔了两行'].join('\n'));
   assert.equal(result.pages[1]!.text, '第1行\t作废的容积率 3.0');
 });
@@ -570,4 +570,315 @@ test('关掉时，没读完的不算“读不了”', async () => {
 
 test('取字规则有版本号', () => {
   assert.equal(EXTRACT_VERSION, 1);
+});
+
+// ── 符号、幂、公式 ──────────────────────────────────
+
+const run = (text: string, props = '') => `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+const sym = (font: string, code: string) => `<w:r><w:sym w:font="${font}" w:char="${code}"/></w:r>`;
+const RAISED = '<w:vertAlign w:val="superscript"/>';
+
+test('DOCX：用符号字体打的 ≥ ≤ ± ☑ 都写成平常的字，认不出的留个记号', async t => {
+  const result = await read(t, '符号.docx', docx([
+    `<w:p>${run('耐火极限')}${sym('Symbol', 'F0B3')}${run('2.0h，坡度')}${sym('Symbol', 'F0A3')}${run('8%，标高')}${sym('Symbol', 'F0B1')}${run('0.000')}</w:p>`,
+    `<w:p>${sym('Wingdings 2', 'F052')}${run('同意 ')}${sym('Wingdings 2', 'F0A3')}${run('不同意 ')}${sym('Wingdings', 'F0FE')}${sym('MS Gothic', '2611')}</w:p>`,
+    `<w:p>${run('直径')}${run('\uf066', '<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/>')}${run('20，温度25')}${sym('Symbol', '00B0')}</w:p>`,
+    `<w:p>${run('看')}${sym('没听过的字体', 'F0B3')}${run('这里')}</w:p>`,
+  ].join('')));
+  assert.equal(result.pages[0]!.text, '耐火极限≥2.0h，坡度≤8%，标高±0.000\n☑同意 □不同意 ☑☑\n直径φ20，温度25°\n看[符号]这里');
+});
+
+// 一页 PDF，每种字体一段文字；字体没有字形，只说明每个编号是什么字
+function pdfWithFonts(runs: [font: string, text: string][]): string {
+  const hex = (text: string) => [...text].map(char => char.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+  const content = `BT 50 700 Td ${runs.map(([, text], index) =>
+    `/F${index} 12 Tf <${[...text].map((_, at) => (at + 1).toString(16).padStart(4, '0')).join('')}> Tj`).join(' ')} ET`;
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << ${runs.map((_, index) => `/F${index} ${5 + index * 3} 0 R`).join(' ')} >> >> >>`,
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
+  for (const [index, [font, text]] of runs.entries()) {
+    const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def 1 begincodespacerange <0000> <ffff> endcodespacerange ${
+      text.length} beginbfchar ${[...text].map((char, at) => `<${(at + 1).toString(16).padStart(4, '0')}> <${hex(char)}>`).join(' ')} endbfchar endcmap end end`;
+    objects.push(`<< /Type /Font /Subtype /Type0 /BaseFont /${font} /Encoding /Identity-H /DescendantFonts [${6 + index * 3} 0 R] /ToUnicode ${7 + index * 3} 0 R >>`,
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${font} /DW 1000 /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>`,
+      `<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
+  }
+  return `%PDF-1.5\n${objects.map((text, index) => `${index + 1} 0 obj\n${text}\nendobj\n`).join('')}trailer\n<< /Root 1 0 R >>\n%%EOF`;
+}
+
+test('PDF：符号按字体认，同一个编号在两种字体里不一样；不知道字体的不乱猜', async t => {
+  const result = await read(t, '符号.pdf', pdfWithFonts([['SimSun', '耐火极限'], ['ABCDEF+SymbolMT', '\uf0b3'], ['SimSun', '两小时'],
+    ['BCDEFG+Wingdings2', '\uf0a3'], ['SimSun', '坡度'], ['ABCDEF+SymbolMT', '\uf0a3'], ['NoName', '\uf0a3']]));
+  assert.equal(result.pages[0]!.text, '耐火极限≥两小时□坡度≤[符号]');
+});
+
+test('上标的数字不和前面的数连成另一个数', async t => {
+  const math = '<m:oMath><m:sSup><m:e><m:r><m:t>10</m:t></m:r></m:e><m:sup><m:r><m:t>3</m:t></m:r></m:sup></m:sSup>'
+    + '<m:rad><m:deg/><m:e><m:r><m:t>5</m:t></m:r></m:e></m:rad></m:oMath>';
+  const formula = '<m:oMath><m:f><m:num><m:r><m:t>a+b</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>'
+    + '<m:d><m:e><m:r><m:t>c-d</m:t></m:r></m:e></m:d></m:oMath>';
+  const word = await read(t, '幂.docx', docx([
+    `<w:p>${run('面积10')}${run('4', RAISED)}${run('m')}${run('2', RAISED)}${run('，10')}${run('-', RAISED)}${run('1', RAISED)}${run('2', RAISED)}${run('，C30')}</w:p>`,
+    `<w:p>${math}</w:p><w:p>${formula}</w:p>`,
+  ].join('')));
+  assert.equal(word.pages[0]!.text, '面积10^4m2，10^-12，C30\n10^3√(5)\n(a+b)/2(c-d)');
+  const sheet = await read(t, '幂.xlsx', xlsx('<row r="1"><c r="A1" t="inlineStr"><is><r><t>10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>4</t></r>'
+    + '<r><t>m</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>3</t></r></is></c></row>'));
+  assert.equal(sheet.pages[0]!.text, '第1行\t10^4m3');
+  const deck = await read(t, '幂.pptx', pptx([{body: '<p:sp><p:txBody><a:p><a:r><a:t>10</a:t></a:r><a:r><a:rPr baseline="30000"/><a:t>4</a:t></a:r><a:r><a:t>m²</a:t></a:r></a:p></p:txBody></p:sp>'}]));
+  assert.equal(deck.pages[0]!.text, '10^4m²');
+});
+
+// slides 里每张给出形状，另可给关系和别的文件
+function pptx(slides: {body: string; rels?: [string, string, string][]}[], parts: Record<string, string> = {}): Uint8Array {
+  const all: Record<string, string> = {
+    '_rels/.rels': rels([['rId1', 'officeDocument', 'ppt/presentation.xml']]),
+    'ppt/presentation.xml': `<p:presentation><p:sldIdLst>${slides.map((_, index) => `<p:sldId id="${256 + index}" r:id="s${index}"/>`).join('')}</p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': rels(slides.map((_, index) => [`s${index}`, 'slide', `slides/slide${index}.xml`])),
+  };
+  for (const [index, slide] of slides.entries()) {
+    all[`ppt/slides/slide${index}.xml`] = `<p:sld><p:cSld><p:spTree>${slide.body}</p:spTree></p:cSld></p:sld>`;
+    all[`ppt/slides/_rels/slide${index}.xml.rels`] = rels(slide.rels ?? []);
+  }
+  return zip({...all, ...parts});
+}
+
+// ── 取不出来的要说明 ────────────────────────────────
+
+const chart = `<c:chartSpace><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>面积构成</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:pieChart>
+  <c:ser><c:tx><c:strRef><c:strCache><c:pt idx="0"><c:v>地上</c:v></c:pt></c:strCache></c:strRef></c:tx>
+    <c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>住宅</c:v></c:pt><c:pt idx="1"><c:v>商业</c:v></c:pt></c:strCache></c:strRef></c:cat>
+    <c:val><c:numRef><c:numCache><c:formatCode>0%</c:formatCode><c:pt idx="0"><c:v>0.6</c:v></c:pt><c:pt idx="1"><c:v>0.4</c:v></c:pt></c:numCache></c:numRef></c:val>
+  </c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>`;
+const CHART_TEXT = '图表：面积构成\n\t地上\n住宅\t60%\n商业\t40%';
+const smart = '<dgm:dataModel><dgm:ptLst><dgm:pt><dgm:t><a:p><a:r><a:t>先审批后施工</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>';
+
+test('DOCX：批注、页眉页脚、图表、SmartArt、老式艺术字都取出来；嵌入的文件说明没取', async t => {
+  const body = `<w:p>${run('限高60米')}<w:r><w:commentReference w:id="3"/></w:r></w:p>
+    <w:p><w:r><w:drawing><c:chart r:id="c1"/></w:drawing></w:r></w:p><w:p><w:r><w:drawing><dgm:relIds r:dm="d1" r:lo="x"/></w:drawing></w:r></w:p>
+    <w:p><w:r><w:pict><v:shape><v:textpath string="仅供报批"/></v:shape></w:pict></w:r></w:p>`;
+  const parts = {
+    'word/_rels/document.xml.rels': rels([['c1', 'chart', 'charts/chart1.xml'], ['d1', 'diagramData', 'diagrams/data1.xml'], ['m', 'comments', 'comments.xml'],
+      ['h1', 'header', 'header1.xml'], ['h2', 'header', 'header2.xml'], ['h3', 'header', 'header3.xml'], ['f1', 'footer', 'footer1.xml']]),
+    'word/comments.xml': `<w:comments><w:comment w:id="3" w:author="甲">${p('要和规划局再核实')}</w:comment></w:comments>`,
+    'word/charts/chart1.xml': chart, 'word/diagrams/data1.xml': smart,
+    'word/header1.xml': `<w:hdr>${p('工程编号 2026-018')}</w:hdr>`, 'word/header2.xml': `<w:hdr>${p('工程编号 2026-018')}</w:hdr>`,
+    'word/header3.xml': `<w:hdr>${p('2026-018')}</w:hdr>`,
+    'word/footer1.xml': `<w:ftr>${p('第 3 页 共 9 页')}</w:ftr>`,
+  };
+  const result = await read(t, '齐全.docx', docx(body, parts));
+  assert.deepEqual(result.pages.map(page => [page.label, page.text]), [
+    ['第 1 段', `限高60米[批注1]\n[批注1] 要和规划局再核实\n${CHART_TEXT}\n先审批后施工\n仅供报批`],
+    ['第 2 段 页眉页脚', '工程编号 2026-018\n2026-018'],
+  ]);
+  assert.equal(result.reason, null, '都取出来了，不用说');
+
+  const embedded = await read(t, '嵌入.docx', docx(`${p('正文')}<w:p><w:r><w:object><o:OLEObject ProgID="Excel.Sheet.12" r:id="x"/></w:object></w:r></w:p>
+    <w:p><w:r><w:object><o:OLEObject ProgID="Equation.DSMT4" r:id="y"/></w:object></w:r></w:p><w:altChunk r:id="z"/>`));
+  assert.equal(embedded.state, '已读');
+  assert.equal(embedded.reason, '嵌入的文件、老式公式、插入的整份文档没有取出来');
+});
+
+test('附带的东西坏了：正文照样读，说明哪样没取', async t => {
+  const book = await read(t, '批注坏了.xlsx', xlsx('<row r="1"><c r="A1"><v>7</v></c></row>', {
+    'xl/worksheets/_rels/sheet1.xml.rels': rels([['c', 'comments', '../comments1.xml'], ['d', 'drawing', '../drawings/drawing1.xml']]),
+    'xl/comments1.xml': '<comments><commentList><comment ref="A1"><te',
+    'xl/drawings/drawing1.xml': '<xdr:wsDr/>', 'xl/drawings/_rels/drawing1.xml.rels': rels([['c', 'chart', '../charts/chart1.xml']]),
+    'xl/charts/chart1.xml': '<c:chartSpace><c:chart><c:plotArea><c:ser><c:val><c:numRef><c:f>甲!A1</c:f></c:numRef></c:val></c:ser></c:plotArea></c:chart></c:chartSpace>',
+  }));
+  assert.deepEqual([book.state, texts(book), book.reason], ['已读', ['第1行\t7'], '批注、图表没有取出来']);
+  const scan = await read(t, '扫描.docx', docx('<w:p><w:r><w:drawing><a:blip/></w:drawing></w:r></w:p>', {
+    'word/_rels/document.xml.rels': rels([['h', 'header', 'header1.xml']]), 'word/header1.xml': `<w:hdr>${p('某某设计院')}</w:hdr>`}));
+  assert.deepEqual([scan.state, scan.reason], ['扫描件', '是图片，只能搜到少量文字']);
+});
+
+test('XLSX：能回复的新批注', async t => {
+  const result = await read(t, '新批注.xlsx', xlsx('<row r="1"><c r="A1"><v>7</v></c></row>', {
+    'xl/worksheets/_rels/sheet1.xml.rels': rels([['c', 'comments', '../comments1.xml'], ['t', 'threadedComment', '../threadedComments/t1.xml']]),
+    'xl/comments1.xml': '<comments><commentList><comment ref="A1"><text><t>给旧版本看的说明</t></text></comment></commentList></comments>',
+    'xl/threadedComments/t1.xml': '<ThreadedComments><threadedComment ref="A1"><text>核对一下</text></threadedComment><threadedComment ref="A1"><text>已核对</text></threadedComment></ThreadedComments>',
+  }));
+  assert.deepEqual(texts(result), ['第1行\t7\n批注 A1：核对一下；已核对']);
+});
+
+test('XLSX：批注、文本框、图表、单独的图表页、页眉页脚都取出来；嵌入的文件说明没取', async t => {
+  const sheetRels = 'xl/worksheets/_rels/sheet1.xml.rels';
+  const parts = {
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData>
+      <headerFooter><oddHeader>&amp;L&amp;"宋体,常规"&amp;12工程编号 2026-018&amp;R&amp;D</oddHeader><oddFooter>第 &amp;P 页，共 &amp;N 页</oddFooter></headerFooter></worksheet>`,
+    [sheetRels]: rels([['c', 'comments', '../comments1.xml'], ['d', 'drawing', '../drawings/drawing1.xml']]),
+    'xl/comments1.xml': '<comments><commentList><comment ref="B3"><text><r><t>数字待</t></r><r><t>核</t></r></text></comment></commentList></comments>',
+    'xl/drawings/drawing1.xml': '<xdr:wsDr><xdr:twoCellAnchor><xdr:sp><xdr:txBody><a:p><a:r><a:t>不含地下室</a:t></a:r></a:p></xdr:txBody></xdr:sp></xdr:twoCellAnchor></xdr:wsDr>',
+    'xl/drawings/_rels/drawing1.xml.rels': rels([['c', 'chart', '../charts/chart1.xml']]),
+    'xl/charts/chart1.xml': chart,
+    'xl/worksheets/sheet2.xml': '<chartsheet><drawing r:id="d"/></chartsheet>',
+    'xl/worksheets/_rels/sheet2.xml.rels': rels([['d', 'drawing', '../drawings/drawing2.xml']]),
+    'xl/drawings/drawing2.xml': '<xdr:wsDr/>',
+    'xl/drawings/_rels/drawing2.xml.rels': rels([['c', 'chart', '../charts/chart1.xml']]),
+  };
+  const sheets = '<sheet name="甲" sheetId="1" r:id="rId1"/><sheet name="图" sheetId="2" r:id="rId2"/>';
+  const result = await read(t, '齐全.xlsx', xlsx('', parts, sheets));
+  assert.deepEqual(texts(result), [`第1行\t7\n批注 B3：数字待核\n不含地下室\n${CHART_TEXT}\n页眉页脚：工程编号 2026-018`, CHART_TEXT]);
+  assert.equal(result.reason, null);
+
+  const embedded = await read(t, '嵌入.xlsx', xlsx('', {'xl/worksheets/sheet1.xml':
+    '<worksheet><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData><oleObjects><oleObject progId="Word.Document.12" r:id="x"/></oleObjects></worksheet>'}));
+  assert.equal(embedded.reason, '嵌入的文件没有取出来');
+});
+
+test('PPTX：图表和批注取出来；嵌入的文件说明没取', async t => {
+  const result = await read(t, '齐全.pptx', pptx([{
+    body: '<p:graphicFrame><a:graphic><a:graphicData><c:chart r:id="c"/></a:graphicData></a:graphic></p:graphicFrame>',
+    rels: [['c', 'chart', '../charts/chart1.xml'], ['m', 'comments', '../comments/comment1.xml']],
+  }], {'ppt/charts/chart1.xml': chart, 'ppt/comments/comment1.xml': '<p:cmLst><p:cm><p:text>换一张效果图</p:text></p:cm></p:cmLst>'}));
+  assert.deepEqual(texts(result), [`${CHART_TEXT}\n批注：\n换一张效果图`]);
+  assert.equal(result.reason, null);
+  const embedded = await read(t, '嵌入.pptx', pptx([{body: '<p:graphicFrame><p:oleObj progId="Excel.Sheet.12"/></p:graphicFrame>'}]));
+  assert.equal(embedded.reason, '里面没有文字；嵌入的文件没有取出来');
+});
+
+// 在 pdfWithFonts 的那一页上加批注和别的对象，8 号起是新加的
+const withAnnotations = (pdf: string, annotations: string[], catalog = '') => pdf
+  .replace('/MediaBox', `/Annots [${annotations.map((_, index) => `${8 + index} 0 R`).join(' ')}] /MediaBox`)
+  .replace('/Type /Catalog', `/Type /Catalog ${catalog}`)
+  .replace('trailer', `${annotations.map((text, index) => `${8 + index} 0 obj\n${text}\nendobj\n`).join('')}trailer`);
+const utf16 = (text: string) => `<feff${Buffer.from(text, 'utf16le').swap16().toString('hex')}>`;
+
+test('PDF：批注和表单里填的字取出来，附件说明没取；扫描页有批注还是扫描页', async t => {
+  const annotations = [
+    `<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /Contents ${utf16('这里要核对层高')} >>`,
+    `<< /Type /Annot /Subtype /Widget /FT /Tx /T ${utf16('项目名称')} /V ${utf16('云杉路社区中心')} /Rect [10 50 200 70] >>`,
+    '<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Contents (link) >>',
+    '<< /Type /Filespec /F (a.txt) /EF << /F 12 0 R >> >>',
+    '<< /Type /EmbeddedFile /Length 1 >>\nstream\nx\nendstream',
+  ];
+  const catalog = '/AcroForm << /Fields [9 0 R] >> /Names << /EmbeddedFiles << /Names [(a.txt) 11 0 R] >> >>';
+  const body = '这一页有不少于十个字的正文';
+  const first = (text: string) => withAnnotations(pdfWithFonts([['SimSun', text]]), annotations, catalog).replace(/\/Annots \[[^\]]*\]/, '/Annots [8 0 R 9 0 R 10 0 R]');
+  const extra = '批注：\n这里要核对层高\n表单：\n项目名称：云杉路社区中心';
+  const result = await read(t, '批注.pdf', first(body));
+  assert.equal(result.pages[0]!.text, `${body}\n${extra}`);
+  assert.equal(result.reason, '附件没有取出来');
+  const scan = await read(t, '扫描批注.pdf', first('图'));
+  assert.equal(scan.state, '扫描件');
+  assert.equal(scan.pages[0]!.text, `图\n${extra}`);
+  assert.equal(scan.reason, '是图片，只能搜到少量文字；附件没有取出来');
+});
+
+// ── 其他审查里的 ────────────────────────────────────
+
+test('“常规”格式不把整数部分的数字抹掉', () => {
+  const show = numberFormat('General', false);
+  assert.deepEqual([12345678901.5, -123456789012.25, 1234567890.5, 98765.432109876, 0.123456789012, 12345.5].map(show),
+    ['12345678902', '-123456789012', '1234567891', '98765.43211', '0.123456789', '12345.5']);
+});
+
+test('文字文件里夹着零星的零字节，照常读；没有标记的 UTF-16 也认得', async t => {
+  const line = '编号,停车位,120\n';
+  const some = Buffer.concat([Buffer.from(line.repeat(500)), Buffer.from([0]), Buffer.from(line.repeat(500))]);
+  const result = await read(t, '零.csv', some);
+  assert.equal(result.state, '已读');
+  assert.equal(result.pages.map(page => page.text).join('\n'), line.repeat(1000).trimEnd());
+  const gbk = Buffer.from([0xcd, 0xa3, 0xb3, 0xb5, 0xce, 0xbb, 0x31]); // 停车位1
+  const mixed = Buffer.concat([gbk, gbk, Buffer.from([0]), gbk, gbk]);
+  assert.deepEqual(texts(await read(t, '零.txt', mixed)), ['停车位1'.repeat(4)]);
+  const chinese = '容积率不大于二点五，建筑限高六十米。\n'.repeat(5);
+  for (const bytes of [Buffer.from(chinese, 'utf16le'), Buffer.from(chinese, 'utf16le').swap16()]) {
+    assert.deepEqual(texts(await read(t, '无标记.txt', bytes)), [chinese.trimEnd()]);
+  }
+});
+
+test('PDF 结尾后面垫了很多空字节，照常读；真的没下完的还是读不了', async t => {
+  const whole = readFileSync(sample('规划条件.pdf'));
+  for (const padding of [Buffer.alloc(5000), Buffer.alloc(200_000, '\r\n ')]) {
+    const result = await read(t, '垫过.pdf', Buffer.concat([whole, padding]));
+    assert.equal(result.state, '已读');
+    assert.equal(result.pages.length, 3);
+  }
+  unreadable(await read(t, '先占好位置.pdf', Buffer.concat([whole.subarray(0, 4000), Buffer.alloc(5000)])), /不完整/);
+});
+
+// 每行是（字距，内容）；字宽都是一个字高
+function spacedPdf(lines: [spacing: number, text: string][]): string {
+  const chars = [...new Set(lines.map(([, text]) => text).join(''))];
+  const code = (char: string) => (chars.indexOf(char) + 1).toString(16).padStart(4, '0');
+  const content = lines.map(([spacing, text], index) =>
+    `BT /F0 12 Tf ${spacing} Tc 50 ${700 - index * 30} Td <${[...text].map(code).join('')}> Tj ET`).join(' ');
+  return pdfWithFonts([['SimSun', chars.join('')]]).replace(/<< \/Length \d+ >>\nstream\nBT[^]*?endstream/, () => `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+}
+
+test('PDF：字距拉开的中文不夹空格；本来就分开的词和数字不合并', async t => {
+  const result = await read(t, '字距.pdf', spacedPdf([[2.3, '含地下室部分'], [1.5, '加宽1.5磅停车位'], [5, '设计总说明'], [0, '绿地率 30'], [0, '是 否'], [5, '1234'], [0, '停车位 一 二'], [0, '是 否 是 是 否'], [0, '甲 乙 丙']]));
+  assert.deepEqual(result.pages[0]!.text.split('\n'), ['含地下室部分', '加宽 1.5 磅停车位', '设计总说明', '绿地率 30', '是 否', '1 2 3 4', '停车位 一 二', '是 否 是 是 否', '甲 乙 丙']);
+});
+
+test('DOCX：一行前面空着几列的，后面的格子还对着原来的列', async t => {
+  const row = (before: number, ...cells: string[]) => `<w:tr>${before ? `<w:trPr><w:gridBefore w:val="${before}"/></w:trPr>` : ''}${
+    cells.map(text => `<w:tc>${p(text)}</w:tc>`).join('')}</w:tr>`;
+  const result = await read(t, '空列.docx', docx(`<w:tbl>${row(0, '类别', '项目', '数值')}${row(1, '绿地率', '30')}${row(2, '40')}</w:tbl>`));
+  assert.equal(result.pages[0]!.text, '类别\t项目\t数值\n\t绿地率\t30\n\t\t40');
+});
+
+test('DOCX：大写数字的编号', async t => {
+  const numbering = '<w:numbering><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="9"/><w:numFmt w:val="chineseLegalSimplified"/>'
+    + '<w:lvlText w:val="%1、"/></w:lvl></w:abstractNum><w:num w:numId="5"><w:abstractNumId w:val="0"/></w:num></w:numbering>';
+  const item = (text: string) => p(text, '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="5"/></w:numPr>');
+  const result = await read(t, '大写.docx', docx(['甲', '乙', '丙'].map(item).join(''), {'word/numbering.xml': numbering}));
+  assert.equal(result.pages[0]!.text, '玖、 甲\n壹拾、 乙\n壹拾壹、 丙');
+});
+
+test('快到半夜的时间不算成第二天；整点不少一分钟', () => {
+  assert.equal(numberFormat('yyyy/m/d', false)(46090.9999999), '2026/3/9');
+  assert.equal(numberFormat('yyyy/m/d h:mm', false)(46090.9999999), '2026/3/9 23:59');
+  assert.equal(numberFormat('h:mm', false)(8 / 24), '8:00');
+  assert.equal(numberFormat('h:mm', false)(46090 + 7 / 24), '7:00');
+  assert.equal(numberFormat('h:mm:ss', false)(46090 + 7 / 24), '7:00:00');
+});
+
+test('XML 里奇怪的写法：没有定义的实体、注释和 CDATA 里像标签的字', async t => {
+  const odd = await read(t, '实体.docx', docx(p('甲&constructor;&toString;&__proto__;乙')));
+  assert.deepEqual(texts(odd), ['甲乙']);
+  const long = '注'.repeat(200_000);
+  const result = await read(t, '注释.docx', docx(`<!-- <w:p> 注释 > ${long} </w:p> -->${p('前')}
+    <w:p><w:r><w:t><![CDATA[a <w:p> &amp; b]]></w:t></w:r><!-- </w:p> --></w:p>${p('后')}<!-- <w:p> -->`));
+  assert.deepEqual(texts(result), ['前\na <w:p> &amp; b\n后']);
+  const deck = await read(t, '注释.pptx', pptx([{body: ''}], {'ppt/slides/slide0.xml': '<!-- <旧> <old> --><p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>甲</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'}));
+  assert.deepEqual(texts(deck), ['甲']);
+});
+
+test('PPTX 坏了一张、XLSX 坏了一张表：只少这一张，写明是哪张', async t => {
+  const shape = (text: string) => `<p:sp><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const deck = await read(t, '坏一张.pptx', pptx([{body: shape('甲')}, {body: ''}, {body: shape('丙')}],
+    {'ppt/slides/slide1.xml': `<p:sld><p:cSld><p:spTree>${shape('乙')}<p:sp><p:tx`}));
+  assert.deepEqual(texts(deck), ['甲', '', '丙']);
+  assert.deepEqual([deck.state, deck.reason], ['已读', '有 1 张读不出来：第 2 张']);
+  const book = await read(t, '坏一张.xlsx', xlsx('<row r="1"><c r="A1"><v>7</v></c></row>', {'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c'},
+    '<sheet name="甲" sheetId="1" r:id="rId1"/><sheet name="乙" sheetId="2" r:id="rId2"/>'));
+  assert.deepEqual([book.state, book.reason], ['已读', '有 1 张工作表读不出来：第 2 张工作表']);
+});
+
+test('XLSX：隐藏的行和列写明；空的隐藏列不提', async t => {
+  const result = await read(t, '隐藏.xlsx', xlsx('', {'xl/worksheets/sheet1.xml': `<worksheet><cols><col min="2" max="3" hidden="1"/><col min="9" max="16384" hidden="1"/></cols>
+    <sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c><c r="D1"><v>4</v></c></row>
+    <row r="2" hidden="1"><c r="A2"><v>5</v></c></row><row r="3" hidden="1"/></sheetData></worksheet>`}));
+  assert.deepEqual(labels(result), ['工作表 甲（有隐藏的行和列）']);
+  assert.equal(result.pages[0]!.text, '第1行\t1\t2\t3\t4\n第2行（隐藏）\t5\n隐藏的列：B、C');
+});
+
+test('怎么都关不掉的进程：到时间就给结果，后面的照常，关闭也不会一直等', async t => {
+  const file = path.join(tempDir(t).dir, '很慢.pdf');
+  writeFileSync(file, bigPdf(3000));
+  const stuck: ReaderChild[] = [];
+  const reader = startReader({timeoutMs: 300, start: script => {
+    const child = startChild(script);
+    stuck.push(child);
+    return {...child, kill() {}};
+  }});
+  t.after(() => stuck.forEach(child => child.kill()));
+  unreadable(await reader.extract(file, '很慢.pdf'), /太久/);
+  assert.equal((await reader.extract(sample('指标表.xlsx'), '指标表.xlsx')).state, '已读');
+  assert.equal(stuck.length, 2);
+  const started = performance.now();
+  await reader.close();
+  assert.ok(performance.now() - started < 4000);
 });

@@ -9,6 +9,7 @@ import type {Answer, Request} from './extract/messages.ts';
 const EXTRACT_MS = 5 * 60_000;
 const RENDER_MS = 30_000;
 const START_MS = 30_000;
+const CLOSE_MS = 2000; // 关闭时最多等进程这么久
 const IDLE_MS = 60_000; // 闲这么久就关掉，把内存还给系统；下次要用时再开
 
 export type Reader = {
@@ -46,8 +47,7 @@ export function startChild(script: string, execArgv: string[] = []): ReaderChild
 
 type Ending = '超时' | '退出' | '没启动' | '关了';
 type Job = {request: Request; timeoutMs: number; answer(message: Answer): void; end(why: Ending): void};
-// job 是已经交给它的那份
-type Running = {child: ReaderChild; ready: boolean; job: Job | null; ending: Ending | null; exited: Promise<void>};
+type Running = {child: ReaderChild; ready: boolean};
 
 const CLOSED = () => new ApiError('blocked', '读文件的程序已经关了。');
 const NOT_STARTED = () => new ApiError('blocked', '读文件的程序没有启动。请重新打开应用；还不行就重新安装。');
@@ -55,14 +55,17 @@ const NOT_STARTED = () => new ApiError('blocked', '读文件的程序没有启�
 // 一个进程，一次做一件，其余排队
 function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: number) {
   const queue: Job[] = [];
+  const exits = new Set<Promise<void>>(); // 还没退出的进程，包括已经不要的
   let job: Job | null = null;
   let running: Running | null = null;
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
 
-  function stop(target: Running, ending: Ending): void {
-    target.ending ??= ending;
-    target.child.kill();
+  // 不要这个进程了。不等它退出，有的怎么都关不掉
+  function drop(): void {
+    const old = running;
+    running = null;
+    old?.child.kill();
   }
 
   function finish(done: (job: Job) => void): void {
@@ -73,18 +76,31 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
     next();
   }
 
+  function giveUp(why: Ending): void {
+    drop();
+    finish(current => current.end(why));
+  }
+
   function launch(): void {
     let child: ReaderChild;
     try {
       child = start();
     } catch {
-      return finish(current => current.end('没启动'));
+      return giveUp('没启动');
     }
-    const exit = Promise.withResolvers<void>();
-    const own: Running = {child, ready: false, job: null, ending: null, exited: exit.promise};
+    const own: Running = {child, ready: false};
     running = own;
+    const exit = Promise.withResolvers<void>();
+    exits.add(exit.promise);
+    child.onExit(() => {
+      exits.delete(exit.promise);
+      exit.resolve();
+      if (running !== own) return;
+      if (job) giveUp(own.ready ? '退出' : '没启动');
+      else running = null;
+    });
     child.onMessage(message => {
-      if (running !== own || own.ending) return;
+      if (running !== own) return;
       const answer = message as Answer;
       if (answer.type === 'ready') {
         own.ready = true;
@@ -95,22 +111,12 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
         if (answer.type !== 'pages') finish(() => {});
       }
     });
-    child.onExit(() => {
-      exit.resolve();
-      if (running !== own) return;
-      running = null;
-      if (!job) return;
-      if (!own.ready) finish(current => current.end('没启动'));
-      else if (own.job === job) finish(current => current.end(own.ending ?? '退出'));
-      else launch(); // 闲得久正要关，又来了新的
-    });
-    timer = setTimeout(() => stop(own, '没启动'), START_MS);
+    timer = setTimeout(() => giveUp('没启动'), START_MS);
     child.send({type: 'setup', pdfData} satisfies Request);
   }
 
   function send(target: Running, current: Job): void {
-    target.job = current;
-    timer = setTimeout(() => stop(target, '超时'), current.timeoutMs);
+    timer = setTimeout(() => giveUp('超时'), current.timeoutMs);
     target.child.send(current.request);
   }
 
@@ -119,11 +125,10 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
     clearTimeout(timer);
     job = queue.shift() ?? null;
     if (job) {
-      if (!running) launch();
-      else if (running.ending === null) send(running, job); // 正在关的，等它退出再开新的
+      if (running) send(running, job);
+      else launch();
     } else if (running) {
-      const idle = running;
-      timer = setTimeout(() => stop(idle, '退出'), idleMs);
+      timer = setTimeout(drop, idleMs);
       timer.unref();
     }
   }
@@ -140,9 +145,11 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
       const waiting = [...(job ? [job] : []), ...queue.splice(0)];
       job = null;
       for (const item of waiting) item.end('关了');
-      if (!running) return;
-      stop(running, '关了');
-      await running.exited;
+      drop();
+      const limit = Promise.withResolvers<void>();
+      const wait = setTimeout(limit.resolve, CLOSE_MS);
+      await Promise.race([Promise.all(exits), limit.promise]);
+      clearTimeout(wait);
     },
   };
 }

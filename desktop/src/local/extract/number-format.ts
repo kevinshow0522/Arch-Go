@@ -64,9 +64,11 @@ function readSections(code: string): Section[] {
 
 // ── 数字 ────────────────────────────────────────────
 
+// 格子里最多显示 11 个字，存的 0.30000000000000004 看到的是 0.3。只舍小数，整数部分一位不少
 function general(value: number): string {
-  // 格子里小数最多显示 11 个字，存的 0.30000000000000004 看到的是 0.3
-  return String(Number.isInteger(value) ? value : Number(value.toPrecision(10)));
+  if (Number.isInteger(value)) return String(value);
+  const whole = String(Math.trunc(Math.abs(value))).length;
+  return String(Number(Math.abs(value) < 1 ? value.toPrecision(10) : value.toFixed(Math.max(0, 10 - whole))));
 }
 
 // 四舍五入到几位小数，返回整数部分和小数部分的数字。按十进制算，1.005 才会进成 1.01
@@ -201,7 +203,9 @@ function showDate(section: Section, value: number, date1904: boolean): string {
   // 秒后面的 .0 是零点几秒
   const point = tokens.findIndex((token, index) => token.text === '.' && token.kind === 'digit' && tokens[index + 1]?.text === '0');
   const places = point < 0 ? 0 : tokens.slice(point + 1).findIndex(token => token.text !== '0');
-  const moment = momentOf(value, date1904, point < 0 ? 0 : places < 0 ? tokens.length - point - 1 : places);
+  // 显示到秒才进位到秒；只显示到分或日的，23:59:59.99 还是当天。留三位是因为 8:00 可能存成 7:59:59.99999999
+  const showsSeconds = marks.some(token => token.text[0] === 's');
+  const moment = momentOf(value, date1904, point >= 0 ? (places < 0 ? tokens.length - point - 1 : places) : showsSeconds ? 0 : 3);
   let out = '';
   for (const [index, token] of tokens.entries()) {
     if (token.kind === 'elapsed') {

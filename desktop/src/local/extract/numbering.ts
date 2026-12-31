@@ -9,18 +9,19 @@ export type Numbering = {
   next(listId: string, level: number | null, style: string | undefined): string;
 };
 
-const DIGITS = '零一二三四五六七八九';
-
 function chinese(value: number): string {
   if (value <= 0 || value >= 10_000) return String(value);
   let out = '';
   for (const [unit, name] of [[1000, '千'], [100, '百'], [10, '十'], [1, '']] as const) {
     const digit = Math.floor(value / unit) % 10;
-    if (digit) out += DIGITS[digit] + name;
+    if (digit) out += '零一二三四五六七八九'[digit] + name;
     else if (out && !out.endsWith('零') && value % unit) out += '零';
   }
-  return value < 20 ? out.replace(/^一十/, '十') : out;
+  return out;
 }
+
+// 大写数字，十也写成“壹拾”
+const legal = (value: number) => chinese(value).replace(/[一二三四五六七八九十百千]/g, char => '壹贰叁肆伍陆柒捌玖拾佰仟'['一二三四五六七八九十百千'.indexOf(char)]!);
 
 function roman(value: number): string {
   let out = '';
@@ -50,7 +51,9 @@ function show(value: number, format: string): string {
     case 'ideographDigital':
     case 'japaneseCounting':
     case 'taiwaneseCounting':
-    case 'taiwaneseCountingThousand': return chinese(value);
+    case 'taiwaneseCountingThousand': return chinese(value).replace(/^一十/, '十');
+    case 'chineseLegalSimplified':
+    case 'ideographLegalTraditional': return legal(value);
     case 'ideographTraditional': return '甲乙丙丁戊己庚辛壬癸'[value - 1] ?? String(value);
     default: return String(value);
   }

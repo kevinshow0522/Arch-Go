@@ -30,3 +30,18 @@ export const REASONS = {
 // 系统读文件时报的错：不在了、没权限、硬盘拔了
 export const isFileError = (error: unknown): boolean =>
   error instanceof Error && 'syscall' in error && 'errno' in error;
+
+// 只是这一处坏了，别处还能接着读。文件打不开、内容太大之类的，整份都读不下去
+export const isOnlyThisPart = (error: unknown): boolean =>
+  !isFileError(error) && !(error instanceof Unreadable && error.message !== REASONS.broken);
+
+// 附带的东西坏了，不影响正文
+export async function optional<T>(read: Promise<T>, name: string, missed: Set<string>): Promise<T | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (!isOnlyThisPart(error)) throw error;
+    missed.add(name);
+    return null;
+  }
+}

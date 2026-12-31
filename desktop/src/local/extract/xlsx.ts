@@ -1,10 +1,13 @@
 // Excel：一张工作表一页，写表里显示的值。一行一行读，几万行也不会都放进内存
 import type {FoundPage} from './common.ts';
-import {MAX_TEXT, REASONS, Unreadable} from './common.ts';
+import {isOnlyThisPart, MAX_TEXT, optional, REASONS, Unreadable} from './common.ts';
+import {embeddedName, isPageNumber, relatedText, shapeLines} from './drawing.ts';
+import {addRaised} from './math.ts';
 import {builtInFormat, numberFormat} from './number-format.ts';
 import type {Show} from './number-format.ts';
 import {attr, child, descendants, kidsOf, nameOf, relationId, textOf, withPackage} from './office.ts';
-import type {Package, XmlNode} from './office.ts';
+import type {Package, Relation, XmlNode} from './office.ts';
+import {readSymbols} from './symbols.ts';
 
 const LAST_COLUMN = 16_384;
 const NO_RESULT = '（没有算出结果）';
@@ -17,9 +20,15 @@ const oneLine = (text: string) => text.replace(/_x([0-9a-f]{4})_/gi, (_, hex) =>
 // 一段文字可能分成几截，各有各的字体；拼音不要
 function richText(node: XmlNode): string {
   let text = '';
+  let isRaised = false;
   for (const kid of kidsOf(node)) {
     if (nameOf(kid) === 't') text += textOf(kid);
-    else if (nameOf(kid) === 'r') text += richText(kid);
+    if (nameOf(kid) !== 'r') continue;
+    const props = child(kid, 'rPr');
+    const piece = readSymbols(richText(kid), attr(child(props, 'rFont'), 'val'));
+    const raised = attr(child(props, 'vertAlign'), 'val') === 'superscript';
+    text = raised ? addRaised(text, piece, isRaised) : text + piece;
+    isRaised = raised;
   }
   return text;
 }
@@ -77,7 +86,8 @@ function showCell(cell: XmlNode, book: Book): string {
   }
 }
 
-function showRow(row: XmlNode, book: Book): string {
+// used 记下有内容的列
+function showRow(row: XmlNode, book: Book, used: Set<number>): string {
   const cells: string[] = [];
   let next = 0;
   for (const cell of kidsOf(row)) {
@@ -88,40 +98,111 @@ function showRow(row: XmlNode, book: Book): string {
     if (!text) continue;
     while (cells.length < column) cells.push('');
     cells[column] = text;
+    used.add(column);
   }
   return cells.join('\t');
 }
 
-// 每行前面写上行号：空行不写，光数行数对不上表里的位置
-async function readSheet(parts: Package, part: string, book: Book): Promise<string> {
+function columnName(column: number): string {
+  const rest = Math.floor(column / 26);
+  return (rest ? columnName(rest - 1) : '') + String.fromCharCode(65 + column % 26);
+}
+
+// 页眉页脚里夹着字体、字号、页码、日期这些代码，只留写上去的字
+function headerLine(node: XmlNode): string {
+  const texts = kidsOf(node).map(kid => textOf(kid)
+    .replace(/&(?:"[^"]*"|K(?:[0-9A-F]{6}|\d\d[+-]\d{3})|\d{1,3}|([^]))/gi, (_, code) => (code === '&' ? '&' : ' ')).replace(/\s+/g, ' ').trim());
+  const found = [...new Set(texts)].filter(text => text && !isPageNumber(text));
+  return found.length ? `页眉页脚：${found.join('；')}` : '';
+}
+
+async function commentsOf(parts: Package, relations: Relation[]): Promise<string[]> {
+  const found = new Map<string, string[]>();
+  // 能回复的新批注另存一份，旧的那份里只有给旧版本看的说明，所以有新的就不用旧的
+  for (const [type, name] of [['comments', 'comment'], ['threadedComment', 'threadedComment']] as const) {
+    const fresh = new Map<string, string[]>();
+    for (const {target} of relations.filter(relation => relation.type === type)) {
+      for await (const node of parts.elements(target, [name])) {
+        const text = child(node, 'text');
+        const place = attr(node, 'ref') ?? '';
+        if (text) fresh.set(place, [...fresh.get(place) ?? [], oneLine(richText(text) || textOf(text))]);
+      }
+    }
+    for (const [place, texts] of fresh) found.set(place, texts);
+  }
+  return [...found].map(([place, texts]) => `批注 ${place}：${texts.join('；')}`);
+}
+
+async function drawingsOf(parts: Package, part: string, missed: Set<string>): Promise<string[]> {
+  const lines = shapeLines(await parts.tree(part));
+  for (const relation of await parts.relations(part)) lines.push(...await relatedText(parts, relation, missed));
+  return lines;
+}
+
+// 表格以外的：批注、文本框、图表
+async function besideCells(parts: Package, part: string, missed: Set<string>): Promise<string[]> {
+  const relations = await optional(parts.relations(part), '批注和图形', missed) ?? [];
+  const lines = await optional(commentsOf(parts, relations), '批注', missed) ?? [];
+  for (const {target} of relations.filter(relation => relation.type === 'drawing')) {
+    lines.push(...await optional(drawingsOf(parts, target, missed), '图形', missed) ?? []);
+  }
+  return lines;
+}
+
+const isOn = (value: string | undefined) => value === '1' || value === 'true';
+type SheetText = {text: string; note: string};
+
+// 每行前面写上行号：空行不写，光数行数对不上表里的位置。隐藏的行列照样写，但要说明，note 是给标签用的
+async function readSheet(parts: Package, part: string, book: Book, missed: Set<string>): Promise<SheetText> {
   const lines: string[] = [];
+  const tail: string[] = [];
+  const hidden: [from: number, to: number][] = [];
+  const used = new Set<number>();
+  let hiddenRows = false;
   let size = 0;
   let number = 0;
-  for await (const row of parts.elements(part, ['row'])) {
-    number = Number(attr(row, 'r')) || number + 1;
-    const text = showRow(row, book);
+  for await (const node of parts.elements(part, ['col', 'row', 'headerFooter', 'oleObject'])) {
+    const name = nameOf(node);
+    if (name === 'col' && isOn(attr(node, 'hidden'))) hidden.push([Number(attr(node, 'min')) - 1, Number(attr(node, 'max')) - 1]);
+    if (name === 'headerFooter') tail.push(headerLine(node));
+    if (name === 'oleObject') missed.add(embeddedName(attr(node, 'progId')));
+    if (name !== 'row') continue;
+    number = Number(attr(node, 'r')) || number + 1;
+    const text = showRow(node, book, used);
     if (!text) continue;
-    const line = `第${number}行\t${text}`;
+    const isHidden = isOn(attr(node, 'hidden'));
+    hiddenRows ||= isHidden;
+    const line = `第${number}行${isHidden ? '（隐藏）' : ''}\t${text}`;
     size += line.length;
     if (size > MAX_TEXT) throw new Unreadable(REASONS.tooLong);
     lines.push(line);
   }
-  return lines.join('\n');
+  const columns = [...used].filter(column => hidden.some(([from, to]) => from <= column && column <= to)).sort((a, b) => a - b).map(columnName);
+  if (columns.length) lines.push(`隐藏的列：${columns.join('、')}`);
+  lines.push(...await besideCells(parts, part, missed), ...tail);
+  const kinds = [hiddenRows && '行', columns.length > 0 && '列'].filter(Boolean).join('和');
+  return {text: lines.filter(Boolean).join('\n'), note: kinds && `（有隐藏的${kinds}）`};
 }
 
-export const readXlsx = (file: string): AsyncGenerator<FoundPage> => withPackage(file, 'workbook', async function* (parts, main) {
+export const readXlsx = (file: string, missed: Set<string>): AsyncGenerator<FoundPage> => withPackage(file, 'workbook', async function* (parts, main) {
   const relations = await parts.relations(main);
   const targets = new Map(relations.map(item => [item.id, item.target]));
   const partOf = (type: string) => relations.find(item => item.type === type)?.target;
   const tree = await parts.tree(main);
   const [props] = descendants(tree, 'workbookPr');
-  const date1904 = ['1', 'true'].includes(attr(props, 'date1904') ?? '');
-  const book = {shared: await readShared(parts, partOf('sharedStrings')), formats: await readFormats(parts, partOf('styles'), date1904)};
+  const book = {shared: await readShared(parts, partOf('sharedStrings')),
+    formats: await readFormats(parts, partOf('styles'), isOn(attr(props, 'date1904')))};
   for (const sheet of descendants(tree, 'sheet')) {
     const part = targets.get(relationId(sheet) ?? '');
-    const hidden = (attr(sheet, 'state') ?? 'visible') !== 'visible';
-    const label = `工作表 ${attr(sheet, 'name') ?? ''}${hidden ? '（隐藏）' : ''}`;
-    if (part && parts.has(part)) yield {label, text: await readSheet(parts, part, book), scanned: false};
-    else yield {label, text: '', scanned: false, failed: true};
+    const isHidden = (attr(sheet, 'state') ?? 'visible') !== 'visible';
+    const label = `工作表 ${attr(sheet, 'name') ?? ''}${isHidden ? '（隐藏）' : ''}`;
+    try {
+      if (!part || !parts.has(part)) throw new Unreadable(REASONS.broken);
+      const {text, note} = await readSheet(parts, part, book, missed);
+      yield {label: label + note, text, scanned: false};
+    } catch (error) {
+      if (!isOnlyThisPart(error)) throw error;
+      yield {label, text: '', scanned: false, failed: true};
+    }
   }
 });

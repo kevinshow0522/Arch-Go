@@ -147,10 +147,20 @@ const ENTITIES: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"',
 function decodeEntities(text: string): string {
   if (!text.includes('&')) return text;
   return text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|([\w.-]+));/gi, (_, hex, decimal, name) => {
-    if (name) return ENTITIES[name] ?? '';
+    if (name) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name]! : '';
     const code = hex ? parseInt(hex, 16) : Number(decimal);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
   });
+}
+
+// CDATA 里的字都是原样的，换成普通写法；注释去掉
+const plainXml = (xml: string): string => xml.replace(/<!--[^]*?-->|<!\[CDATA\[([^]*?)\]\]>/g,
+  (_, text: string | undefined) => (text ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
+
+// 解析器不管有没有写完，断在半截的要自己认出来：最外层的元素得有结尾
+function isWhole(xml: string): boolean {
+  const root = /<([\w.:-]+)(?:\s[^>]*?)?(\/?)>/.exec(xml);
+  return root !== null && (root[2] === '/' || xml.includes(`</${root[1]}`));
 }
 
 const localName = (name: string) => name.slice(name.indexOf(':') + 1);
@@ -202,13 +212,14 @@ export function chooseAlternative(node: XmlNode, isUseful: (nodes: XmlNode[]) =>
   return versions.find(isUseful) ?? versions[0] ?? [];
 }
 
-// 从一段段文字里切出最外层的这些元素，攒够一批解析一次
+// 从一段段文字里切出最外层的这些元素，攒够一批解析一次。注释和 CDATA 里像标签的字不算
 async function* outermost(chunks: AsyncIterable<string>, names: string[]): AsyncGenerator<XmlNode> {
-  const tag = new RegExp(`<(/?)(?:[\\w.-]+:)?(?:${names.join('|')})(?=[\\s/>])[^>]*?(/?)>`, 'g');
+  const tag = new RegExp(`(<!--)|(<!\\[CDATA\\[)|<(/?)(?:[\\w.-]+:)?(?:${names.join('|')})(?=[\\s/>])[^>]*?(/?)>`, 'g');
   let ready: string[] = [];
   let size = 0;
   let depth = 0;
   let rest = '';
+  let until: string | null = null; // 正在注释或 CDATA 里，等它的结尾
   const keep = (piece: string) => {
     ready.push(piece);
     size += piece.length;
@@ -218,18 +229,31 @@ async function* outermost(chunks: AsyncIterable<string>, names: string[]): Async
     const xml = ready.join('');
     ready = [];
     size = 0;
-    return parser.parse(xml);
+    return parser.parse(plainXml(xml));
   };
   for await (const chunk of chunks) {
     const text = rest + chunk;
     let from = 0; // 正在读的元素从哪里开始
     let done = 0;
-    tag.lastIndex = 0;
-    for (let match = tag.exec(text); match; match = tag.exec(text)) {
+    // 跳到注释或 CDATA 的后面，这一块里没有结尾就返回 false
+    const skip = (): boolean => {
+      const end = text.indexOf(until!, done);
+      if (end < 0) return false;
+      done = end + until!.length;
+      until = null;
+      return true;
+    };
+    while (until === null || skip()) {
+      tag.lastIndex = done;
+      const match = tag.exec(text);
+      if (!match) break;
       done = tag.lastIndex;
-      if (match[2]) {
-        if (depth === 0) keep(match[0]);
-      } else if (!match[1]) {
+      const [whole, comment, cdata, closing, selfClosing] = match;
+      if (comment || cdata) {
+        until = comment ? '-->' : ']]>';
+      } else if (selfClosing) {
+        if (depth === 0) keep(whole);
+      } else if (!closing) {
         if (depth++ === 0) from = match.index;
       } else if (depth === 0) {
         throw new Unreadable(REASONS.broken);
@@ -238,9 +262,9 @@ async function* outermost(chunks: AsyncIterable<string>, names: string[]): Async
         if (size >= BATCH) yield* parse();
       }
     }
-    // 末尾可能是半个标签，留给下一块
+    // 末尾可能是半个标签、半个结尾，留给下一块
     const last = text.lastIndexOf('<');
-    const cut = last >= done && !text.includes('>', last) ? last : text.length;
+    const cut = until !== null ? Math.max(done, text.length - 2) : last >= done && !text.includes('>', last) ? last : text.length;
     if (depth > 0) keep(text.slice(from, cut));
     rest = text.slice(cut);
     if (rest.length > MAX_ELEMENT) throw new Unreadable(REASONS.tooBig);
@@ -265,7 +289,9 @@ function openParts(handle: FileHandle, entries: Map<string, Entry>): Package {
       if (size > MAX_ELEMENT) throw new Unreadable(REASONS.tooBig);
       pieces.push(piece);
     }
-    return parser.parse(pieces.join(''));
+    const xml = plainXml(pieces.join(''));
+    if (xml && !isWhole(xml)) throw new Unreadable(REASONS.broken);
+    return parser.parse(xml);
   }
   return {
     has: part => entries.has(partKey(part)),

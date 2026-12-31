@@ -1,0 +1,40 @@
+// 用符号字体打的字：存的是编号，要看字体才知道是什么。写成平常的字，认不出的留个记号，不能悄悄丢掉
+const MARK = '[符号]';
+
+// Symbol 字体从 0x20 和 0xa0 起依次是这些字
+const SYMBOL_LOW = ' !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιφκλμνοπθρστυϖωξψζ{|}~';
+const SYMBOL_HIGH = '€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑';
+
+const spread = (from: number, chars: string): [number, string][] => [...chars].map((char, index) => [from + index, char]);
+const TABLES: [font: RegExp, table: Map<number, string>][] = [
+  [/^wingdings\s*2/i, new Map([[0x4f, '✗'], [0x50, '✓'], [0x51, '☒'], [0x52, '☑'], [0x53, '☒'], [0x54, '☒'], [0xa3, '□']])],
+  [/^wingdings(?!\s*3)/i, new Map([[0x4a, '☺'], [0x6c, '●'], [0x6e, '■'], [0x6f, '□'], [0x71, '□'], [0x72, '□'], [0x75, '◆'], [0x76, '❖'],
+    ...spread(0x81, '①②③④⑤⑥⑦⑧⑨⑩'), ...spread(0x8c, '❶❷❸❹❺❻❼❽❾❿'), [0x9f, '•'], [0xa1, '○'], [0xa7, '▪'], [0xa8, '□'], [0xab, '★'], [0xd8, '➢'],
+    ...spread(0xdf, '←→↑↓'), [0xe8, '➔'], [0xfb, '✗'], [0xfc, '✓'], [0xfd, '☒'], [0xfe, '☑']])],
+  [/^webdings/i, new Map([[0x61, '✔'], [0x63, '□'], [0x72, '✖']])],
+  [/^symbol/i, new Map([...spread(0x20, SYMBOL_LOW), ...spread(0xa0, SYMBOL_HIGH), [0xf1, '〉'], [0xf2, '∫']])],
+];
+
+// 符号字体的字放在 F020–F0FF 这一段
+export const hasSymbols = (text: string): boolean => /[\uf020-\uf0ff]/.test(text);
+
+// 字体名字前面可能带着“ABCDEF+”。没给字体、或字体不认识的，原样留着，由 markUnknown 处理
+export function readSymbols(text: string, font: string | undefined): string {
+  if (!font || !hasSymbols(text)) return text;
+  const table = TABLES.find(([name]) => name.test(font.replace(/^[A-Z]{6}\+/, '')))?.[1];
+  return table ? text.replace(/[\uf020-\uf0ff]/g, char => table.get(char.charCodeAt(0) - 0xf000) ?? char) : text;
+}
+
+// Word 插入的一个符号：编号可能带 F0，也可能不带；不是符号字体的，编号就是字本身
+export function readSymbol(code: number, font: string): string {
+  const isSymbolFont = TABLES.some(([name]) => name.test(font)) || /^wingdings/i.test(font);
+  if (!Number.isInteger(code) || code <= 0 || code > 0xffff) return MARK;
+  return readSymbols(String.fromCharCode(isSymbolFont && code < 0x100 ? code + 0xf000 : code), font);
+}
+
+// 行首那几个编号，常见符号字体里都是项目符号；其余的说不准，留个记号
+export function markUnknown(text: string): string {
+  if (!hasSymbols(text)) return text;
+  return text.replaceAll('\uf020', ' ').replace(/^([^\S\n]*)[\uf0b7\uf06c\uf06e\uf0a7\uf075\uf076\uf0d8](?=\s)/gm, '$1•')
+    .replace(/[\uf020-\uf0ff]+/g, MARK);
+}

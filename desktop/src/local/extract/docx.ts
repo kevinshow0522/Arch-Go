@@ -1,19 +1,27 @@
 // Word 文件里没有真实页码，按标题分段；没有标题就每 1500 字左右一段
+import {optional} from './common.ts';
 import type {FoundPage} from './common.ts';
+import {embeddedName, isPageNumber, relatedText} from './drawing.ts';
+import {addRaised, mathText} from './math.ts';
 import {readNumbering} from './numbering.ts';
 import type {Numbering} from './numbering.ts';
-import {attr, child, chooseAlternative, descendants, kidsOf, nameOf, textOf, withPackage} from './office.ts';
-import type {Package, XmlNode} from './office.ts';
+import {attr, child, chooseAlternative, descendants, kidsOf, nameOf, relationId, textOf, withPackage} from './office.ts';
+import type {Package, Relation, XmlNode} from './office.ts';
+import {readSymbol, readSymbols} from './symbols.ts';
 
 const PART_SIZE = 1500;
 const HEADED_SIZE = 3000; // 有标题的一节也不能太长，否则引用时说不清在哪里
 const LABEL_SIZE = 30;
 
 type Style = {name: string; base: string | undefined; outline: string | undefined; list: string | undefined; level: string | undefined};
-type Notes = Map<string, string>;
-type Context = {styles: Map<string, Style>; numbering: Numbering; notes: Notes; noteCount: number; picture: boolean};
-// 读一段时边走边记的：文字、里面的文本框、提到的注
-type Line = {text: string; boxes: string[]; notes: string[]};
+type NoteKind = 'footnote' | 'endnote' | 'comment';
+type Context = {styles: Map<string, Style>; raised: Set<string>; numbering: Numbering;
+  notes: Map<string, string>; noteCount: {注: number; 批注: number};
+  related: Map<string, string[]>; // 图表和 SmartArt 的文字，按关系编号找
+  missed: Set<string>; picture: boolean};
+// 读一段时边走边记的：文字、里面的文本框、提到的注；字体和刚才是不是上标，按截算
+type Line = {text: string; boxes: string[]; notes: string[]; font: string | undefined; raised: boolean};
+const newLine = (): Line => ({text: '', boxes: [], notes: [], font: undefined, raised: false});
 
 // ── 样式 ────────────────────────────────────────────
 
@@ -27,6 +35,14 @@ function readStyles(tree: XmlNode[]): Map<string, Style> {
       outline: attr(child(props, 'outlineLvl'), 'val'), list: attr(child(list, 'numId'), 'val'), level: attr(child(list, 'ilvl'), 'val')});
   }
   return styles;
+}
+
+const isSuperscript = (props: XmlNode | undefined) => attr(child(props, 'vertAlign'), 'val') === 'superscript';
+
+// 把字变成上标的字符样式
+function readRaisedStyles(tree: XmlNode[]): Set<string> {
+  return new Set([...descendants(tree, 'style')].filter(node => attr(node, 'type') === 'character' && isSuperscript(child(node, 'rPr')))
+    .map(node => attr(node, 'styleId') ?? ''));
 }
 
 // 从这个样式往上找，第一个有结果的算数
@@ -69,31 +85,54 @@ function readInline(nodes: XmlNode[], line: Line, context: Context): void {
     const name = nameOf(node);
     if (SKIPPED.has(name)) continue;
     switch (name) {
-      case 't': line.text += textOf(node); break;
+      case 'r': readRun(node, line, context); break;
+      case 't': line.text += readSymbols(textOf(node), line.font); break;
+      case 'sym': line.text += readSymbol(parseInt(attr(node, 'char') ?? '', 16), attr(node, 'font') ?? ''); break;
       case 'tab': case 'ptab': line.text += '\t'; break;
       case 'br': case 'cr': line.text += '\n'; break;
       case 'noBreakHyphen': line.text += '-'; break;
-      case 'footnoteReference': case 'endnoteReference': readNoteMark(node, name, line, context); break;
+      case 'footnoteReference': readNoteMark(node, 'footnote', line, context); break;
+      case 'endnoteReference': readNoteMark(node, 'endnote', line, context); break;
+      case 'commentReference': readNoteMark(node, 'comment', line, context); break;
       case 'AlternateContent':
         readInline(chooseAlternative(node, nodes => !descendants(nodes, 't').next().done), line, context);
         break;
       case 'txbxContent': line.boxes.push(...readBlocks(kidsOf(node), context).map(block => block.text)); break;
-      case 'f': // 公式里的分数
-        for (const [index, part] of kidsOf(node).filter(kid => ['num', 'den'].includes(nameOf(kid))).entries()) {
-          if (index) line.text += '/';
-          readInline(kidsOf(part), line, context);
-        }
-        break;
+      case 'chart': line.boxes.push(...context.related.get(relationId(node) ?? '') ?? []); break;
+      case 'relIds': line.boxes.push(...context.related.get(attr(node, 'dm') ?? '') ?? []); break;
+      case 'textpath': line.boxes.push(attr(node, 'string') ?? ''); break; // 老式艺术字，水印也是
+      case 'OLEObject': context.missed.add(embeddedName(attr(node, 'ProgID'))); break;
       case 'blip': case 'imagedata': context.picture = true; break;
-      default: readInline(kidsOf(node), line, context);
+      default: {
+        const math = mathText(node, nodes => {
+          const inside = {...line, text: ''};
+          readInline(nodes, inside, context);
+          return inside.text;
+        });
+        if (math === null) readInline(kidsOf(node), line, context);
+        else line.text += math;
+      }
     }
   }
 }
 
-function readNoteMark(node: XmlNode, name: string, line: Line, context: Context): void {
-  const text = context.notes.get(`${name === 'footnoteReference' ? 'footnote' : 'endnote'}/${attr(node, 'id')}`);
+// 格式一样的一截字
+function readRun(node: XmlNode, line: Line, context: Context): void {
+  const props = child(node, 'rPr');
+  const fonts = child(props, 'rFonts');
+  const piece = {...line, text: '', font: attr(fonts, 'ascii') ?? attr(fonts, 'hAnsi')};
+  readInline(kidsOf(node), piece, context);
+  if (!piece.text) return;
+  const raised = isSuperscript(props) || context.raised.has(attr(child(props, 'rStyle'), 'val') ?? '');
+  line.text = raised ? addRaised(line.text, piece.text, line.raised) : line.text + piece.text;
+  line.raised = raised;
+}
+
+function readNoteMark(node: XmlNode, kind: NoteKind, line: Line, context: Context): void {
+  const text = context.notes.get(`${kind}/${attr(node, 'id')}`);
   if (!text) return;
-  const mark = `[注${++context.noteCount}]`;
+  const name = kind === 'comment' ? '批注' : '注';
+  const mark = `[${name}${++context.noteCount[name]}]`;
   line.text += mark;
   line.notes.push(`${mark} ${text}`);
 }
@@ -101,7 +140,7 @@ function readNoteMark(node: XmlNode, name: string, line: Line, context: Context)
 type Block = {text: string; heading: string | null};
 
 function readParagraph(node: XmlNode, context: Context): Block {
-  const line: Line = {text: '', boxes: [], notes: []};
+  const line = newLine();
   readInline(kidsOf(node), line, context);
   const text = line.text.trim();
   const props = child(node, 'pPr');
@@ -125,12 +164,15 @@ function readTable(node: XmlNode, context: Context): string {
   const lines: string[] = [];
   const notes: string[] = [];
   for (const row of unwrapped(kidsOf(node), 'tr')) {
-    const cells: string[] = [];
-    if (child(child(row, 'trPr'), 'del')) continue;
+    const rowProps = child(row, 'trPr');
+    if (child(rowProps, 'del')) continue;
+    // 前面空着几列的，补上空格子
+    const before = Number(attr(child(rowProps, 'gridBefore'), 'val') ?? 0);
+    const cells: string[] = Array(Math.min(before, 100) || 0).fill('');
     for (const cell of unwrapped(kidsOf(row), 'tc')) {
       const parts: string[] = [];
       for (const text of readBlocks(kidsOf(cell), context).flatMap(block => block.text.split('\n'))) {
-        if (/^\[注\d+\] /.test(text)) notes.push(text);
+        if (/^\[(注|批注)\d+\] /.test(text)) notes.push(text);
         else parts.push(text.replaceAll('\t', ' '));
       }
       cells.push(parts.join(' '));
@@ -158,11 +200,11 @@ function readBlocks(nodes: XmlNode[], context: Context): Block[] {
 // ── 整份 ────────────────────────────────────────────
 
 function shorten(heading: string): string {
-  const letters = [...heading.replace(/\s+/g, ' ')];
+  const letters = [...heading.replace(/\[(注|批注)\d+\]/g, '').replace(/\s+/g, ' ')];
   return letters.length > LABEL_SIZE ? `${letters.slice(0, LABEL_SIZE).join('')}…` : letters.join('');
 }
 
-async function readNotes(parts: Package, part: string | undefined, kind: 'footnote' | 'endnote', context: Context): Promise<void> {
+async function readNotes(parts: Package, part: string | undefined, kind: NoteKind, context: Context): Promise<void> {
   if (!part) return;
   for await (const node of parts.elements(part, [kind])) {
     // 分隔线也记在里面，带着 type
@@ -172,14 +214,29 @@ async function readNotes(parts: Package, part: string | undefined, kind: 'footno
   }
 }
 
-export const readDocx = (file: string): AsyncGenerator<FoundPage> => withPackage(file, 'document', async function* (parts, main) {
+// 每一节都各存一份页眉页脚，多半一样，只留一份
+async function readHeaders(parts: Package, relations: Relation[], context: Context): Promise<string> {
+  const lines = new Set<string>();
+  for (const {type, target} of relations) {
+    if (type !== 'header' && type !== 'footer') continue;
+    for (const block of readBlocks(await parts.tree(target), context)) {
+      for (const line of block.text.split('\n')) if (!isPageNumber(line)) lines.add(line);
+    }
+  }
+  return [...lines].join('\n');
+}
+
+export const readDocx = (file: string, missed: Set<string>): AsyncGenerator<FoundPage> => withPackage(file, 'document', async function* (parts, main) {
   const relations = await parts.relations(main);
   const partOf = (type: string) => relations.find(item => item.type === type)?.target;
   const small = async (type: string) => (partOf(type) ? parts.tree(partOf(type)!) : []);
-  const context: Context = {styles: readStyles(await small('styles')), numbering: readNumbering(await small('numbering')),
-    notes: new Map(), noteCount: 0, picture: false};
-  await readNotes(parts, partOf('footnotes'), 'footnote', context);
-  await readNotes(parts, partOf('endnotes'), 'endnote', context);
+  const styles = await small('styles');
+  const context: Context = {styles: readStyles(styles), raised: readRaisedStyles(styles), numbering: readNumbering(await small('numbering')),
+    notes: new Map(), noteCount: {注: 0, 批注: 0}, related: new Map(), missed, picture: false};
+  for (const relation of relations) context.related.set(relation.id, await relatedText(parts, relation, missed));
+  await optional(readNotes(parts, partOf('footnotes'), 'footnote', context), '脚注', missed);
+  await optional(readNotes(parts, partOf('endnotes'), 'endnote', context), '尾注', missed);
+  await optional(readNotes(parts, partOf('comments'), 'comment', context), '批注', missed);
 
   let count = 0;
   let heading: string | null = null;
@@ -193,7 +250,8 @@ export const readDocx = (file: string): AsyncGenerator<FoundPage> => withPackage
     size = 0;
     return page;
   };
-  for await (const node of parts.elements(main, ['p', 'tbl'])) {
+  for await (const node of parts.elements(main, ['p', 'tbl', 'altChunk'])) {
+    if (nameOf(node) === 'altChunk') missed.add('插入的整份文档');
     for (const block of readBlocks([node], context)) {
       if (block.heading !== null) {
         if (lines.length) yield finish();
@@ -209,5 +267,8 @@ export const readDocx = (file: string): AsyncGenerator<FoundPage> => withPackage
     }
   }
   if (lines.length) yield finish();
-  if (!count) yield {label: '第 1 段', text: '', scanned: context.picture};
+  const scanned = !count && context.picture; // 正文只有图，有页眉也还是扫描件
+  if (!count) yield {label: `第 ${++count} 段`, text: '', scanned};
+  const headers = await optional(readHeaders(parts, relations, context), '页眉页脚', missed);
+  if (headers) yield {label: `第 ${++count} 段 页眉页脚`, text: headers, scanned};
 });
