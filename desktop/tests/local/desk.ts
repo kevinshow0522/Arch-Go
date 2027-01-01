@@ -54,8 +54,6 @@ export async function desk(t: TestContext) {
   const reader = fakeReader();
   const textDb = path.join(data, 'text.db');
   const changed: string[] = [];
-  const opened: Library[] = [];
-  t.after(() => { for (const library of opened) library.close(); });
 
   const list = async (project = project_id): Promise<any[]> => call(f.reader, 'listMaterials', {project_id: project});
   return {
@@ -63,7 +61,7 @@ export async function desk(t: TestContext) {
     materials: path.join(folder, '项目资料'),
     open({client = f.member as Client, read = reader as Reader} = {}): Library {
       const library = openLibrary({path: textDb, workspace, client, reader: read, onChange: id => { changed.push(id); }});
-      opened.push(library);
+      f.closers.push(library);
       return library;
     },
     // 在项目外面放一份文件

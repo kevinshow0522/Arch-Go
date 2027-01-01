@@ -47,6 +47,7 @@ type Who = 'owner' | 'member' | 'reader' | 'outsider';
 type OpenOptions = {modules?: ModuleSet; now?: () => Date};
 export type Fixture = Record<Who, Client> & {
   service: Service; projectId: string; dbPath: string; dir: string;
+  closers: {close(): void}[]; // 放在 dir 里的库都登记到这里，测试结束时先关掉再删目录
   users: Record<Who, string>; // 四个人的用户编号
   open(options?: OpenOptions): Service; // 在同一个库上再开一个服务
   connect(service: Service, who: Who): Client;
@@ -84,7 +85,7 @@ export async function fixture(t: TestContext, options: {typeId?: string | null} 
   await send(owner, 'setMember', {project_id: projectId, user_id: users.reader, role: '只读'});
 
   return {
-    service, projectId, dbPath, dir, users, open, connect, openDb, owner,
+    service, projectId, dbPath, dir, closers, users, open, connect, openDb, owner,
     member: connect(service, 'member'),
     reader: connect(service, 'reader'),
     outsider: connect(service, 'outsider'),
