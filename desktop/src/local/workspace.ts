@@ -19,7 +19,7 @@ type Copying = (copy: Copy) => void;
 export type Workspace = {
   bind(projectId: string, folder: string): Promise<void>;
   check(projectId: string): Promise<void>; // 项目文件夹现在能不能用，不能用就报错说明原因。只看，不建
-  // name 是另起的名字，不写就用原来的。copying：往“项目资料”里放以前叫一声，说要放在哪里
+  // name 是另起的名字，不写就用原来的。copying：往“项目资料”里放以前叫一声，说要放在哪里；本来就在里面的也说
   importFile(projectId: string, source: string, name?: string, copying?: Copying): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
   // 删掉自己复制到一半留下的临时文件。别的名字一律不删：那可能已经是用户手上唯一的一份
   clearTemps(projectId: string, relPaths: Iterable<string>): Promise<void>;
@@ -308,6 +308,7 @@ export function openWorkspace(dataDir: string): Workspace {
         : await copyIn(area, source, name, sha256, size, file => copying({rel_path: `${MATERIALS}/${file}`, sha256}));
       const rel_path = `${MATERIALS}/${rel}`;
       if (!safeRecordFile(rel_path)) throw new ApiError('invalid', '文件所在的文件夹名字里有不能用的字符，请改名后再导入。');
+      if (inPlace) copying({rel_path, sha256});
       return {name, rel_path, sha256, size};
     })),
 

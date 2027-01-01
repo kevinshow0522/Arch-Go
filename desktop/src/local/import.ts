@@ -7,7 +7,7 @@ import type {Client} from '../core/service.ts';
 import {findFiles, freeName, match, named, openChecker, sameContent} from './import-check.ts';
 import type {Known, Picked, Preview} from './import-check.ts';
 import type {Item, Library} from './library.ts';
-import type {Batch, Copy, Unfinished} from './unfinished.ts';
+import type {Batch, Copy, Placed, Unfinished} from './unfinished.ts';
 import {guard} from './workspace.ts';
 import type {Workspace} from './workspace.ts';
 
@@ -78,10 +78,14 @@ export function openImporter({workspace, client, library, unfinished, note}:
     return {path: found, name: path.basename(item.path), folder: path.dirname(item.path), size: item.size, modified: item.modified, sha256: copy.sha256};
   }
 
-  // 叫这个名字的资料现在有哪几版，没有这份资料就是空的
-  async function versionsOf(projectId: string, name: string): Promise<{version: number; sha256: string}[]> {
-    const materials = await client.call('listMaterials', {project_id: projectId}) as any[];
-    return materials.find(item => sameName(item.name) === sameName(name))?.versions ?? [];
+  // 放进去的那份登记过没有：它要加的那一版在，内容也是它
+  const isAdded = ({registered}: Known, {version, sha256}: Placed) =>
+    registered!.versions.some(item => item.version === version + 1 && item.sha256 === sha256);
+
+  // 关应用以后，这份资料有没有别人加的新版。开始时就有的、这一批自己加的都不算
+  function hasNewer({versions, puts}: Batch, target: Known): boolean {
+    const own = puts.filter(put => isAdded(target, put) && sameName(put.name) === target.key).map(({version}) => version + 1);
+    return target.registered!.version > Math.max(versions[target.key] ?? 0, ...own);
   }
 
   async function importOne(batch: Batch, index: number, known: Known[], toRead: ToRead[]): Promise<ImportResult> {
@@ -91,21 +95,21 @@ export function openImporter({workspace, client, library, unfinished, note}:
       batch.copying(index, {...copy, name, version: named(known, name)?.registered!.version ?? 0});
 
     const placed = batch.placed.get(index); // 上次放进去过的才有
-    const versions = placed ? await versionsOf(projectId, placed.name) : [];
-    const latest = versions.at(-1)?.version ?? 0;
+    const before = placed && named(known, placed.name);
     // 上次登记过了，只是没来得及记下，后来又有了更新的：已经做完，再登记一次就成了最新的
-    if (placed && latest > placed.version + 1 && versions.find(({version}) => version === placed.version + 1)?.sha256 === placed.sha256) {
+    if (before && before.registered!.version > placed.version + 1 && isAdded(before, placed)) {
       return {name: path.basename(item.path), result: '已有', reason: null};
     }
 
     const file = await pickPlaced(projectId, item, placed) ?? await pick(item);
     const same = await sameContent(file, known);
     if (same) return already(projectId, file, same, toRead, copyingTo(same.name));
-    if (placed && latest !== placed.version) {
-      throw new ApiError('changed', '关应用以后，这份资料又有了新的一版，所以没有再导。需要的话请重新选一次。');
-    }
 
     const name = placed?.name ?? nameOf(file, item, known);
+    const target = named(known, name);
+    if (batch.resumed && target && hasNewer(batch, target)) {
+      throw new ApiError('changed', '关应用以后，这份资料又有了新的一版，所以没有再导。需要的话请重新选一次。');
+    }
     const copied = await workspace.importFile(projectId, file.path, name, copyingTo(name));
     const {material_id, version, duplicate} = await client.call('registerMaterial',
       {request_id: randomUUID(), project_id: projectId, ...copied}) as {material_id: string; version: number; duplicate: boolean};
@@ -113,10 +117,10 @@ export function openImporter({workspace, client, library, unfinished, note}:
     toRead.push({item: {project_id: projectId, material_id, version}, name: file.name});
 
     const entry: Known = {name, key: sameName(name), folder: file.folder, size: copied.size, sha256: copied.sha256,
-      registered: {material_id, version, rel_path: copied.rel_path}};
-    const before = known.findIndex(item => item.registered!.material_id === material_id);
-    if (before < 0) known.push(entry);
-    else known[before] = entry;
+      registered: {material_id, version, rel_path: copied.rel_path, versions: [...target?.registered!.versions ?? [], {version, sha256: copied.sha256}]}};
+    const at = known.findIndex(item => item.registered!.material_id === material_id);
+    if (at < 0) known.push(entry);
+    else known[at] = entry;
     return {name, result: duplicate ? '已有' : '已导入', reason: null};
   }
 
@@ -202,7 +206,9 @@ export function openImporter({workspace, client, library, unfinished, note}:
 
   async function runImport(projectId: string, items: ImportItem[]): Promise<ImportResult[]> {
     await loaded; // 不然会把这一批也当成上次留下的
-    const batch = unfinished.start(projectId, items);
+    const targets = new Set(items.flatMap(({existing}) => existing === null ? [] : sameName(existing)));
+    const now = (await registered(projectId)).filter(({key}) => targets.has(key));
+    const batch = unfinished.start(projectId, items, Object.fromEntries(now.map(({key, registered}) => [key, registered!.version])));
     batches.add(batch);
     running.add(batch);
     return inTurn(() => run(batch).catch(async error => {

@@ -23,7 +23,7 @@ export type Picked = {path: string; name: string; folder: string; size: number; 
 // 用来比的：项目里每份资料的最新版。核对时还包括这一批里排在前面的，它们有 path，还没有登记
 // key 是比名字用的写法，先算好，几千份两两比也不慢
 export type Known = {name: string; key: string; folder: string | null; size: number; sha256?: string; path?: string;
-  registered?: {material_id: string; version: number; rel_path: string}};
+  registered?: {material_id: string; version: number; rel_path: string; versions: {version: number; sha256: string}[]}};
 
 const HIDDEN = ['thumbs.db', 'desktop.ini', '$recycle.bin', 'system volume information'];
 
@@ -131,7 +131,7 @@ export function openChecker({workspace, client, library}: {workspace: Workspace;
   async function registered(projectId: string): Promise<Known[]> {
     const materials = await client.call('listMaterials', {project_id: projectId}) as any[];
     return materials.map(({material_id, name, version, sha256, rel_path, versions}) => ({name, key: sameName(name), sha256, size: versions.at(-1).size,
-      folder: library.origin(projectId, material_id), registered: {material_id, version, rel_path}}));
+      folder: library.origin(projectId, material_id), registered: {material_id, version, rel_path, versions}}));
   }
 
   const isIntact = async (projectId: string, {sha256, registered}: Known) =>

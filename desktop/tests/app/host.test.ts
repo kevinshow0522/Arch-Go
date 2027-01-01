@@ -374,7 +374,7 @@ test('上次没导完，这次项目文件夹不在：接着导时说明原因�
   const {project_id, folder, dataDir} = pc;
   const source = pc.source('规划条件.pdf', '条件');
   const {size, mtimeMs: modified} = statSync(source);
-  const batch = openUnfinished(dataDir, () => {}).start(project_id, [{path: source, size, modified, existing: null, as: '新的'}]);
+  const batch = openUnfinished(dataDir, () => {}).start(project_id, [{path: source, size, modified, existing: null, as: '新的'}], {});
   for (const name of ['导入中-1-00000000-0000-0000-0000-000000000000.tmp', '规划条件.pdf']) {
     batch.copying(0, {rel_path: `项目资料/${name}`, sha256: hash('条件'), name: '规划条件.pdf', version: 0});
     writeFileSync(path.join(pc.materials, name), '条件');
@@ -402,7 +402,7 @@ test('没导完的清单坏了、读不出来：应用照样打开，不等它�
   const pc = await computer(t);
   const folder = path.join(pc.dataDir, 'importing');
   mkdirSync(folder, {recursive: true});
-  for (const [i, head] of ['{}', 'null', '{"project_id":"甲","items":{}}'].entries()) writeFileSync(path.join(folder, `${i}.jsonl`), head);
+  for (const [i, head] of ['{}', 'null', '{"project_id":"甲","versions":{},"items":{}}'].entries()) writeFileSync(path.join(folder, `${i}.jsonl`), head);
   mkdirSync(path.join(folder, '占着.jsonl'));
   await pc.restart();
   assert.equal((await pc.local('getSettings')).ready, true);

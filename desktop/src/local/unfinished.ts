@@ -12,18 +12,22 @@ import {isLeftover} from './workspace.ts';
 
 const copyShape = z.object({rel_path: z.string(), sha256: z.string()});
 const placedShape = copyShape.extend({name: z.string(), version: z.int()});
-const headShape = z.object({project_id: z.string(), items: z.array(z.object({path: z.string(), size: z.number(), modified: z.number(),
-  existing: z.string().nullable(), as: z.enum(['新的', '新版', '另一份'])}))});
+const itemShape = z.object({path: z.string(), size: z.number(), modified: z.number(),
+  existing: z.string().nullable(), as: z.enum(['新的', '新版', '另一份'])});
+const headShape = z.object({project_id: z.string(), versions: z.record(z.string(), z.int()), items: z.array(itemShape)});
 const lineShape = z.union([z.object({done: z.int()}), z.object({copy: placedShape, of: z.int()}), z.object({dropped: z.literal(true)})]);
 
 export type Copy = z.infer<typeof copyShape>;
 // name 是要登记成哪份资料，version 是放的时候它最新是第几版，还没有就是 0
 export type Placed = z.infer<typeof placedShape>;
 type Line = z.infer<typeof lineShape>;
-type Head = {project_id: string; items: ImportItem[]};
+type Head = {project_id: string; items: ImportItem[]; versions: Record<string, number>};
 
 export type Batch = {
   project_id: string;
+  resumed: boolean; // 是上次留下的
+  versions: Record<string, number>; // 开始时，要出新版的资料各自最新是第几版。名字是 sameName 的写法，没有的就是还没有这份资料
+  puts: Placed[]; // 这一批放进“项目资料”的，做完了的也在，用来认哪几版是自己加的
   left: Map<number, ImportItem>; // 还没做完的，和它是第几份
   temps: Set<string>; // 复制时用过的临时文件，都可以删
   placed: Map<number, Placed>; // 第几份放进了“项目资料”、叫什么，不知道登记了没有。可能还没有放，也可能被用户动过
@@ -33,7 +37,8 @@ export type Batch = {
   remove(): void;
 };
 
-function openBatch(file: string, {project_id, items}: Head, lines: Line[]): Batch {
+function openBatch(file: string, {project_id, versions, items}: Head, lines: Line[], resumed: boolean): Batch {
+  const puts: Placed[] = [];
   const left = new Map(items.entries());
   const temps = new Set<string>();
   const placed = new Map<number, Placed>();
@@ -44,7 +49,10 @@ function openBatch(file: string, {project_id, items}: Head, lines: Line[]): Batc
       left.delete(line.done);
       placed.delete(line.done);
     } else if (isLeftover(path.posix.basename(line.copy.rel_path))) temps.add(line.copy.rel_path);
-    else placed.set(line.of, line.copy);
+    else {
+      puts.push(line.copy);
+      placed.set(line.of, line.copy);
+    }
   }
   lines.forEach(take);
 
@@ -61,7 +69,7 @@ function openBatch(file: string, {project_id, items}: Head, lines: Line[]): Batc
     }
   }
   return {
-    project_id, left, temps, placed,
+    project_id, resumed, versions, puts, left, temps, placed,
     copying: (of, copy) => add({copy, of}),
     done: index => tryAdd({done: index}),
     drop: () => tryAdd({dropped: true}),
@@ -87,16 +95,16 @@ export function openUnfinished(dataDir: string, note: (text: string) => void) {
   const folder = path.join(dataDir, 'importing');
 
   return {
-    start(project_id: string, items: ImportItem[]): Batch {
+    start(project_id: string, items: ImportItem[], versions: Batch['versions']): Batch {
       const file = path.join(folder, `${Date.now()}-${randomUUID()}.jsonl`);
-      const head: Head = {project_id, items};
+      const head: Head = {project_id, items, versions};
       try {
         mkdirSync(folder, {recursive: true});
         writeFileSync(file, JSON.stringify(head), {flush: true});
       } catch {
         throw new ApiError('invalid', '没有开始导入：要导入的清单存不下来。请检查磁盘是不是满了，再试一次。');
       }
-      return openBatch(file, head, []);
+      return openBatch(file, head, [], false);
     },
 
     // 上次留下的，先开始的在前。现在读不出来的留着，下次再读；开头坏了的换个名字，以后不再读
@@ -113,7 +121,7 @@ export function openUnfinished(dataDir: string, note: (text: string) => void) {
         if (text === null) return null;
         const [head = '', ...lines] = text.split('\n');
         const batch = parse(headShape, head);
-        if (batch) return openBatch(file, batch, lines.flatMap(line => parse(lineShape, line) ?? []));
+        if (batch) return openBatch(file, batch, lines.flatMap(line => parse(lineShape, line) ?? []), true);
         broken++;
         await patiently(() => rename(file, `${file}.坏了`)).catch(() => {}); // 换不了，下次再换
         return null;

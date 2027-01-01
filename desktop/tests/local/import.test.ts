@@ -581,7 +581,7 @@ test('放进去以前应用没了，用户自己把原来的挪进项目资料�
   for (const goOn of [true, false]) {
     const {d, importer, check, versions, notes} = await stage(t);
     const file = d.source('a.pdf', '停车');
-    openUnfinished(d.data, () => {}).start(d.project_id, await check([file])).copying(0, {rel_path: '项目资料/a.pdf', sha256: hash('停车'), name: 'a.pdf', version: 0});
+    openUnfinished(d.data, () => {}).start(d.project_id, await check([file]), {}).copying(0, {rel_path: '项目资料/a.pdf', sha256: hash('停车'), name: 'a.pdf', version: 0});
     renameSync(file, path.join(d.materials, 'a.pdf'));
     const again = importer();
     await again.tidyUp();
@@ -698,18 +698,59 @@ test('放进去以后应用没了，用户又导入了名字像是另存的那�
   assert.deepEqual(await versions(), {'计划（甲方）.docx': 1, '计划.docx': 1});
 });
 
-test('一批里有同一份资料的两版，在任何一处断开：接着导以后还是这两版，顺序不变', async t => {
-  for (const [nth, after] of [[1, false], [1, true], [2, false], [2, true]] as const) {
+test('还没轮到的新版，关应用以后用户从别的文件夹导入了更新的一版：接着导时不盖上去，别的照常', async t => {
+  for (const queued of [false, true]) { // 排在同一批的后面，或者在还没开始的后一批里
     const s = await stage(t);
     const {d, importer, check, run} = s;
     await run(d.source('计划.docx', '第一稿', '甲方'));
-    const two = [d.source('计划.docx', '第二稿', '乙方'), d.source('计划.docx', '第三稿', '丙方')];
-    await dieAt(s, await check(two, '新版'), nth, after);
-    for (const file of two.slice(0, nth)) rmSync(file); // 放进去了的，原来的不在了也行
-    const results = await importer().resumeImport(d.project_id, true);
-    assert.deepEqual(results.map(item => item.result), [after ? '已有' : '已导入', '已导入'].slice(0, 3 - nth));
-    assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿'), ['第一稿', '第二稿', '第三稿']);
+    const other = await check([d.source('别的.pdf', '别的')]);
+    const plan = await check([d.source('计划.docx', '第二稿', '甲方')]);
+    if (queued) {
+      const stuck = Promise.withResolvers<void>();
+      const dying = importer({call: async (method, input) => {
+        if (method !== 'registerMaterial') return d.member.call(method, input);
+        stuck.resolve();
+        return never;
+      }});
+      for (const items of [other, plan]) void dying.runImport(d.project_id, items);
+      await stuck.promise;
+    } else await dieAt(s, [...other, ...plan], 1);
+    await run(d.source('计划.docx', '第三稿', '下载'));
+    assert.deepEqual(await importer().resumeImport(d.project_id, true),
+      [{name: '别的.pdf', result: '已导入', reason: null}, {name: '计划.docx', result: '没导入', reason: NEWER}]);
+    assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿'), ['第一稿', '第三稿']);
   }
+});
+
+test('一批里有同一份资料的两版，在任何一处断开：接着导以后还是这两版，顺序不变', async t => {
+  for (const [nth, after] of [[1, false], [1, true], [2, false], [2, true]] as const) {
+    for (const before of [['第一稿'], []]) { // 开始时项目里有没有这份资料
+      for (const inside of [false, true]) { // 前一版是不是用户自己先放在项目资料里的
+        const s = await stage(t);
+        const {d, importer, check, run} = s;
+        for (const text of before) await run(d.source('计划.docx', text, '甲方'));
+        const own = path.join(d.materials, '来函', '计划.docx');
+        mkdirSync(path.dirname(own));
+        if (inside) writeFileSync(own, '第二稿');
+        const two = [inside ? own : d.source('计划.docx', '第二稿', '乙方'), d.source('计划.docx', '第三稿', '丙方')];
+        await dieAt(s, await check(two, '新版'), nth, after);
+        for (const file of two.slice(0, nth)) if (file !== own) rmSync(file); // 放进去了的，原来的不在了也行
+        const results = await importer().resumeImport(d.project_id, true);
+        assert.deepEqual(results.map(item => item.result), [after ? '已有' : '已导入', '已导入'].slice(0, 3 - nth));
+        assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿'), [...before, '第二稿', '第三稿']);
+      }
+    }
+  }
+});
+
+test('没有关应用，接连导入同一份资料的两版：排着的那一批照样导', async t => {
+  const {d, check, run, runItems} = await stage(t);
+  await run(d.source('计划.docx', '第一稿', '甲方'));
+  const first = await check([d.source('计划.docx', '第二稿', '乙方')], '新版');
+  const second = await check([d.source('计划.docx', '第三稿', '丙方')], '新版');
+  const results = await Promise.all([runItems(first), runItems(second)]);
+  assert.deepEqual(results.flat().map(item => item.result), ['已导入', '已导入']);
+  assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿'), ['第一稿', '第二稿', '第三稿']);
 });
 
 test('放进去的那份后来被改过，或者项目里又有了同名的：不拿它登记，也不动它', async t => {
@@ -765,7 +806,7 @@ test('补回丢了的那份时，复制到一半应用没了：半份也清掉',
 test('应用在复制到一半时没了：只清自己记着的半份，别的都不动', async t => {
   const {d, importer, check} = await stage(t);
   const half = (n: number) => `导入中-1-00000000-0000-0000-0000-00000000000${n}.tmp`;
-  const batch = openUnfinished(d.data, () => {}).start(d.project_id, await check([d.source('a.pdf', '停车'), d.source('b.pdf', '车库')]));
+  const batch = openUnfinished(d.data, () => {}).start(d.project_id, await check([d.source('a.pdf', '停车'), d.source('b.pdf', '车库')]), {});
   for (const name of [half(1), 'a.pdf']) batch.copying(0, {rel_path: `项目资料/${name}`, sha256: hash('停车'), name: 'a.pdf', version: 0});
   batch.copying(1, {rel_path: `项目资料/${half(3)}`, sha256: hash('车库'), name: 'b.pdf', version: 0});
   batch.done(1); // 导好了，临时文件当时被别的程序占着，没删掉
@@ -829,29 +870,29 @@ test('清单坏了：不影响打开和别的清单；开头坏了的放在一�
   const {d, importer, check, notes} = await stage(t);
   const items = await check([d.source('a.pdf', '停车'), d.source('b.pdf', '车库')]);
   const folder = path.join(d.data, 'importing');
-  const batch = openUnfinished(d.data, () => {}).start(d.project_id, items);
+  const batch = openUnfinished(d.data, () => {}).start(d.project_id, items, {});
   const [good] = readdirSync(folder);
   for (const line of ['null', '3', '{}', '[]', '{"done":"0"}', '{"copy":{"rel_path":3},"of":0}', '{"copy":null,"of":1}', '{"copy":{"rel_path":"项目资料/a.pdf","sha256":"甲"},"of":1}', '{"done":']) {
     appendFileSync(path.join(folder, good!), `\n${line}`);
   }
   batch.done(0);
-  const heads = ['', 'null', '3', '{}', '[]', '{"project_id"', '{"project_id":"甲","items":{}}', '{"project_id":"甲","items":[null]}',
-    '{"project_id":"甲","items":[{"path":"/a","size":1,"modified":1,"existing":null,"as":"别的"}]}'];
+  const heads = ['', 'null', '3', '{}', '[]', '{"project_id"', '{"project_id":"甲","versions":{},"items":{}}', '{"project_id":"甲","versions":{},"items":[null]}',
+    '{"project_id":"甲","versions":{"a.pdf":null},"items":[]}', '{"project_id":"甲","versions":{},"items":[{"path":"/a","size":1,"modified":1,"existing":null,"as":"别的"}]}'];
   heads.forEach((head, i) => writeFileSync(path.join(folder, `坏的 ${i}.jsonl`), head));
-  for (const said of [['有 9 份没导完的清单坏了，读不懂，放在一边'], []]) {
+  for (const said of [['有 10 份没导完的清单坏了，读不懂，放在一边'], []]) {
     notes.length = 0;
     const again = importer();
     await again.tidyUp();
     assert.deepEqual(await again.unfinishedImports(), [{project_id: d.project_id, files: 1, names: ['b.pdf']}]);
     assert.deepEqual(notes, said);
   }
-  assert.equal(readdirSync(folder).length, 10, '坏的还在，只是换了名字');
+  assert.equal(readdirSync(folder).length, 11, '坏的还在，只是换了名字');
 });
 
 test('清单一时读不出来：不耽误别的，记一笔，下次打开再读', async t => {
   const {d, importer, check, notes} = await stage(t);
   const folder = path.join(d.data, 'importing');
-  openUnfinished(d.data, () => {}).start(d.project_id, await check([d.source('a.pdf', '停车')]));
+  openUnfinished(d.data, () => {}).start(d.project_id, await check([d.source('a.pdf', '停车')]), {});
   const [name] = readdirSync(folder);
   const aside = path.join(d.data, '挪开的');
   renameSync(path.join(folder, name!), aside);
