@@ -216,15 +216,12 @@ export function openImporter({workspace, client, library, unfinished, note}:
     return file;
   }
 
-  // 上次放进“项目资料”的那份还在原处、内容也没变，就返回它在哪里
-  async function stillPlaced(projectId: string, {rel_path, sha256}: Copy): Promise<string | null> {
-    const {path: found} = await workspace.locate(projectId, rel_path, sha256);
-    return found !== null && path.basename(found) === path.posix.basename(rel_path) ? found : null; // 旁边内容一样的副本不算
-  }
+  // 上次放进“项目资料”的那份，还在、内容也没变的，返回它在哪里
+  const findPlaced = async (projectId: string, {rel_path, sha256}: Copy) => (await workspace.locate(projectId, rel_path, sha256)).path;
 
   // 已经放进去的直接登记，不再复制，原来的文件还在不在都行
   async function pickPlaced(projectId: string, item: ImportItem, copy: Copy | undefined): Promise<Picked | null> {
-    const found = copy && await stillPlaced(projectId, copy);
+    const found = copy && await findPlaced(projectId, copy);
     if (!found) return null;
     return {path: found, name: path.basename(item.path), folder: path.dirname(item.path), size: item.size, modified: item.modified, sha256: copy.sha256};
   }
@@ -265,7 +262,7 @@ export function openImporter({workspace, client, library, unfinished, note}:
     const materials = await client.call('listMaterials', {project_id: projectId}) as any[];
     const kept = new Set(materials.flatMap(({versions}) => versions.map(({sha256}: {sha256: string}) => sha256)));
     let count = 0;
-    for (const copy of placed.values()) if (!kept.has(copy.sha256) && await stillPlaced(projectId, copy)) count++;
+    for (const copy of placed.values()) if (!kept.has(copy.sha256) && await findPlaced(projectId, copy)) count++;
     if (count) note(`有 ${count} 份放进了“项目资料”，还没有登记`);
   }
 
