@@ -1,31 +1,50 @@
 // Word、Excel、PowerPoint 共用的图形：文本框、表格、图表、SmartArt
 import {optional} from './common.ts';
-import {addRaised, mathText} from './math.ts';
+import {addMath, between, mathText} from './math.ts';
+import type {Shift} from './math.ts';
 import {numberFormat} from './number-format.ts';
 import {attr, child, chooseAlternative, descendants, kidsOf, nameOf, textOf} from './office.ts';
 import type {Package, Relation, XmlNode} from './office.ts';
-import {readSymbols} from './symbols.ts';
+import {readArrows, readFont} from './symbols.ts';
 
-function inlineText(nodes: XmlNode[]): string {
-  let text = '';
-  let isRaised = false;
+// 边走边记的：文字，和前一截的高低
+type Line = {text: string; shift: Shift};
+
+function readInline(nodes: XmlNode[], line: Line): void {
   for (const node of nodes) {
     const name = nameOf(node);
     if (name === 'pPr' || name === 'rPr') continue;
-    if (name === 'br') text += '\n';
-    else if (name === 'tab') text += '\t';
-    else if (name === 't') text += textOf(node);
-    else if (name === 'r') {
-      const props = child(node, 'rPr');
-      const piece = readSymbols(inlineText(kidsOf(node)), attr(child(props, 'sym') ?? child(props, 'latin'), 'typeface'));
-      const raised = Number(attr(props, 'baseline') ?? 0) > 0;
-      text = raised ? addRaised(text, piece, isRaised) : text + piece;
-      isRaised = raised;
-    } else {
-      text += mathText(node, inlineText) ?? inlineText(kidsOf(node));
+    if (name === 'br') line.text += '\n';
+    else if (name === 'tab') line.text += '\t';
+    else if (name === 't') line.text += textOf(node);
+    else if (name === 'r') readRun(node, line);
+    else {
+      const math = mathText(node, inlineText);
+      if (math === null) {
+        readInline(kidsOf(node), line);
+      } else {
+        line.text = addMath(line.text, math, node, line.shift);
+        line.shift = '式子';
+      }
     }
   }
-  return text;
+}
+
+function inlineText(nodes: XmlNode[]): string {
+  const line: Line = {text: '', shift: ''};
+  readInline(nodes, line);
+  return line.text;
+}
+
+// 格式一样的一截字
+function readRun(node: XmlNode, line: Line): void {
+  const props = child(node, 'rPr');
+  const typed = readArrows(inlineText(kidsOf(node)), attr(child(props, 'sym'), 'typeface'));
+  const text = readFont(typed, attr(child(props, 'latin'), 'typeface'));
+  const offset = Number(attr(props, 'baseline') ?? 0);
+  const shift = offset > 0 ? '上' : offset < 0 ? '下' : '';
+  line.text += between(line.text, text, shift, line.shift) + text;
+  line.shift = shift;
 }
 
 export const paragraphs = (nodes: XmlNode[]): string[] =>
@@ -69,11 +88,28 @@ function points(node: XmlNode | undefined): Map<number, string> {
   return found;
 }
 
+// 分类可以有几层，像“2025年”下面分“一季度、二季度”。外层只在开头写一次，管到下一个为止
+function categories(node: XmlNode | undefined, rows: Iterable<number>): Map<number, string> {
+  const levels = [...descendants(node ? [node] : [], 'lvl')].map(points).reverse();
+  if (levels.length < 2) return points(node);
+  const names = new Map<number, string>();
+  let current: string[] = [];
+  for (const row of [...new Set([...rows, ...levels.flatMap(level => [...level.keys()])])].sort((a, b) => a - b)) {
+    // 外层换了，里面几层都重新来；最里面一层每个数各写各的
+    const found = levels.findIndex(level => level.has(row));
+    const changed = found < 0 ? levels.length - 1 : found;
+    current = levels.map((level, depth) => level.get(row) ?? (depth < changed ? current[depth] ?? '' : ''));
+    names.set(row, current.filter(Boolean).join(' '));
+  }
+  return names;
+}
+
 function chartLines(tree: XmlNode[]): string[] {
   const series = [...descendants(tree, 'ser')].map(node => {
     const name = child(node, 'tx');
+    const values = points(child(node, 'val') ?? child(node, 'yVal'));
     return {name: [...points(name).values()].join(' ') || textOf(child(name, 'v') ?? {}),
-      labels: points(child(node, 'cat') ?? child(node, 'xVal')), values: points(child(node, 'val') ?? child(node, 'yVal'))};
+      labels: categories(child(node, 'cat') ?? child(node, 'xVal'), values.keys()), values};
   });
   const titles = [...paragraphs(tree), ...[...descendants(tree, 'title')].flatMap(node => [...points(node).values()])];
   if (!titles.length && !series.some(item => item.values.size)) return [];
@@ -99,6 +135,7 @@ export async function relatedText(parts: Package, relation: Relation, missed: Se
 export const embeddedName = (program: string | undefined): string =>
   (/^(equation|mathtype)/i.test(program ?? '') ? '老式公式' : '嵌入的文件');
 
-// 只有页码的行，“第 3 页 共 9 页”“- 3 -”。像“2026-018”这样的可能是工程编号
+// 只写着第几页的行：“第 3 页 共 9 页”“- 3 -”，或者去掉页码后剩下的“第 页”“/”。
+// 光是数字的不算：“300”“1/100”可能是编号和比例
 export const isPageNumber = (text: string): boolean =>
-  /^[-–—]*(第|page)?\d{0,3}[页頁]?([/,，、|]|of)?[共总第]*\d{0,3}[页頁]?[-–—]*$/i.test(text.replace(/\s+/g, ''));
+  /^([-–—/|,，、·]*|[-–—]+\d+[-–—]+|[-–—]*(第\d*[页頁]|page\d*)([/|,，、]?([共总總]\d*|第\d*)[页頁]|of\d*)?[-–—]*)$/i.test(text.replace(/\s+/g, ''));

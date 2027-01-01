@@ -116,23 +116,27 @@ async function readFontNames(pdf: OpenPdf, page: PDFPageProxy, wanted: string[])
   }
 }
 
-async function printedText(pdf: OpenPdf, page: PDFPageProxy): Promise<string> {
+async function printedText(pdf: OpenPdf, page: PDFPageProxy): Promise<{text: string; isUnsure: boolean}> {
   const content = await pdf.wait(page.getTextContent());
   const items = content.items.filter(item => 'str' in item);
   const unknown = items.filter(item => hasSymbols(item.str) && !pdf.fonts.has(item.fontName)).map(item => item.fontName);
   if (unknown.length) await readFontNames(pdf, page, [...new Set(unknown)]);
-  return joinItems(items.map(item => ({...item, str: readSymbols(item.str, pdf.fonts.get(item.fontName))})));
+  return joinItems(items.map(item => ({...item, str: readSymbols(item.str, pdf.fonts.get(item.fontName))})), content.styles);
 }
 
 type Annotation = {subtype?: string; contentsObj?: {str?: string}; textContent?: string[]; password?: boolean;
-  fieldType?: string; fieldName?: string; alternativeText?: string; fieldValue?: unknown; checkBox?: boolean; radioButton?: boolean};
+  fieldType?: string; fieldName?: string; alternativeText?: string; fieldValue?: unknown; checkBox?: boolean; radioButton?: boolean;
+  options?: {exportValue: string; displayValue: string}[]};
 
-// 填在表单里的：文字、选中的项；没勾的和密码框不要
-function fieldText({fieldType, fieldName, alternativeText, fieldValue, password, checkBox, radioButton}: Annotation): string {
+// 填在表单里的：文字、选中的项；没勾的和密码框不要。
+// 下拉框存的是内部的值，要换成页面上显示的字；单选存的只是内部名字，选项的字印在页面上，对不上是哪一项
+function fieldText({fieldType, fieldName, alternativeText, fieldValue, password, checkBox, radioButton, options}: Annotation): string {
   if (password || (fieldType === 'Btn' && !checkBox && !radioButton)) return '';
-  const value = [fieldValue].flat().filter(item => typeof item === 'string').join('、').trim();
+  const shown = (value: string) => options?.find(option => option.exportValue === value)?.displayValue ?? value;
+  const value = [fieldValue].flat().filter(item => typeof item === 'string').map(shown).join('、').trim();
   if (!value || (fieldType === 'Btn' && value === 'Off')) return '';
-  return `${alternativeText || fieldName || '没有名字的格子'}：${checkBox ? '已勾选' : value}`;
+  return `${alternativeText || fieldName || '没有名字的格子'}：${
+    checkBox ? '已勾选' : radioButton ? '选了一项，选的是哪项要看原页' : value}`;
 }
 
 // 批注和表单不在页面的文字里，单独存着
@@ -159,10 +163,11 @@ export async function* readPdf(file: string, missed: Set<string>): AsyncGenerato
       const label = `第 ${number} 页`;
       try {
         const page = await pdf.wait(pdf.document.getPage(number));
-        const text = await printedText(pdf, page);
+        const {text, isUnsure} = await printedText(pdf, page);
         const added = await optional(addedText(pdf, page, missed), '批注', missed) ?? '';
         page.cleanup();
-        yield {label, text: [text, added].filter(Boolean).join('\n'), scanned: text.replace(/\s/g, '').length < FEWEST_LETTERS};
+        yield {label, text: [text, added].filter(Boolean).join('\n'), scanned: text.replace(/\s/g, '').length < FEWEST_LETTERS,
+          ...(isUnsure && {unsure: true})};
       } catch (error) {
         if (!isOnlyThisPart(error)) throw error;
         yield {label, text: '', scanned: true, failed: true};

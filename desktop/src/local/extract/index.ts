@@ -55,20 +55,22 @@ function tidy(text: string): string {
 
 const notRead = (state: '未读' | '读不了', reason: string) => ({state, unit: null, reason});
 
-type Counted = {count: number; scanned: number; failed: number[]; hasText: boolean; missed: Set<string>};
+type Counted = {count: number; scanned: number; failed: number[]; unsure: number[]; hasText: boolean; missed: Set<string>};
 
-function summary(unit: Unit, {count, scanned, failed, hasText, missed}: Counted): Omit<Extraction, 'pages'> {
+const listed = (numbers: number[]) => `${numbers.slice(0, 10).join('、')}${numbers.length > 10 ? ' 等' : ''}`;
+
+function summary(unit: Unit, {count, scanned, failed, unsure, hasText, missed}: Counted): Omit<Extraction, 'pages'> {
   if (!count) return {state: '已读', unit, reason: '里面没有文字'};
   if (failed.length === count) return notRead('读不了', REASONS.broken);
   const counted = unit === '工作表' ? '张工作表' : unit;
-  const list = `${failed.slice(0, 10).join('、')}${failed.length > 10 ? ' 等' : ''}`;
   // PDF 的目录坏在这里时，后面的页连有没有都不知道
   const more = unit === '页' && failed.at(-1) === count ? '，后面可能还缺页' : '';
-  const lost = failed.length ? `有 ${failed.length} ${counted}读不出来：第 ${list} ${counted}${more}` : null;
+  const lost = failed.length ? `有 ${failed.length} ${counted}读不出来：第 ${listed(failed)} ${counted}${more}` : null;
   const left = missed.size ? `${[...missed].join('、')}没有取出来` : null;
+  const doubt = unsure.length ? `第 ${listed(unsure)} ${counted}有高低不齐的数字，可能连错了，请对照原文件` : null;
   const isScan = scanned === count;
   const nothing = isScan ? (hasText ? '是图片，只能搜到少量文字' : '是图片，搜不到文字') : hasText ? null : '里面没有文字';
-  return {state: isScan ? '扫描件' : '已读', unit, reason: [lost ?? nothing, left].filter(Boolean).join('；') || null};
+  return {state: isScan ? '扫描件' : '已读', unit, reason: [lost ?? nothing, doubt, left].filter(Boolean).join('；') || null};
 }
 
 // 读出一页交一页，最后给结论。结论是“读不了”时，前面交出的页都不算
@@ -77,7 +79,7 @@ export async function extractPages(file: string, name: string, onPage: (page: Pa
   if (OLD_FORMATS.includes(extension)) return notRead('未读', '旧格式，请另存为新格式后再导入');
   const format = FORMATS[extension];
   if (!format) return notRead('未读', '应用不会读这种文件');
-  const seen: Counted = {count: 0, scanned: 0, failed: [], hasText: false, missed: new Set()};
+  const seen: Counted = {count: 0, scanned: 0, failed: [], unsure: [], hasText: false, missed: new Set()};
   let size = 0;
   try {
     for await (const found of format.read(file, seen.missed)) {
@@ -88,6 +90,7 @@ export async function extractPages(file: string, name: string, onPage: (page: Pa
       if (size > MAX_TEXT) throw new Unreadable(REASONS.tooLong);
       if (found.scanned) seen.scanned++;
       if (found.failed) seen.failed.push(seen.count);
+      if (found.unsure) seen.unsure.push(seen.count);
       onPage({n: seen.count, label: tidy(found.label), text, scanned: found.scanned});
     }
   } catch (error) {

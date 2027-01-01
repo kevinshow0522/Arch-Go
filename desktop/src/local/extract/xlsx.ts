@@ -2,12 +2,13 @@
 import type {FoundPage} from './common.ts';
 import {isOnlyThisPart, MAX_TEXT, optional, REASONS, Unreadable} from './common.ts';
 import {embeddedName, isPageNumber, relatedText, shapeLines} from './drawing.ts';
-import {addRaised} from './math.ts';
+import {between, shiftNamed} from './math.ts';
+import type {Shift} from './math.ts';
 import {builtInFormat, numberFormat} from './number-format.ts';
 import type {Show} from './number-format.ts';
 import {attr, child, descendants, kidsOf, nameOf, relationId, textOf, withPackage} from './office.ts';
 import type {Package, Relation, XmlNode} from './office.ts';
-import {readSymbols} from './symbols.ts';
+import {readFont} from './symbols.ts';
 
 const LAST_COLUMN = 16_384;
 const NO_RESULT = '（没有算出结果）';
@@ -20,29 +21,37 @@ const oneLine = (text: string) => text.replace(/_x([0-9a-f]{4})_/gi, (_, hex) =>
 // 一段文字可能分成几截，各有各的字体；拼音不要
 function richText(node: XmlNode): string {
   let text = '';
-  let isRaised = false;
+  let last: Shift = '';
   for (const kid of kidsOf(node)) {
     if (nameOf(kid) === 't') text += textOf(kid);
     if (nameOf(kid) !== 'r') continue;
     const props = child(kid, 'rPr');
-    const piece = readSymbols(richText(kid), attr(child(props, 'rFont'), 'val'));
-    const raised = attr(child(props, 'vertAlign'), 'val') === 'superscript';
-    text = raised ? addRaised(text, piece, isRaised) : text + piece;
-    isRaised = raised;
+    const piece = readFont(richText(kid), attr(child(props, 'rFont'), 'val'));
+    const shift = shiftNamed(attr(child(props, 'vertAlign'), 'val'));
+    text += between(text, piece, shift, last) + piece;
+    last = shift;
   }
   return text;
 }
 
-async function readShared(parts: Package, part: string | undefined): Promise<string[]> {
-  const shared: string[] = [];
-  if (part) for await (const node of parts.elements(part, ['si'])) shared.push(oneLine(richText(node)));
+// plain 是没有分截的，字体看格子的样式；分了截的，每截自己写明了字体
+type Text = {text: string; plain: boolean};
+const readText = (node: XmlNode): Text => ({text: oneLine(richText(node)), plain: !child(node, 'r')});
+
+async function readShared(parts: Package, part: string | undefined): Promise<Text[]> {
+  const shared: Text[] = [];
+  if (part) for await (const node of parts.elements(part, ['si'])) shared.push(readText(node));
   return shared;
 }
 
-// 每种格子样式怎么写数字
-async function readFormats(parts: Package, part: string | undefined, date1904: boolean): Promise<Show[]> {
+// 一种格子样式：怎么写数字，用什么字体
+type Format = {show: Show; font: string | undefined};
+
+async function readFormats(parts: Package, part: string | undefined, date1904: boolean): Promise<Format[]> {
   if (!part) return [];
   const tree = await parts.tree(part);
+  const [fontList] = descendants(tree, 'fonts');
+  const fonts = kidsOf(fontList ?? {}).filter(node => nameOf(node) === 'font').map(node => attr(child(node, 'name'), 'val'));
   const codes = new Map<number, string>();
   for (const node of descendants(tree, 'numFmt')) codes.set(Number(attr(node, 'numFmtId')), attr(node, 'formatCode') ?? '');
   const shows = new Map<number, Show>();
@@ -50,7 +59,7 @@ async function readFormats(parts: Package, part: string | undefined, date1904: b
   return kidsOf(list ?? {}).filter(node => nameOf(node) === 'xf').map(node => {
     const id = Number(attr(node, 'numFmtId') ?? 0);
     if (!shows.has(id)) shows.set(id, numberFormat(codes.get(id) ?? builtInFormat(id), date1904));
-    return shows.get(id)!;
+    return {show: shows.get(id)!, font: fonts[Number(attr(node, 'fontId') ?? 0)]};
   });
 }
 
@@ -62,27 +71,29 @@ function columnOf(reference: string | undefined, next: number): number {
   return column <= LAST_COLUMN ? column - 1 : next;
 }
 
-type Book = {shared: string[]; formats: Show[]};
+type Book = {shared: Text[]; formats: Format[]};
 
 // ISO 写法的日期，时间是零点就只写日期
 const isoDate = (text: string) => text.replace(/T00:00(:00(\.0+)?)?Z?$/, '').replace('T', ' ');
 
 function showCell(cell: XmlNode, book: Book): string {
   const type = attr(cell, 't') ?? 'n';
-  if (type === 'inlineStr') return oneLine(richText(child(cell, 'is') ?? {}));
+  const format = book.formats[Number(attr(cell, 's') ?? 0)];
+  const withFont = ({text, plain}: Text) => (plain ? readFont(text, format?.font) : text);
+  if (type === 'inlineStr') return withFont(readText(child(cell, 'is') ?? {}));
   const node = child(cell, 'v');
   const value = node ? textOf(node) : '';
   // 公式算出来是空文字的，存成有类型的空值，和没算过不一样
   if (value.trim() === '') return child(cell, 'f') && !(type === 'str' && node) ? NO_RESULT : '';
   switch (type) {
-    case 's': return book.shared[Number(value)] ?? '';
+    case 's': return withFont(book.shared[Number(value)] ?? {text: '', plain: true});
     case 'b': return value.trim() === '1' || value.trim() === 'true' ? 'TRUE' : 'FALSE';
     case 'd': return isoDate(value);
     case 'n': {
       const number = Number(value);
-      return Number.isFinite(number) ? oneLine((book.formats[Number(attr(cell, 's') ?? 0)] ?? GENERAL)(number)) : value;
+      return Number.isFinite(number) ? oneLine((format?.show ?? GENERAL)(number)) : value;
     }
-    default: return oneLine(value); // 文字结果和 #DIV/0! 之类
+    default: return withFont({text: oneLine(value), plain: true}); // 文字结果和 #DIV/0! 之类
   }
 }
 

@@ -1,5 +1,6 @@
 // 把 pdf.js 给的一截截文字接成一页。它按字的位置猜空格，字距拉开时会猜错
-import type {TextItem} from 'pdfjs-dist/types/src/display/api.js';
+import type {TextContent, TextItem} from 'pdfjs-dist/types/src/display/api.js';
+import {markShifts} from './pdf-shift.ts';
 
 const CJK = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/;
 const TIGHT = 0.2; // 空一个半角空格至少是四分之一个字宽，比这还窄的一定是字距
@@ -41,7 +42,9 @@ function closeUp(line: TextItem[]): string {
   }).join('');
 }
 
-export function joinItems(items: TextItem[]): string {
+// isUnsure 是有的数字高低看不准，可能连错了
+export function joinItems(all: TextItem[], styles: TextContent['styles']): {text: string; isUnsure: boolean} {
+  const {items, isUnsure} = markShifts(all, styles);
   const lines: string[] = [];
   let line: TextItem[] = [];
   for (const item of items) {
@@ -50,5 +53,5 @@ export function joinItems(items: TextItem[]): string {
     lines.push(closeUp(line));
     line = [];
   }
-  return [...lines, closeUp(line)].join('\n').trim();
+  return {text: [...lines, closeUp(line)].join('\n').trim(), isUnsure};
 }
