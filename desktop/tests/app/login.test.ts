@@ -994,6 +994,49 @@ test('换账号时存不下：旧账号的文件删掉，下次打开不会变�
   assert.deepEqual(await open().state(), SIGNED_OUT);
 });
 
+test('换账号时存不下，旧账号的文件也删不掉：说清楚下次打开可能还是上一个账号', async t => {
+  const {file, open} = await computer(t);
+  const account = open();
+  await account.login();
+  await ready(account);
+  rmSync(file);
+  mkdirSync(file); // 换不掉，也删不掉
+  await account.login();
+  const {message} = await ready(account);
+  assert.match(message!, /没能存.*没能删.*上一个账号/);
+});
+
+test('退出时 login.bin 暂时删不掉：等一下再删，删掉了就不提', async t => {
+  const {file, open} = await computer(t);
+  const account = open();
+  await account.login();
+  await ready(account);
+  rmSync(file);
+  mkdirSync(file);
+  setTimeout(() => rmSync(file, {recursive: true, force: true}), 100);
+  await account.logout();
+  assert.ok(!existsSync(file));
+  assert.deepEqual(await account.state(), SIGNED_OUT);
+});
+
+test('重新登录到一半就关应用：登记的编号还留着，下次接着用', async t => {
+  const {fake, open, saved, signedInBefore} = await computer(t);
+  await signedInBefore();
+  const {clientId, hostId} = await saved();
+  fake.disconnect();
+  const opened = Promise.withResolvers<void>();
+  const account = open({openBrowser: () => opened.resolve()}); // 浏览器打开了，用户还没点
+  await rejectsWith(account.session(), 'invalid', fake);
+  const login = rejectsWith(account.login(), 'cancelled', fake);
+  await opened.promise;
+  await account.close();
+  await login;
+  assert.deepEqual(await saved(), {clientId, hostId});
+
+  await open().login();
+  assert.equal(fake.requests.authorize.at(-1)!.client_id, clientId);
+});
+
 test('没存下的登录信息：过一会儿自己再存，不用等下次续期', async t => {
   const {fake, file, open, saved, signedInBefore} = await computer(t);
   await signedInBefore();

@@ -9,6 +9,7 @@ const OTHER_ACCOUNT = '上次的登录信息在这里打不开（可能换了 Wi
 const UNREADABLE = '上次的登录信息现在读不出来，可能被别的程序占着。请重新打开应用；还不行就重新登录。';
 const NOT_ENCRYPTED = '这台电脑不能加密保存登录信息。这次能用，关掉应用后要重新登录。';
 const NOT_SAVED = '新的登录信息没能存到这台电脑上。这次能用，关掉应用后要重新登录。';
+const NOT_REPLACED = '新的登录信息没能存到这台电脑上，以前的也没能删掉。这次能用；下次打开可能还是上一个账号，那时请先退出登录，再重新登录。';
 
 // 用系统账户加密。一直用不了的电脑也有，所以先问 available
 export type Crypt = {
@@ -45,10 +46,9 @@ export function openStore(dataDir: string, crypt: Crypt) {
     }
   }
 
-  async function erase(): Promise<boolean> {
-    const results = await Promise.allSettled([file, draft].map(item => rm(item, {force: true, maxRetries: 5, retryDelay: 100})));
-    return results.every(result => result.status === 'fulfilled');
-  }
+  // 返回 login.bin 和没写完的那份各自删掉了没有
+  const erase = (): Promise<boolean[]> =>
+    Promise.all([file, draft].map(item => patiently(() => rm(item, {force: true})).then(() => true, () => false)));
 
   return {
     // 没有存过时，两样都是 null
@@ -71,11 +71,12 @@ export function openStore(dataDir: string, crypt: Crypt) {
     // 返回没存下的原因。outdated：文件里还是上一次登录的，存不下就删掉，免得下次打开变回旧账号
     write: (value: Saved, outdated: boolean) => inTurn(async () => {
       const problem = await put(value);
-      if (problem && outdated) await erase();
-      return problem;
+      if (!problem || !outdated) return problem;
+      const [oldGone] = await erase();
+      return oldGone ? problem : NOT_REPLACED;
     }),
     // 返回有没有删掉
-    remove: () => inTurn(erase),
+    remove: () => inTurn(async () => (await erase()).every(Boolean)),
     // 等排着的都做完
     idle: () => inTurn(async () => {}),
   };

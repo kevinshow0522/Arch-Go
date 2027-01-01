@@ -185,7 +185,8 @@ export function openAccount(options: AccountOptions): Account {
       const {code} = error as LoginError;
       askConsent ||= code === 'no_plan';
       // 在 ChatGPT 设置里断开过，存着的编号可能就失效了，浏览器里只会报错、等不到结果。下次重新登记
-      if (saved.clientId && ['timeout', 'cancelled', 'invalid'].includes(code)) registration = {hostId: saved.hostId};
+      // 关应用时停下的不算
+      if (!closed && saved.clientId && ['timeout', 'cancelled', 'invalid'].includes(code)) registration = {hostId: saved.hostId};
       if (!session && registration !== saved) await save();
       throw error;
     }

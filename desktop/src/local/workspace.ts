@@ -15,6 +15,7 @@ const AREAS = [MATERIALS, ...OUTPUTS];
 
 export type Workspace = {
   bind(projectId: string, folder: string): Promise<void>;
+  check(projectId: string): Promise<void>; // 项目文件夹现在能不能用，不能用就报错说明原因。只看，不建
   // name 是另起的名字，不写就用原来的
   importFile(projectId: string, source: string, name?: string): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
   // 把登记过、现在找不到或被改过的那份放回原来的位置。那里有别的内容就放在旁边，不盖掉
@@ -282,6 +283,8 @@ export function openWorkspace(dataDir: string): Workspace {
 
   return {
     bind: (projectId, folder) => guard(async () => bindNow(projectId, folder)),
+
+    check: projectId => guard(async () => { materialsOf(projectId); }),
 
     importFile: (projectId, source, name = path.basename(source)) => guard(() => inTurn(async () => {
       folderOf(projectId);

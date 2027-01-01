@@ -20,6 +20,7 @@ import type {ModuleSet, ResolvedDef} from './module-definition.ts';
 export type Role = '负责人' | '成员' | '只读';
 export type Service = { // 只给宿主程序用，不经过 call
   createUser(name: string): string;
+  renameUser(userId: string, name: string): void; // 编号不变，以前的记录还是这个人的
   listUsers(): {id: string; name: string}[];
   issueUserCredential(userId: string): string;
   connect(token: string): Connection;
@@ -36,7 +37,7 @@ export type Actor =
   | {kind: 'gpt'; user_id: string; name: string; run_id: string; run_kind: 'work' | 'review'; project_id: string; task_id: string;
     token_no: number}; // 和 runs.token_no 相同的才是最新发的那个
 type GptActor = Extract<Actor, {kind: 'gpt'}>;
-export type TokenStore = {issue(actor: Actor): string; verify(token: string): Actor | null};
+export type TokenStore = {issue(actor: Actor): string; verify(token: string): Actor | null; rename(userId: string, name: string): void};
 export type Ctx = {db: DatabaseSync; actor: Actor; now: Date; modules: ModuleSet; tokens: TokenStore; role: Role | null;
   definitions?: Map<string, ResolvedDef>}; // 这一次调用里读过的流程定义，调用完就丢，见 definitionOf
 export type MethodDef = {
@@ -78,8 +79,17 @@ function tokenStore(): TokenStore {
       return token;
     },
     verify: token => typeof token === 'string' ? actors.get(key(token)) ?? null : null,
+    rename(userId, name) {
+      for (const [id, actor] of actors) if (actor.user_id === userId) actors.set(id, Object.freeze({...actor, name}));
+    },
   };
 }
+
+function personName(name: string): string {
+  if (!name.trim()) throw new ApiError('invalid', '名字不能为空。');
+  return name.trim();
+}
+const noUser = () => new ApiError('not_found', '没有这个用户。');
 
 const badToken = () => new ApiError('forbidden', '凭证无效或已经作废，请重新连接。');
 
@@ -200,16 +210,20 @@ export function openService(options: {dbPath: string; modules: ModuleSet; now?: 
 
   return {
     createUser(name) {
-      if (!name.trim()) throw new ApiError('invalid', '名字不能为空。');
       const id = randomUUID();
-      db.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').run(id, name.trim(), now().toISOString());
+      db.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').run(id, personName(name), now().toISOString());
       return id;
+    },
+    renameUser(userId, name) {
+      const {changes} = db.prepare('UPDATE users SET name = ? WHERE id = ?').run(personName(name), userId);
+      if (!changes) throw noUser();
+      tokens.rename(userId, personName(name)); // 确认时记的名字取自凭证
     },
     listUsers: () => db.prepare('SELECT id, name FROM users ORDER BY rowid').all()
       .map(row => ({id: String(row.id), name: String(row.name)})),
     issueUserCredential(userId) {
       const user = db.prepare('SELECT name FROM users WHERE id = ?').get(userId);
-      if (!user) throw new ApiError('not_found', '没有这个用户。');
+      if (!user) throw noUser();
       return tokens.issue({kind: 'user', user_id: userId, name: String(user.name)});
     },
     connect: token => ({

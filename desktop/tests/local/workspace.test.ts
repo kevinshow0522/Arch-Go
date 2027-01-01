@@ -277,6 +277,18 @@ test('项目文件夹不在：报错，不另建空文件夹', async t => {
   assert.ok(!existsSync(folder));
 });
 
+test('查项目文件夹能不能用：能用不报错；不在、没选过、“项目资料”不见了，都说明原因，什么都不建', async t => {
+  const {folder, materials, projectId, workspace} = await setup(t);
+  await workspace.check(projectId);
+  await rejects(workspace.check(randomUUID()), 'not_found');
+  rmSync(materials, {recursive: true});
+  assert.match((await rejects(workspace.check(projectId), 'not_found')).message, /“项目资料”不见了/);
+  assert.equal(existsSync(materials), false);
+  rmSync(folder, {recursive: true});
+  assert.match((await rejects(workspace.check(projectId), 'not_found')).message, /移动硬盘/);
+  assert.equal(existsSync(folder), false);
+});
+
 test('没选过文件夹的项目：报错', async t => {
   const {workspace, source} = await setup(t);
   await rejects(workspace.importFile(randomUUID(), source('a.pdf', '内容')), 'not_found');

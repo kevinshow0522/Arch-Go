@@ -10,7 +10,7 @@ import type {Json} from '../../src/core/errors.ts';
 import {loadModules} from '../../src/core/module-definition.ts';
 import {METHODS} from '../../src/core/service.ts';
 import type {Actor, Ctx, MethodDef} from '../../src/core/service.ts';
-import {call, fixture, fixtures, rejects, send, skillRoot, testModules, throws} from '../helpers.ts';
+import {bench, call, fixture, fixtures, rejects, send, skillRoot, testModules, throws} from '../helpers.ts';
 import type {Fixture} from '../helpers.ts';
 
 const count = (db: DatabaseSync, table: string) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n;
@@ -326,6 +326,34 @@ test('只读和成员不能改成员；最后一个负责人移不走', async t 
   await set('member', 'owner', null);
   await rejects(call(f.owner, 'getProject', {project_id: f.projectId}), 'not_found');
   await rejects(set('member', 'member', null), 'blocked');
+});
+
+test('改名字：编号不变，以前的确认还是这个人的；已经发出去的凭证也用新名字', async t => {
+  const f = await bench(t);
+  await f.deliver('T1');
+  await f.deliver('T2');
+  const first = await f.request('P1');
+  await f.confirm(first);
+  f.service.renameUser(f.users.owner, ' 赵甲甲 ');
+  assert.deepEqual(f.service.listUsers()[0], {id: f.users.owner, name: '赵甲甲'});
+  const people = await call(f.owner, 'listPeople', {project_id: f.projectId});
+  assert.deepEqual(people[0], {user_id: f.users.owner, name: '赵甲甲'});
+
+  await f.authorize('T3');
+  await f.deliver('T3');
+  const second = await f.request('P2');
+  await f.confirm(second);
+  const decided = f.db.prepare('SELECT decided_by, decided_name FROM confirmations ORDER BY rowid').all().map(row => ({...row}));
+  assert.deepEqual(decided, [{decided_by: f.users.owner, decided_name: '赵甲'}, {decided_by: f.users.owner, decided_name: '赵甲甲'}]);
+  const work = await f.round('T5');
+  f.service.renameUser(f.users.owner, '赵丙');
+  await work.card(); // 开着的那一轮照常做
+
+  throws(() => f.service.renameUser(f.users.owner, '  '), 'invalid');
+  throws(() => f.service.renameUser(randomUUID(), '某人'), 'not_found');
+  for (const client of [f.owner, work.gpt]) {
+    for (const method of ['renameUser', 'gpt.renameUser', 'gpt.rename_user']) await rejects(call(client, method, {name: '某人'}), 'not_found');
+  }
 });
 
 test('建项目：建项目的人是负责人，每一步都有任务，按需的也有', async t => {
