@@ -6,8 +6,8 @@ export type Extraction = {state: '已读' | '扫描件' | '未读' | '读不了'
   unit: Unit | null; pages: Page[]; reason: string | null;
   retry?: true}; // 读得太久、读的进程没了：文件不一定坏，再读一次可能就好
 
-// 各种格式的读法交出来的一页。failed 是这一页读不出来，别的页还能读
-export type FoundPage = {label: string; text: string; scanned: boolean; failed?: boolean};
+// 各种格式的读法交出来的一页。failed 是这一页读不出来，别的页还能读；unsure 是有的数字可能连错了
+export type FoundPage = {label: string; text: string; scanned: boolean; failed?: boolean; unsure?: boolean};
 
 export const MAX_PAGES = 3000;
 export const MAX_TEXT = 100_000_000; // 一份文件取出的文字，按字数算

@@ -8,28 +8,41 @@ const SYMBOL_HIGH = '€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×�
 const spread = (from: number, chars: string): [number, string][] => [...chars].map((char, index) => [from + index, char]);
 const TABLES: [font: RegExp, table: Map<number, string>][] = [
   [/^wingdings\s*2/i, new Map([[0x4f, '✗'], [0x50, '✓'], [0x51, '☒'], [0x52, '☑'], [0x53, '☒'], [0x54, '☒'], [0xa3, '□']])],
-  [/^wingdings(?!\s*3)/i, new Map([[0x4a, '☺'], [0x6c, '●'], [0x6e, '■'], [0x6f, '□'], [0x71, '□'], [0x72, '□'], [0x75, '◆'], [0x76, '❖'],
+  [/^wingdings\s*3/i, new Map()],
+  [/^wingdings/i, new Map([[0x4a, '☺'], [0x6c, '●'], [0x6e, '■'], [0x6f, '□'], [0x71, '□'], [0x72, '□'], [0x75, '◆'], [0x76, '❖'],
     ...spread(0x81, '①②③④⑤⑥⑦⑧⑨⑩'), ...spread(0x8c, '❶❷❸❹❺❻❼❽❾❿'), [0x9f, '•'], [0xa1, '○'], [0xa7, '▪'], [0xa8, '□'], [0xab, '★'], [0xd8, '➢'],
     ...spread(0xdf, '←→↑↓'), [0xe8, '➔'], [0xfb, '✗'], [0xfc, '✓'], [0xfd, '☒'], [0xfe, '☑']])],
   [/^webdings/i, new Map([[0x61, '✔'], [0x63, '□'], [0x72, '✖']])],
-  [/^symbol/i, new Map([...spread(0x20, SYMBOL_LOW), ...spread(0xa0, SYMBOL_HIGH), [0xf1, '〉'], [0xf2, '∫']])],
+  [/^symbol(mt|\b)/i, new Map([...spread(0x20, SYMBOL_LOW), ...spread(0xa0, SYMBOL_HIGH), [0xf1, '〉'], [0xf2, '∫']])],
 ];
 
 // 符号字体的字放在 F020–F0FF 这一段
 export const hasSymbols = (text: string): boolean => /[\uf020-\uf0ff]/.test(text);
 
-// 字体名字前面可能带着“ABCDEF+”。没给字体、或字体不认识的，原样留着，由 markUnknown 处理
+// 字体名字前面可能带着“ABCDEF+”
+const tableOf = (font: string | undefined) => font && TABLES.find(([name]) => name.test(font.replace(/^[A-Z]{6}\+/, '')))?.[1];
+
+// 没给字体、或字体不认识的，原样留着，由 markUnknown 处理
 export function readSymbols(text: string, font: string | undefined): string {
-  if (!font || !hasSymbols(text)) return text;
-  const table = TABLES.find(([name]) => name.test(font.replace(/^[A-Z]{6}\+/, '')))?.[1];
+  const table = hasSymbols(text) && tableOf(font);
   return table ? text.replace(/[\uf020-\uf0ff]/g, char => table.get(char.charCodeAt(0) - 0xf000) ?? char) : text;
+}
+
+// Office 里也常存成平常的字，换上符号字体才变样：Wingdings 2 的 R 看到的是 ☑。
+// 英文数字那一段和后面 ³ £ 这一段，可以各用一种字体。表里没有的放回 F0 那一段，由 markUnknown 留记号
+export function readFont(text: string, low: string | undefined, high = low): string {
+  const tables = [tableOf(low), tableOf(high)] as const;
+  if (!tables[0] && !tables[1]) return text;
+  return text.replace(/[\x20-\x9f\xa1-\xff\uf020-\uf0ff]/g, char => {
+    const code = char.charCodeAt(0);
+    const table = tables[code < 0x80 ? 0 : 1];
+    return table ? table.get(code % 0xf000) ?? String.fromCharCode(0xf000 + code % 0xf000) : char;
+  });
 }
 
 // Word 插入的一个符号：编号可能带 F0，也可能不带；不是符号字体的，编号就是字本身
 export function readSymbol(code: number, font: string): string {
-  const isSymbolFont = TABLES.some(([name]) => name.test(font)) || /^wingdings/i.test(font);
-  if (!Number.isInteger(code) || code <= 0 || code > 0xffff) return MARK;
-  return readSymbols(String.fromCharCode(isSymbolFont && code < 0x100 ? code + 0xf000 : code), font);
+  return Number.isInteger(code) && code > 0 && code <= 0xffff ? readFont(String.fromCharCode(code), font) : MARK;
 }
 
 // 行首那几个编号，常见符号字体里都是项目符号；其余的说不准，留个记号

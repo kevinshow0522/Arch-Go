@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync, statSync, truncateSync, writeFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import type {TestContext} from 'node:test';
 import {constants, deflateRawSync} from 'node:zlib';
-import {createCanvas, loadImage} from '@napi-rs/canvas';
+import {createCanvas, GlobalFonts, loadImage, PDFDocument} from '@napi-rs/canvas';
 import {strToU8, zipSync} from 'fflate';
 import {EXTRACT_VERSION, extractFile, extractPages, renderPage} from '../../src/local/extract/index.ts';
 import type {Extraction} from '../../src/local/extract/index.ts';
@@ -904,4 +905,151 @@ test('怎么都关不掉的进程：到时间就给结果，后面的照常，�
   const started = performance.now();
   await reader.close();
   assert.ok(performance.now() - started < 4000);
+});
+
+// ── 第二轮审查 ──────────────────────────────────────
+
+test('用符号字体打的平常字：三种 Office 都按字体换，查不到的留记号，普通字体的不动', async t => {
+  const font = (name: string, more = '') => `<w:rFonts w:ascii="${name}" w:hAnsi="${name}"${more}/>`;
+  const styles = '<w:styles><w:style w:type="character" w:styleId="勾"><w:rPr><w:rFonts w:ascii="Wingdings 2" w:hAnsi="Wingdings 2"/></w:rPr></w:style></w:styles>';
+  const word = await read(t, '符号字体.docx', docx([
+    `<w:p>${run('R', font('Wingdings 2'))}${run('一类高层 ')}${run('£', font('Wingdings 2'))}${run('二类高层 耐火 ')}${run('³', font('Symbol'))}${run('2.0h')}</w:p>`,
+    `<w:p>${run('R', '<w:rStyle w:val="勾"/>')}${run('同意，')}${run('±×', font('Symbol'))}${run('A 5', font('Wingdings'))}${run('p', font('Wingdings 3'))}</w:p>`,
+    // 注明按中文字体显示的 ³，不是 Symbol 里的 ≥；名字像的字体也不是
+    `<w:p>${run('m³', font('Symbol', ' w:eastAsia="宋体" w:hint="eastAsia"'))}${run('abc±', font('Symbola'))}</w:p>`,
+  ].join(''), {'word/styles.xml': styles}));
+  assert.equal(word.pages[0]!.text, '☑一类高层 □二类高层 耐火 ≥2.0h\n☑同意，±⋅[符号] [符号]\nμ³abc±');
+
+  const styled = '<styleSheet><fonts><font><name val="宋体"/></font><font><name val="Wingdings 2"/></font></fonts><cellXfs><xf fontId="0"/><xf fontId="1"/></cellXfs></styleSheet>';
+  const sheet = await read(t, '符号字体.xlsx', xlsx(`<row r="1"><c r="A1" t="s" s="1"><v>0</v></c><c r="B1" t="s"><v>0</v></c><c r="C1" t="s" s="1"><v>1</v></c>
+    <c r="D1" t="inlineStr" s="1"><is><t>£</t></is></c></row>`, {'xl/styles.xml': styled,
+    'xl/sharedStrings.xml': '<sst><si><t>R</t></si><si><r><rPr><rFont val="Symbol"/></rPr><t>³</t></r><r><rPr><rFont val="宋体"/></rPr><t>2.0h</t></r></si></sst>'}));
+  assert.equal(sheet.pages[0]!.text, '第1行\t☑\tR\t≥2.0h\t□');
+
+  const shape = (props: string, text: string) => `<a:r><a:rPr>${props}</a:rPr><a:t>${text}</a:t></a:r>`;
+  const deck = await read(t, '符号字体.pptx', pptx([{body: `<p:sp><p:txBody><a:p>${shape('<a:latin typeface="Symbol"/>', '³')}${shape('', '2.0h ')}${
+    shape('<a:sym typeface="Wingdings"/>', 'à 见 A 栋')}</a:p></p:txBody></p:sp>`}]));
+  assert.equal(deck.pages[0]!.text, '≥2.0h → 见 A 栋');
+});
+
+test('图表的分类有两层：每个数都写全两层的名字', async t => {
+  const points = (...items: [number, string | number][]) => items.map(([index, value]) => `<c:pt idx="${index}"><c:v>${value}</c:v></c:pt>`).join('');
+  const levels = `<c:multiLvlStrRef><c:multiLvlStrCache><c:ptCount val="5"/><c:lvl>${points([0, '一季度'], [1, '二季度'], [2, '一季度'], [3, '二季度'])}</c:lvl>
+    <c:lvl>${points([0, '2025年'], [2, '2026年'], [4, '合计'])}</c:lvl></c:multiLvlStrCache></c:multiLvlStrRef>`;
+  const result = await read(t, '两层.docx', docx('<w:p><w:r><w:drawing><c:chart r:id="c1"/></w:drawing></w:r></w:p>', {
+    'word/_rels/document.xml.rels': rels([['c1', 'chart', 'charts/chart1.xml']]),
+    'word/charts/chart1.xml': `<c:chartSpace><c:chart><c:plotArea><c:ser><c:cat>${levels}</c:cat><c:val><c:numRef><c:numCache>${
+      points([0, 1], [1, 2], [2, 3], [3, 4], [4, 10])}</c:numCache></c:numRef></c:val></c:ser></c:plotArea></c:chart></c:chartSpace>`}));
+  assert.equal(result.pages[0]!.text, '图表\n2025年 一季度\t1\n2025年 二季度\t2\n2026年 一季度\t3\n2026年 二季度\t4\n合计\t10');
+});
+
+test('PDF 表单：下拉框写页面上显示的字，单选不拿内部名字当答案', async t => {
+  const annotations = [
+    `<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T ${utf16('耐火等级')} /Rect [30 30 90 50] /Opt [[(1) ${utf16('一级')}] [(2) ${utf16('二级')}]] /V (2) >>`,
+    `<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 393216 /T ${utf16('用途')} /Rect [30 60 90 80] /Opt [[(1) ${utf16('住宅')}]] /V ${utf16('自己填的')} >>`,
+    '<< /Type /Annot /Subtype /Widget /Parent 11 0 R /Rect [10 10 20 20] /AS /1 /AP << /N << /1 12 0 R /Off 12 0 R >> >> >>',
+    `<< /FT /Btn /Ff 32768 /T ${utf16('分类')} /V /1 /Kids [10 0 R] >>`,
+    '<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length 0 >>\nstream\n\nendstream',
+  ];
+  const pdf = withAnnotations(pdfWithFonts([['SimSun', '这一页有不少于十个字的正文']]), annotations, '/AcroForm << /Fields [8 0 R 9 0 R 11 0 R] >>')
+    .replace(/\/Annots \[[^\]]*\]/, '/Annots [8 0 R 9 0 R 10 0 R]');
+  const result = await read(t, '表单.pdf', pdf);
+  assert.equal(result.pages[0]!.text, '这一页有不少于十个字的正文\n表单：\n耐火等级：二级\n用途：自己填的\n分类：选了一项，选的是哪项要看原页');
+});
+
+test('公式里分数前后的整数不和分数连在一起；下标的数字也不和别的数连成一个', async t => {
+  const m = (text: string) => `<m:r><m:t>${text}</m:t></m:r>`;
+  const half = `<m:f><m:num>${m('1')}</m:num><m:den>${m('2')}</m:den></m:f>`;
+  const equation = `<m:oMath>${m('3')}${half}${m('5')}</m:oMath>`;
+  const log = `<m:oMath><m:sSub><m:e>${m('log')}</m:e><m:sub>${m('2')}</m:sub></m:sSub>${m('8')}</m:oMath>`;
+  const lowered = '<w:vertAlign w:val="subscript"/>';
+  const word = await read(t, '分数.docx', docx(`<w:p>${run('净高 ')}${equation}${run(' m')}</w:p><w:p>${log}</w:p>
+    <w:p>${run('净高 3')}<m:oMath>${half}</m:oMath></w:p><w:p>${run('CO')}${run('2', lowered)}${run('，1010')}${run('2', lowered)}${run('，log')}${run('2', lowered)}${run('8')}</w:p>`));
+  assert.equal(word.pages[0]!.text, '净高 3 1/2 5 m\nlog2 8\n净高 3 1/2\nCO2，1010_2，log2 8');
+  const deck = await read(t, '分数.pptx', pptx([{body: `<p:sp><p:txBody><a:p><a:r><a:t>净高 3</a:t></a:r><a14:m><m:oMath>${half}</m:oMath></a14:m></a:p></p:txBody></p:sp>`}]));
+  assert.equal(deck.pages[0]!.text, '净高 3 1/2');
+});
+
+test('页眉页脚：只去掉页码，比例、数字和编号都留着', async t => {
+  const field = (code: string, value: string) => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> ${code} </w:instrText></w:r>
+    <w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(value)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  const lines = ['1/100', '1,200', '300', '第 3 页 共 9 页', '- 3 -', 'Page 3 of 9'].map(text => p(text)).join('');
+  const result = await read(t, '页眉.docx', docx(p('正文'), {
+    'word/_rels/document.xml.rels': rels([['h', 'header', 'header1.xml'], ['f', 'footer', 'footer1.xml']]),
+    'word/header1.xml': `<w:hdr>${lines}</w:hdr>`,
+    'word/footer1.xml': `<w:ftr><w:p>${field('PAGE \\* MERGEFORMAT', '12')}</w:p><w:p><w:fldSimple w:instr=" PAGE ">${run('13')}</w:fldSimple>${run('/')}${field('NUMPAGES', '40')}</w:p>
+      <w:p>${field('DATE', '2026-3-9')}</w:p></w:ftr>`}));
+  assert.equal(result.pages[1]!.text, '1/100\n1,200\n300\n2026-3-9');
+  const sheet = await read(t, '页眉.xlsx', xlsx('', {'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData>
+    <headerFooter><oddHeader>1/100</oddHeader><oddFooter>&amp;P/&amp;N</oddFooter></headerFooter></worksheet>`}));
+  assert.equal(sheet.pages[0]!.text, '第1行\t7\n页眉页脚：1/100');
+});
+
+// 真的由画图程序存出来的 PDF。每截是（文字，字号，比这一行高出多少）；给了 at 的画在那个横坐标上，不接着前一截
+type Run = [text: string, size: number, rise?: number, at?: number];
+function printedPdf(...pages: Run[][][]): Uint8Array {
+  const fonts = path.join(path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'standard_fonts');
+  GlobalFonts.registerFromPath(path.join(fonts, 'LiberationSans-Regular.ttf'), 'Printed');
+  const pdf = new PDFDocument();
+  for (const lines of pages) {
+    const context = pdf.beginPage(600, 800);
+    for (const [index, runs] of lines.entries()) {
+      let x = 50;
+      for (const [text, size, rise = 0, at] of runs) {
+        context.font = `${size}px Printed`;
+        context.fillText(text, at ?? x, 60 + index * 40 - rise);
+        x = (at ?? x) + context.measureText(text).width;
+      }
+    }
+    pdf.endPage();
+  }
+  return pdf.close();
+}
+
+test('PDF：上标、下标和旁边的数字分得开，写法和 Word 一样；字号不一的普通一行不动', async t => {
+  const result = await read(t, '上标.pdf', printedPdf([
+    [['Load 10', 12], ['4', 8, 4.4], ['m', 12], ['2', 8, 4.4], [' and 10', 12], ['-3', 8, 4.4], [', CO', 12], ['2', 8, -1.4], [' in air', 12]],
+    [['See the code', 12], ['1', 8, 4.4], [' for 120', 12], ['2', 10, 4.7], [' cars', 12]],
+    [['Height ', 20], ['60', 12], [' m, area ', 12], ['12', 18], ['50', 9], [' and 3', 12], ['.', 9], ['5', 9]],
+    [['log', 12], ['2', 8, -3], ['8, a', 12], ['1', 8, -1.4], ['2', 8, 4.4], [', 10', 12], ['2', 8, -1.4]],
+    [['Net 3', 12], ['1', 8, 4.4], ['/', 12], ['2', 8, -1.4], [' m', 12]],
+    [['235', 8, 4.4], ['U', 12]],
+  ]));
+  assert.deepEqual(result.pages[0]!.text.split('\n'), ['Load 10^4m2 and 10^-3, CO2 in air', 'See the code1 for 120^2 cars',
+    'Height 60 m, area 1250 and 3.5', 'log2 8, a1^2, 10_2', 'Net 3 1/2 m', '235U']);
+  assert.equal(result.reason, null);
+});
+
+test('PDF：横着放的图纸，上标照样认得', async t => {
+  const upright = printedPdf([[['Load 10', 12], ['4', 8, 4.4], ['m of the steel', 12]]]);
+  const pdf = new PDFDocument();
+  const context = pdf.beginPage(600, 800);
+  context.translate(300, 700);
+  context.rotate(-Math.PI / 2);
+  for (const [text, size, x, y] of [['Load 10', 12, 0, 0], ['4', 8, 0, -4.4], ['m of the steel', 12, 0, 0]] as const) {
+    context.font = `${size}px Printed`;
+    context.fillText(text, x, y);
+    context.translate(context.measureText(text).width, 0);
+  }
+  pdf.endPage();
+  for (const bytes of [upright, pdf.close()]) {
+    assert.deepEqual(texts(await read(t, '横放.pdf', bytes)), ['Load 10^4m of the steel']);
+  }
+});
+
+test('PDF：数字高低看不准的，文字不动，写明是哪几页', async t => {
+  const plain: Run[] = [['This page has enough letters', 12]];
+  const result = await read(t, '看不准.pdf', printedPdf(
+    [plain],
+    [plain, [['Load 10', 12], ['4', 12, 5], [' kN', 12]]], // 一样大，却高出一截
+    [plain, [['Load 10', 12], ['4', 8, 1.4], [' kN', 12]]], // 只高出一点点
+    [plain, [['Load 10', 12, 0, 50], ['m of steel', 12, 0, 96], ['4', 8, 4.4, 90.5]]], // 上标最后才画
+    [plain, [['x = 10', 12, 0, 50], ['4', 8, 4.4, 83.1], ['2', 8, -2.5, 83.1]]], // 上下叠着
+    [plain, [['Load 10', 12], ['4', 8, 4.4], ['m', 12]]],
+  ));
+  assert.equal(result.state, '已读');
+  assert.equal(result.reason, '第 2、3、4、5 页有高低不齐的数字，可能连错了，请对照原文件');
+  assert.match(result.pages[1]!.text, /Load 104 kN/);
+  assert.match(result.pages[4]!.text, /x = 104/);
+  assert.match(result.pages[5]!.text, /Load 10\^4m/);
 });
