@@ -670,7 +670,7 @@ test('登记以后、记下以前应用没了，用户又导入了更新的一�
 });
 
 test('改回以前的内容时应用没了：这一版还没登记过，接着导照样登记；后来又改了就不登记', async t => {
-  for (const later of [false, true]) {
+  for (const later of [[], ['第三稿'], ['第三稿', '第四稿']]) {
     const s = await stage(t);
     const {d, importer, check, run} = s;
     const plan = d.source('计划.docx', '第一稿', '甲方');
@@ -679,14 +679,23 @@ test('改回以前的内容时应用没了：这一版还没登记过，接着�
     await run(plan);
     writeFileSync(plan, '第一稿');
     await dieAt(s, await check([plan]), 1);
-    if (later) {
-      writeFileSync(plan, '第三稿');
+    for (const text of later) {
+      writeFileSync(plan, text);
       await run(plan);
     }
     const [result] = await importer().resumeImport(d.project_id, true);
-    assert.deepEqual([result!.result, result!.reason], later ? ['没导入', NEWER] : ['已导入', null]);
-    assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿'), ['第一稿', '第二稿', later ? '第三稿' : '第一稿']);
+    assert.deepEqual([result!.result, result!.reason], later.length ? ['没导入', NEWER] : ['已导入', null]);
+    assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿', '第四稿'), ['第一稿', '第二稿', ...later.length ? later : ['第一稿']]);
   }
+});
+
+test('放进去以后应用没了，用户又导入了名字像是另存的那份：接着导还是登记成原来定的名字', async t => {
+  const s = await stage(t);
+  const {d, importer, check, run, versions} = s;
+  await dieAt(s, await check([d.source('计划.docx', '计划', '甲方')]), 1);
+  await run(d.source('计划（甲方）.docx', '别的事', '甲方'));
+  assert.deepEqual(await importer().resumeImport(d.project_id, true), [{name: '计划.docx', result: '已导入', reason: null}]);
+  assert.deepEqual(await versions(), {'计划（甲方）.docx': 1, '计划.docx': 1});
 });
 
 test('一批里有同一份资料的两版，在任何一处断开：接着导以后还是这两版，顺序不变', async t => {
