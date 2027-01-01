@@ -53,7 +53,7 @@ export async function desk(t: TestContext) {
   await workspace.bind(project_id, folder);
   const reader = fakeReader();
   const textDb = path.join(data, 'text.db');
-  const changed: string[] = [];
+  const changed: (string | null)[] = [];
   const opened: Library[] = [];
   t.after(() => { for (const library of opened) library.close(); });
 
@@ -83,7 +83,7 @@ export async function desk(t: TestContext) {
     async addRead(library: Library, name: string, content: string) {
       const item = await this.add(name, content);
       library.enqueue(item);
-      await until(() => library.about(item.sha256) !== null && library.status().waiting === 0);
+      await until(() => library.about(item.project_id, item.sha256) !== null && library.status().waiting === 0);
       return item;
     },
     pagesOf: async (project = project_id) => Object.fromEntries((await list(project)).map(item => [item.name, item.versions.at(-1).pages])),

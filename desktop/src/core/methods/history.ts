@@ -160,7 +160,7 @@ function readRows(ctx: Ctx, task: Task): Reads[] {
   const {concludes} = stepOf(def, task.step_id);
   const points = def.confirm_points.filter(point => point.conclusions.some(id => concludes.includes(id))).map(point => point.id);
   const rows: Row[] = ctx.db.prepare(`
-    SELECT l.created_at AS at, u.name AS by_name, l.run_id, r.kind = 'review' AS reviewing, l.query, l.material_id, l.version,
+    SELECT l.created_at AS at, u.name AS by_name, l.run_id, r.kind = 'review' AS reviewing, l.query, l.failure, l.material_id, l.version,
       l.first_page, l.last_page, v.name, p.unit
     FROM read_log l JOIN runs r ON r.id = l.run_id JOIN users u ON u.id = l.created_by
     LEFT JOIN material_versions v ON v.material_id = l.material_id AND v.version = l.version
@@ -188,14 +188,16 @@ function pageText(reads: Row[]): string {
 }
 
 function readEntry({at, reads}: Reads): Entry {
-  const [{by_name, reviewing, query, name, version, unit}] = reads;
-  const what = query !== null ? `搜了${[...new Set(reads.map(row => `“${row.query}”`))].join('、')}`
-    : `读了 ${name}${version > 1 ? `（第 ${version} 版）` : ' '}第 ${pageText(reads)} ${unitWord(unit ?? '页')}`;
-  return entry({at, by_name}, '读资料', `${reviewing ? '复核时' : ''}${what}`);
+  const [{by_name, reviewing, query, name, version, unit, failure}] = reads;
+  const [does, what, failed] = query !== null
+    ? ['搜', [...new Set(reads.map(row => `“${row.query}”`))].join('、'), '没搜成']
+    : ['读', ` ${name}${version > 1 ? `（第 ${version} 版）` : ' '}第 ${pageText(reads)} ${unitWord(unit ?? '页')}`, '没读到'];
+  return entry({at, by_name}, '读资料',
+    `${reviewing ? '复核时' : ''}${failure === null ? `${does}了${what}` : `想${does}${what}，${failed}：${failure}`}`);
 }
 
 // 一轮里连着读同一份资料的同一版，合成一条，时间写第一次的；中间搜过不算断开，搜的词自己合成一条。
-// 中间有别的记录，就另起一条，不然先后就乱了
+// 中间有别的记录，就另起一条，不然先后就乱了；没读到的和读到的分开，原因不同的也分开
 function joinReads(items: (Entry | Reads)[]): Entry[] {
   const joined: (Entry | Reads)[] = [];
   let lately: Reads[] = []; // 最近一条别的记录以后读的
@@ -207,7 +209,7 @@ function joinReads(items: (Entry | Reads)[]): Entry[] {
     }
     const [row] = item.reads;
     const last = lately.findLast(other => (other.reads[0].query === null) === (row.query === null));
-    if (last && ['run_id', 'material_id', 'version'].every(key => last.reads[0][key] === row[key])) {
+    if (last && ['run_id', 'material_id', 'version', 'failure'].every(key => last.reads[0][key] === row[key])) {
       last.reads.push(row);
     } else {
       lately.push(item);

@@ -10,7 +10,8 @@ import {gptWorkMethods} from './methods/gpt-work.ts';
 import {historyMethods} from './methods/history.ts';
 import {materialMethods} from './methods/materials.ts';
 import {projectMethods, requireRole, roleIn} from './methods/projects.ts';
-import {readingMethods} from './methods/reading.ts';
+import {readingMethods, recordRead} from './methods/reading.ts';
+import type {ReadOutcome} from './methods/reading.ts';
 import {resultMethods} from './methods/results.ts';
 import {renewClaims, runMethods, whyOver} from './methods/runs.ts';
 import {GPT_TOOLS} from './module-definition.ts';
@@ -21,10 +22,14 @@ export type Service = { // 只给宿主程序用，不经过 call
   createUser(name: string): string;
   listUsers(): {id: string; name: string}[];
   issueUserCredential(userId: string): string;
-  connect(token: string): Client;
+  connect(token: string): Connection;
   close(): void;
 };
 export type Client = {call(method: string, input: Json): Promise<Json>};
+export type Connection = Client & {
+  // 应用把资料内容给了 GPT 以后登记，没给成的写上原因。不是工具，GPT 用 call 叫不到。这里拒绝了，内容就不能给
+  recordRead(outcome: ReadOutcome): Promise<void>;
+};
 
 export type Actor =
   | {kind: 'user'; user_id: string; name: string}
@@ -161,16 +166,25 @@ function runOnce(ctx: Ctx, def: MethodDef, requestId: string, raw: Json, input: 
   return response;
 }
 
+// 意外错误的原文可能带本机路径，只说没完成，也不留 cause
+function plainly<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    throw error instanceof ApiError ? error : new ApiError('invalid', '操作没有完成，请再试一次。');
+  }
+}
+
 export function openService(options: {dbPath: string; modules: ModuleSet; now?: () => Date}): Service {
   const {modules, now = () => new Date()} = options;
   const db = openDatabase(options.dbPath);
   const tokens = tokenStore();
 
-  function dispatch(token: string, name: string, value: unknown): Json {
+  function dispatch(token: string, choose: (actor: Actor) => MethodDef, value: unknown): Json {
     const actor = tokens.verify(token);
     if (!actor) throw badToken();
     if (actor.kind === 'gpt') checkRun(db, actor, now());
-    const def = findMethod(db, actor, name);
+    const def = choose(actor);
     const {requestId, raw, input} = readInput(def, value);
     const text = transaction(db, () => {
       const ctx: Ctx = {db, actor, now: now(), modules, tokens, role: null, definitions: new Map()};
@@ -199,14 +213,13 @@ export function openService(options: {dbPath: string; modules: ModuleSet; now?: 
       return tokens.issue({kind: 'user', user_id: userId, name: String(user.name)});
     },
     connect: token => ({
-      async call(method, input) {
-        try {
-          return dispatch(token, method, input);
-        } catch (error) {
-          // 意外错误的原文可能带本机路径，只说没完成，也不留 cause
-          throw error instanceof ApiError ? error : new ApiError('invalid', '操作没有完成，请再试一次。');
-        }
-      },
+      call: async (method, input) => plainly(() => dispatch(token, actor => findMethod(db, actor, method), input)),
+      recordRead: async outcome => plainly(() => {
+        dispatch(token, actor => {
+          findMethod(db, actor, `gpt.${outcome.tool}`); // 能用这个读取工具，才能登记用它读的
+          return recordRead;
+        }, outcome);
+      }),
     }),
     close() {
       if (db.isOpen) db.close();

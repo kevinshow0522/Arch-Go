@@ -10,13 +10,18 @@ import {ApiError} from '../core/errors.ts';
 import {sameName} from '../core/names.ts';
 
 const MATERIALS = '项目资料';
-const AREAS = [MATERIALS, '工作文件', '成果输出'];
+const OUTPUTS = ['工作文件', '成果输出'];
+const AREAS = [MATERIALS, ...OUTPUTS];
 
 export type Workspace = {
   bind(projectId: string, folder: string): Promise<void>;
   // name 是另起的名字，不写就用原来的
   importFile(projectId: string, source: string, name?: string): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
+  // 把登记过、现在找不到或被改过的那份放回原来的位置。那里有别的内容就放在旁边，不盖掉
+  restore(projectId: string, source: string, relPath: string, sha256: string): Promise<void>;
   locate(projectId: string, relPath: string, sha256: string): Promise<{state: '正常' | '找不到' | '内容变了'; path: string | null}>;
+  // 是不是这个项目自己的“工作文件”或“成果输出”，里面不是资料
+  isOutput(projectId: string, folder: string): boolean;
 };
 
 // 去掉末尾的“ (2)”之类，同一份文件的几个副本就得到同一个名字
@@ -65,12 +70,15 @@ export async function hashFile(file: string): Promise<{sha256: string; size: num
   return {sha256: hash.digest('hex'), size};
 }
 
+const tooLong = () => new ApiError('invalid', '文件的名字太长，请改短一点再导入。');
+
 // 系统报错里有本机路径，换成自己的话
 export async function guard<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENAMETOOLONG') throw tooLong();
     throw new ApiError('invalid', '文件没有处理成。请关掉正在使用它的程序，检查能不能读写，再试一次。');
   }
 }
@@ -87,6 +95,7 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
 const TEMP = /^导入中-(\d+)-[0-9a-f-]{36}\.tmp$/;
 const tempName = () => `导入中-${Date.now()}-${randomUUID()}.tmp`;
 const LEFTOVER_MS = 24 * 60 * 60_000;
+export const isLeftover = (name: string) => TEMP.test(name);
 
 function removeQuietly(file: string): void {
   try {
@@ -117,6 +126,20 @@ async function place(temp: string, file: string): Promise<boolean> {
   if (statOrNull(file)) return false;
   await fs.rename(temp, file);
   return true;
+}
+
+// Windows 不让用的名字，加了后缀也不行。从别的电脑拷来的文件可能叫这个，存进去以后打不开也删不掉
+const isReserved = (name: string) => /^(con|prn|aux|nul|(com|lpt)[0-9¹²³])$/i.test(name.split('.')[0]!.trim());
+
+// 资料区里往下几层的文件夹，没有就建。不跟着链接走，不然会建到项目外面去
+function folderIn(area: string, names: string[]): string {
+  let folder = area;
+  for (const name of names) {
+    folder = path.join(folder, name);
+    if (!statOrNull(folder)) mkdirSync(folder);
+    if (!statOrNull(folder)!.isDirectory()) throw new ApiError('invalid', '登记的文件夹现在是链接或文件，没有放进去。');
+  }
+  return folder;
 }
 
 // 资料区里同名（含“名字 (2)”这种）且内容一样的文件直接用；否则复制一份，起一个没人用的名字
@@ -223,6 +246,14 @@ export function openWorkspace(dataDir: string): Workspace {
     return requireFolder(folder);
   }
 
+  function materialsOf(projectId: string): string {
+    const area = path.join(folderOf(projectId), MATERIALS);
+    const stat = statOrNull(area);
+    if (!stat) throw new ApiError('not_found', '项目文件夹里的“项目资料”不见了。请把它找回来，或者重新选一次项目文件夹。');
+    if (!stat.isDirectory()) throw new ApiError('invalid', '“项目资料”被换成了链接或文件，没有导入。请换回普通文件夹。');
+    return area;
+  }
+
   // 中间不能有 await：读出、检查、写回要一口气做完
   function bindNow(projectId: string, chosen: string): void {
     if (!path.isAbsolute(chosen)) throw new ApiError('invalid', '请选一个完整的文件夹位置。');
@@ -251,19 +282,17 @@ export function openWorkspace(dataDir: string): Workspace {
     bind: (projectId, folder) => guard(async () => bindNow(projectId, folder)),
 
     importFile: (projectId, source, name = path.basename(source)) => guard(() => inTurn(async () => {
-      const area = path.join(folderOf(projectId), MATERIALS);
+      folderOf(projectId);
       const stat = statOrNull(source);
       if (!stat) throw new ApiError('not_found', '找不到要导入的文件。');
       if (!stat.isFile()) throw new ApiError('invalid', '只能导入文件，不能导入文件夹或快捷链接。');
       if (!safeRecordFile(`${MATERIALS}/${name}`) || /[\/\\]/.test(name)) {
         throw new ApiError('invalid', '文件名里有不能用的字符，请改名后再导入。');
       }
-      const areaStat = statOrNull(area);
-      if (!areaStat) throw new ApiError('not_found', '项目文件夹里的“项目资料”不见了。请把它找回来，或者重新选一次项目文件夹。');
-      if (!areaStat.isDirectory()) {
-        throw new ApiError('invalid', '“项目资料”被换成了链接或文件，没有导入。请换回普通文件夹。');
-      }
-      if (TEMP.test(path.basename(source))) throw new ApiError('invalid', '这是上次没有导完留下的临时文件，请重新选原来的那份。');
+      if (isReserved(name)) throw new ApiError('invalid', '这个文件名是电脑系统留用的，请改名后再导入。');
+      if (name.length > 255) throw tooLong();
+      const area = materialsOf(projectId);
+      if (isLeftover(path.basename(source))) throw new ApiError('invalid', '这是上次没有导完留下的临时文件，请重新选原来的那份。');
       await clearLeftovers(area);
       const {sha256, size} = await hashFile(source);
       const realArea = realpathSync(area);
@@ -276,6 +305,28 @@ export function openWorkspace(dataDir: string): Workspace {
       if (!safeRecordFile(rel_path)) throw new ApiError('invalid', '文件所在的文件夹名字里有不能用的字符，请改名后再导入。');
       return {name, rel_path, sha256, size};
     })),
+
+    restore: (projectId, source, relPath, sha256) => guard(() => inTurn(async () => {
+      const [top, ...names] = relPath.split(/[\/\\]/);
+      const name = names.pop();
+      if (!safeRecordFile(relPath) || top !== MATERIALS || !name) throw new ApiError('invalid', '文件位置不对，只能放进“项目资料”。');
+      const area = materialsOf(projectId);
+      const found = await hashFile(source);
+      if (found.sha256 !== sha256) throw new ApiError('changed', '选的文件和登记的不一样，没有放回去。请再试一次。');
+      const folder = folderIn(area, names);
+      await clearLeftovers(folder);
+      await copyIn(folder, source, name, sha256, found.size);
+    })),
+
+    isOutput(projectId, folder) {
+      if (!OUTPUTS.includes(path.basename(folder))) return false;
+      try {
+        const own = path.join(folderOf(projectId), path.basename(folder));
+        return path.relative(realpathSync(own), realpathSync(folder)) === '';
+      } catch {
+        return false; // 项目文件夹不在，选中的就不会是它
+      }
+    },
 
     locate: (projectId, relPath, sha256) => guard(async () => {
       const root = folderOf(projectId);

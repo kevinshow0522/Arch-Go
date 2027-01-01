@@ -15,10 +15,10 @@ const src = path.join(import.meta.dirname, '..', '..', 'src', 'core');
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const count = (db: DatabaseSync, table: string) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n;
 
-test('新库版本号是 5，旧服务打不开', async t => {
+test('新库版本号是 6，旧服务打不开', async t => {
   const f = await fixture(t);
   f.service.close();
-  assert.equal(readFileSync(f.dbPath).readUInt32BE(60), 5);
+  assert.equal(readFileSync(f.dbPath).readUInt32BE(60), 6);
   const before = hash(f.dbPath);
   const old = path.join(src, '..', '..', '..', 'workflow', 'kigaga-workflow-v0.3', 'src', 'project-service.mjs');
   const {ProjectService} = await import(pathToFileURL(old).href);
@@ -91,7 +91,7 @@ for (const withShm of [true, false]) {
     const {dir, closers} = tempDir(t);
     for (const [name, inFile, sql] of [
       ['旧版', 3, 'CREATE TABLE 后加的表 (id TEXT)'],
-      ['新版', 5, 'PRAGMA user_version=6'], // 主文件里还写着 5
+      ['新版', 6, 'PRAGMA user_version=7'], // 主文件里还写着 6
     ] as const) {
       const left = crashed({dir: path.join(dir, name), closers},
         `PRAGMA user_version=${inFile}; PRAGMA wal_checkpoint(TRUNCATE); ${sql}`, withShm);

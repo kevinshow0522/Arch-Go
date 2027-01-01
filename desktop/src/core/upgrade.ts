@@ -70,6 +70,11 @@ CREATE TABLE read_log (
 ${appendOnly(['project_events', 'read_log'])}
 `,
   },
+  {
+    // read_log.failure：没读到的原因。读到了的是空的；版本 5 是准许时就记的，分不出来，都算读到了
+    to: 6,
+    sql: 'ALTER TABLE read_log ADD COLUMN failure TEXT;',
+  },
 ];
 
 export const VERSION = UPGRADES.at(-1)!.to;

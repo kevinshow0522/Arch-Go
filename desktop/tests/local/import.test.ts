@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import type {TestContext} from 'node:test';
 import {ApiError} from '../../src/core/errors.ts';
 import type {Client} from '../../src/core/service.ts';
+import {EXTRACT_VERSION} from '../../src/local/extract/index.ts';
 import {openImporter} from '../../src/local/import.ts';
 import type {Preview} from '../../src/local/import.ts';
 import {rejects} from '../helpers.ts';
@@ -45,6 +47,36 @@ test('选一个文件夹：往下找，跳过 ~$ 开头的临时文件、隐藏�
     'desktop.ini': '隐藏文件', '.git': '隐藏的文件夹', '规划.lnk': '快捷方式', '网站.URL': '快捷方式', '项目': '快捷方式', '没有.pdf': '找不到这个文件'});
   assert.equal(skipped.length, 9);
   assert.deepEqual([d.files(), await d.list()], [[], []], '核对时什么都不导入');
+});
+
+test('AutoCAD 打开图纸时留下的锁文件也跳过', async t => {
+  const {d, preview} = await stage(t);
+  d.source('首层.dwg', '图');
+  const top = path.dirname(d.source('首层.dwl', '锁'));
+  d.source('首层.DWL2', '锁');
+  const {files, skipped} = await preview(top);
+  assert.deepEqual(files.map(file => file.name), ['首层.dwg']);
+  assert.deepEqual(skipped.map(item => item.reason), Array(2).fill('AutoCAD 打开图纸时留下的临时文件'));
+});
+
+test('选的文件夹里有项目文件夹：工作文件、成果输出和没导完的临时文件跳过；自己放进“项目资料”的照样能选', async t => {
+  const {d, preview, run} = await stage(t);
+  await run(d.source('a.pdf', '停车'));
+  writeFileSync(path.join(d.folder, '工作文件', '草稿.docx'), '草稿');
+  writeFileSync(path.join(d.folder, '成果输出', '任务书.docx'), '成果');
+  writeFileSync(path.join(d.materials, '自己放的.pdf'), '车库');
+  const temp = `导入中-${Date.now()}-00000000-0000-0000-0000-000000000000.tmp`;
+  writeFileSync(path.join(d.materials, temp), '半');
+  for (const chosen of [d.folder, path.dirname(d.folder)]) {
+    const {files, skipped} = await preview(chosen);
+    const ours = files.filter(file => file.path.startsWith(d.folder));
+    assert.deepEqual(brief(ours), [['a.pdf', '项目资料', '已有', 'a.pdf'], ['自己放的.pdf', '项目资料', '新的', null]]);
+    const reasons = new Map(skipped.map(item => [item.name, item.reason]));
+    for (const name of ['工作文件', '成果输出']) assert.equal(reasons.get(name), '项目自己的文件夹，不是资料');
+    assert.equal(reasons.get(temp), '上次没有导完留下的临时文件');
+  }
+  // 别的地方叫“工作文件”的文件夹不跳过
+  assert.equal((await preview(path.dirname(d.source('b.pdf', 'b', '来件/工作文件')))).files.length, 1);
 });
 
 test('超过 2000 个文件先停下问；确定了才接着', async t => {
@@ -214,22 +246,81 @@ test('项目里的那份坏了或丢了，再导入一次原文件：补回来�
     assert.equal((await run(file))[0]!.result, '已有');
     assert.equal((await d.workspace.locate(d.project_id, '项目资料/a.pdf', sha256)).state, '正常');
   }
-  assert.equal(library.about(sha256)!.state, '已读');
+  assert.equal(library.about(d.project_id, sha256)!.state, '已读');
   assert.equal(d.count('material_versions'), 1);
 });
 
-test('登记在下一层文件夹里的那份丢了：补不回原处，说明怎么办', async t => {
+for (const [how, move] of [
+  ['挪进下一层', (materials: string) => {
+    mkdirSync(path.join(materials, '来函'));
+    return path.join(materials, '来函', 'a.pdf');
+  }],
+  ['改了名字', (materials: string) => path.join(materials, '规划条件.pdf')],
+] as const) {
+  test(`用户在“项目资料”里把文件${how}，再导入它：放回登记的位置，挪走的那份不动`, async t => {
+    const {d, library, run, settled} = await stage(t);
+    await run(d.source('a.pdf', '停车'));
+    await settled();
+    const moved = move(d.materials);
+    renameSync(path.join(d.materials, 'a.pdf'), moved);
+    assert.equal((await run(moved))[0]!.result, '已有');
+    const [{rel_path, sha256}] = await d.list();
+    assert.equal((await d.workspace.locate(d.project_id, rel_path, sha256)).state, '正常');
+    assert.deepEqual([readFileSync(moved, 'utf8'), readFileSync(path.join(d.materials, 'a.pdf'), 'utf8')], ['停车', '停车']);
+    assert.equal(d.count('material_versions'), 1);
+    assert.equal(library.status().stopped, null);
+  });
+}
+
+test('登记在下一层文件夹里的那份丢了：放回那个文件夹；那里有别的内容，就放在旁边，不盖掉', async t => {
   const {d, run} = await stage(t);
-  const inside = path.join(d.materials, '来函', 'a.pdf');
-  mkdirSync(path.dirname(inside));
-  writeFileSync(inside, '停车');
-  assert.equal((await run(inside))[0]!.result, '已导入');
-  assert.equal((await d.list())[0].rel_path, '项目资料/来函/a.pdf');
-  rmSync(inside);
+  const folder = path.join(d.materials, '来函');
+  mkdirSync(folder);
+  writeFileSync(path.join(folder, 'a.pdf'), '停车');
+  await run(path.join(folder, 'a.pdf'));
+  const [{rel_path, sha256}] = await d.list();
+  assert.equal(rel_path, '项目资料/来函/a.pdf');
+  const original = d.source('a.pdf', '停车');
+  const found = async () => (await d.workspace.locate(d.project_id, rel_path, sha256)).state;
+
+  rmSync(folder, {recursive: true});
+  assert.deepEqual([(await run(original))[0]!.result, await found()], ['已有', '正常']);
+  writeFileSync(path.join(folder, 'a.pdf'), '改过');
+  assert.deepEqual([(await run(original))[0]!.result, await found()], ['已有', '正常']);
+  assert.deepEqual(readdirSync(folder).sort(), ['a (2).pdf', 'a.pdf']);
+  assert.equal(readFileSync(path.join(folder, 'a.pdf'), 'utf8'), '改过');
+  assert.deepEqual(d.files(), ['来函'], '别处不多出文件');
+});
+
+test('放不回登记的位置：算没导入，说明要放到哪里', async t => {
+  const {d, run} = await stage(t);
+  const folder = path.join(d.materials, '来函');
+  mkdirSync(folder);
+  writeFileSync(path.join(folder, 'a.pdf'), '停车');
+  await run(path.join(folder, 'a.pdf'));
+  rmSync(folder, {recursive: true});
+  writeFileSync(folder, '现在是一个文件');
   const [result] = await run(d.source('a.pdf', '停车'));
-  assert.equal(result!.result, '没导入');
-  assert.match(result!.reason!, /“来函”/);
-  assert.deepEqual(d.files(), ['来函'], '不留下没登记的文件');
+  assert.deepEqual(result, {name: 'a.pdf', result: '没导入',
+    reason: '这份资料登记过，项目里的那份不见了或被改过，又放不回去。请自己把它放回项目文件夹的“项目资料/来函”里，名字用“a.pdf”。'});
+  assert.deepEqual([d.files(), readFileSync(folder, 'utf8')], [['来函'], '现在是一个文件']);
+});
+
+test('已有的也说明再导入一次有没有用：丢了的补回来，没读完的再读；没有要做的是空的', async t => {
+  const {d, preview, run, settled} = await stage(t);
+  const {extracting} = d.reader;
+  const [fine, lost, slow] = ['好的.pdf', '丢的.pdf', '慢的.pdf'].map(name => d.source(name, name));
+  d.reader.extracting = async (file, name) => name === '慢的.pdf'
+    ? {state: '读不了', unit: null, pages: [], reason: '读得太久，已经停下', retry: true} : extracting(file, name);
+  await run(fine!, lost!, slow!);
+  await settled();
+  rmSync(path.join(d.materials, '丢的.pdf'));
+  const repairs = async () => (await preview(fine!, lost!, slow!, d.source('新的.pdf', '新的'))).files.map(file => file.repair);
+  assert.deepEqual(await repairs(), [null, '项目里的那份不见了或被改过，会补回来', '上次没有读完，会重新读', null]);
+  d.reader.extracting = extracting;
+  await run(fine!, lost!, slow!);
+  await settled();
+  assert.deepEqual(await repairs(), [null, null, null, null]);
 });
 
 test('项目文件夹不在：一份都不导入，说明原因，不另建空文件夹', async t => {
@@ -249,6 +340,59 @@ test('只读的人不能导入，项目文件夹里不留文件；不是成员�
   await rejects(importer(d.outsider).runImport(d.project_id, items), 'not_found');
   await rejects(importer(d.outsider).previewImport(d.project_id, [items[0]!.path]), 'not_found');
   assert.deepEqual(d.files(), []);
+});
+
+test('名字和文件夹名字都很长：“另一份”的名字缩短到能用', async t => {
+  const {d, preview, run, runApart, versions} = await stage(t);
+  const long = `${'长'.repeat(75)}.docx`;
+  await run(d.source(long, '一', '甲'));
+  const other = d.source(long, '二', '乙'.repeat(60));
+  const [{other_name}] = (await preview(other)).files as [Preview];
+  assert.match(other_name, /^长+…长{12}（乙{8}）\.docx$/);
+  assert.ok(Buffer.byteLength(other_name) <= 240);
+  assert.deepEqual(await runApart(other), [{name: other_name, result: '已导入', reason: null}]);
+  assert.deepEqual(await versions(), {[long]: 1, [other_name]: 1});
+  writeFileSync(other, '二改过');
+  assert.deepEqual((await preview(other)).files.map(file => [file.kind, file.existing]), [['新版', other_name]]);
+});
+
+test('后缀写错、没读出来的：改对后缀再导入就按新的后缀读；资料的名字、编号和版本不变', async t => {
+  const {d, library, preview, run, settled} = await stage(t);
+  await run(d.source('规划条件.dwg', '停车位 300 个'));
+  await settled();
+  const [before] = await d.list();
+  assert.equal(before.versions[0].pages.state, '未读');
+  const right = d.source('规划条件.pdf', '停车位 300 个');
+  const [file] = (await preview(right)).files;
+  assert.deepEqual([file!.kind, file!.repair], ['已有', '原来的后缀读不出来，会按“.pdf”再读一次']);
+  assert.deepEqual(await run(right), [{name: '规划条件.pdf', result: '已有', reason: '内容和“规划条件.dwg”一样'}]);
+  await settled();
+  const [after] = await d.list();
+  assert.deepEqual([after.material_id, after.name, after.version, after.versions.length], [before.material_id, '规划条件.dwg', 1, 1]);
+  assert.deepEqual(after.versions[0].pages, {state: '已读', unit: '页', count: 1});
+  assert.equal(library.search('停车', [after.sha256]).hits.length, 1);
+  assert.equal(library.nameFor(after.sha256, '规划条件.dwg'), '规划条件.pdf');
+  assert.equal((await preview(right)).files[0]!.repair, null);
+
+  // 重开不重读；取字的规则升级后，还记得按哪个后缀读
+  library.close();
+  d.reader.read.length = 0;
+  const db = new DatabaseSync(d.textDb);
+  db.prepare('UPDATE files SET rule_version = ?').run(EXTRACT_VERSION - 1);
+  db.close();
+  const again = d.open();
+  again.resume();
+  await until(() => again.search('停车', [after.sha256]).hits.length === 1 && again.status().waiting === 0);
+  assert.deepEqual(d.reader.read, ['规划条件.pdf']);
+});
+
+test('还没轮到读就用对的后缀又导入一次：先按原来的读，读不出来再按新的', async t => {
+  const {d, library, run, settled} = await stage(t);
+  await run(d.source('规划条件.dwg', '停车'), d.source('规划条件.pdf', '停车'));
+  await settled();
+  assert.deepEqual(d.reader.read, ['规划条件.dwg', '规划条件.pdf']);
+  const [{sha256}] = await d.list();
+  assert.equal(library.search('停车', [sha256]).hits.length, 1);
 });
 
 test('同时导入两批：排队做，另一份的名字不会撞上', async t => {

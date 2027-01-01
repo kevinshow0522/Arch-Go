@@ -5,13 +5,20 @@ import type {TestContext} from 'node:test';
 import {bench, call, fact, moduleVariant, rejects, resultOf, send} from '../helpers.ts';
 import type {Bench} from '../helpers.ts';
 import type {ApiError, Json} from '../../src/core/errors.ts';
-import type {Client} from '../../src/core/service.ts';
+import type {ReadOutcome} from '../../src/core/methods/reading.ts';
+import type {Client, Connection} from '../../src/core/service.ts';
 
-const search = (gpt: Client, query: string, material_ids?: string[]) =>
-  call(gpt, 'gpt.search_materials', {query, ...material_ids ? {material_ids} : {}});
-const read = (gpt: Client, material_id: string, from: number, to: number) => call(gpt, 'gpt.read_pages', {material_id, from, to});
+// 和应用一样：先问能不能读，内容给了 GPT 再登记
+async function deliver(gpt: Client, tool: 'search_materials' | 'read_pages' | 'view_page', input: {[key: string]: Json}): Promise<any> {
+  const granted = await call(gpt, `gpt.${tool}`, input);
+  // 用户凭证没有这一项，前一句就已经被拒绝了
+  await (gpt as Connection).recordRead({tool, ...input, ...granted.version ? {version: granted.version} : {}, failure: null} as ReadOutcome);
+  return granted;
+}
+const search = (gpt: Client, query: string, material_ids?: string[]) => deliver(gpt, 'search_materials', {query, ...material_ids ? {material_ids} : {}});
+const read = (gpt: Client, material_id: string, from: number, to: number) => deliver(gpt, 'read_pages', {material_id, from, to});
 const view = (gpt: Client, material_id: string, page: number, version?: number) =>
-  call(gpt, 'gpt.view_page', {material_id, page, ...version ? {version} : {}});
+  deliver(gpt, 'view_page', {material_id, page, ...version ? {version} : {}});
 const cite = (material_id: string, page: number | null) => fact({material_id, page, grade: 'A'});
 const problems = (error: ApiError) => (error.details as any).problems;
 const later = (f: Bench) => { f.clock.now = new Date(f.clock.now.getTime() + 60_000); };
@@ -564,10 +571,10 @@ test('谁在哪一轮读了哪份、哪一版、第几页，都有记录；搜�
   await read(gpt, paper, 1, 3);
   await view(gpt, paper, 5);
   const common = {run_id: round.run_id, created_by: f.users.member};
-  const page = {...common, material_id: paper, version: 1, query: null, scope: null, created_at: f.at(1).toISOString()};
+  const page = {...common, material_id: paper, version: 1, query: null, scope: null, failure: null, created_at: f.at(1).toISOString()};
   assert.deepEqual(log(f).map(({id: _, ...row}) => row), [
     {...common, tool: 'search_materials', material_id: null, version: null, first_page: null, last_page: null, query: '停车',
-      scope: JSON.stringify([{material_id: paper, version: 1}]), created_at: f.at(0).toISOString()},
+      scope: JSON.stringify([{material_id: paper, version: 1}]), failure: null, created_at: f.at(0).toISOString()},
     {...page, tool: 'read_pages', first_page: 1, last_page: 3},
     {...page, tool: 'view_page', first_page: 5, last_page: 5},
   ]);
@@ -667,4 +674,51 @@ test('换了一轮或换了一版，另起一条；复核时读的也在，写�
   assert.deepEqual(await readings(f, 'T2'), ['读了 规划条件.pdf 第 1–8 页', '读了 规划条件.pdf（第 2 版）第 9 页',
     '复核时搜了“停车”', '复核时读了 规划条件.pdf（第 2 版）第 9 页']);
   assert.deepEqual([await readings(f, 'T1'), await readings(f, 'T3')], [[], []]);
+});
+
+test('准许以后不算读过，应用登记了才算；没读到的写“想读…，没读到”和原因，进度里不算在看', async t => {
+  const {f, paper, gpt} = await stage(t);
+  const reading = async () => (await f.step('T1')).reading;
+  await call(gpt, 'gpt.read_pages', {material_id: paper, from: 1, to: 3});
+  await call(gpt, 'gpt.search_materials', {query: '停车'});
+  assert.deepEqual([log(f), await readings(f), await reading()], [[], [], null]);
+
+  const pages = (from: number, to: number, failure: string | null) =>
+    gpt.recordRead({tool: 'read_pages', material_id: paper, version: 1, from, to, failure});
+  await pages(1, 3, null);
+  later(f);
+  for (const [from, to] of [[4, 5], [6, 6]] as const) await pages(from, to, '文件被改过');
+  await gpt.recordRead({tool: 'view_page', material_id: paper, version: 1, page: 8, failure: '硬盘没有接好'});
+  await gpt.recordRead({tool: 'search_materials', query: '停车', failure: null});
+  await gpt.recordRead({tool: 'search_materials', query: '容积率', failure: '文字库打不开'});
+  assert.deepEqual(await readings(f), ['读了 规划条件.pdf 第 1–3 页', '想读 规划条件.pdf 第 4–6 页，没读到：文件被改过',
+    '想读 规划条件.pdf 第 8 页，没读到：硬盘没有接好', '搜了“停车”', '想搜“容积率”，没搜成：文字库打不开']);
+  assert.deepEqual(await reading(), {name: '规划条件.pdf', page: 3, at: f.at(0).toISOString()});
+});
+
+test('登记时再查一次能不能读：隐藏了、这一轮结束了、超出页数的，都不登记', async t => {
+  const {f, paper, round, gpt} = await stage(t);
+  const record = (page: number, failure: string | null = null) => gpt.recordRead({tool: 'view_page', material_id: paper, version: 1, page, failure});
+  await rejects(record(9), 'invalid');
+  await rejects(record(1, ''), 'invalid');
+  await rejects(call(gpt, 'gpt.record_read', {tool: 'view_page', material_id: paper, version: 1, page: 1, failure: null}), 'not_found'); // 不是工具，GPT 叫不到
+  await rejects(gpt.recordRead({tool: 'get_work_card', failure: null} as any), 'invalid');
+  await rejects(gpt.recordRead({tool: 'view_page', material_id: paper, page: 1, failure: null, project_id: f.projectId} as any), 'invalid');
+  await rejects((f.owner as Connection).recordRead({tool: 'view_page', material_id: paper, page: 1, failure: null}), 'forbidden');
+  await f.hide(paper);
+  await rejects(record(1), 'not_found');
+  await f.hide(paper, false);
+  f.changeDefinition(step => { step('T1').tools = step('T1').tools.filter((tool: string) => tool !== 'view_page'); });
+  await rejects(record(1), 'forbidden');
+  await round.stop();
+  await rejects(gpt.recordRead({tool: 'search_materials', query: '停车', failure: null}), 'forbidden');
+  assert.deepEqual(log(f), []);
+});
+
+test('一页很长时可以写从第几个字读起，原样交给应用', async t => {
+  const {paper, gpt} = await stage(t);
+  const from = {material_id: paper, from: 2, to: 3, start: 20_001};
+  assert.deepEqual(await call(gpt, 'gpt.read_pages', from), {...from, name: '规划条件.pdf', version: 1});
+  await rejects(call(gpt, 'gpt.read_pages', {...from, start: 0}), 'invalid');
+  await rejects(call(gpt, 'gpt.view_page', {material_id: paper, page: 1, start: 5}), 'invalid');
 });

@@ -334,3 +334,38 @@ test('导入时另起名字：按新名字存；原文件名不变；名字里�
   }
   assert.deepEqual(readdirSync(materials), ['说明（合同）.docx']);
 });
+
+test('电脑系统留用的名字、太长的名字：不导入，说明原因', async t => {
+  const {materials, projectId, workspace, source, add} = await setup(t);
+  for (const name of ['aux.docx', 'NUL', 'Com1.tar.gz', 'lpt9.pdf', 'con .txt']) {
+    const error = await rejects(workspace.importFile(projectId, source('a.pdf', '内容'), name), 'invalid');
+    assert.match(error.message, /系统留用/, name);
+  }
+  for (const name of ['auxiliary.docx', 'com10.pdf', '说明.aux']) await add(source(name, name));
+  const error = await rejects(workspace.importFile(projectId, source('a.pdf', '内容'), `${'长'.repeat(300)}.pdf`), 'invalid');
+  assert.match(error.message, /名字太长/);
+  assert.deepEqual(readdirSync(materials).sort(), ['auxiliary.docx', 'com10.pdf', '说明.aux'].sort());
+});
+
+test('放回登记的位置：没有就建那一层；有别的内容就放在旁边；内容不对、通到外面的都不放', async t => {
+  const {outside, folder, materials, projectId, workspace, source} = await setup(t);
+  const file = source('原件.pdf', '停车');
+  const restore = (rel: string, sha = hash('停车')) => workspace.restore(projectId, file, rel, sha);
+  await restore('项目资料/来函/甲方/a.pdf');
+  assert.equal(readFileSync(path.join(materials, '来函', '甲方', 'a.pdf'), 'utf8'), '停车');
+  await restore('项目资料/来函/甲方/a.pdf');
+  assert.deepEqual(readdirSync(path.join(materials, '来函', '甲方')), ['a.pdf'], '已经在了就不多放');
+  writeFileSync(path.join(materials, 'b.pdf'), '别的');
+  await restore('项目资料/b.pdf');
+  assert.deepEqual([readFileSync(path.join(materials, 'b.pdf'), 'utf8'), readFileSync(path.join(materials, 'b (2).pdf'), 'utf8')], ['别的', '停车']);
+
+  await rejects(restore('项目资料/c.pdf', hash('别的内容')), 'changed');
+  for (const rel of ['项目资料/../../下载/c.pdf', '工作文件/c.pdf', 'c.pdf']) await rejects(restore(rel), 'invalid');
+  symlinkSync(outside, path.join(materials, '外面'), 'junction');
+  await rejects(restore('项目资料/外面/新的/c.pdf'), 'invalid');
+  assert.ok(!existsSync(path.join(outside, '新的')));
+  assert.ok(!existsSync(path.join(materials, 'c.pdf')));
+  rmSync(folder, {recursive: true});
+  await rejects(restore('项目资料/c.pdf'), 'not_found');
+  assert.ok(!existsSync(folder));
+});

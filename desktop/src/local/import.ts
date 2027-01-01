@@ -6,16 +6,18 @@ import {ApiError} from '../core/errors.ts';
 import {sameName} from '../core/names.ts';
 import type {Client} from '../core/service.ts';
 import type {Item, Library} from './library.ts';
-import {guard, hashFile} from './workspace.ts';
+import {guard, hashFile, isLeftover} from './workspace.ts';
 import type {Workspace} from './workspace.ts';
 
 const MANY = 2000; // 一次选中超过这么多，先停下问
+const MAX_NAME = 240; // 文件名最长多少字节。再长，有的磁盘存不下
 const HAND_OVER_MS = 2000; // 导入时隔这么久交一批去读。一份一份交，每份都要重新查一遍资料列表，几千份就很慢
 
 // from 是文件所在文件夹的名字，不是完整位置；existing_from 是项目里那份当时所在文件夹的名字，不知道就是 null
 // other_name 是选“另一份”时的名字
+// repair 是“已有”的再导入一次会做什么，例如把丢了的那份补回来；不用再导入的是 null
 export type Preview = {path: string; name: string; from: string; size: number;
-  kind: '新的' | '新版' | '已有' | '同名'; existing: string | null; existing_from: string | null; other_name: string};
+  kind: '新的' | '新版' | '已有' | '同名'; existing: string | null; existing_from: string | null; other_name: string; repair: string | null};
 export type Skipped = {name: string; reason: string};
 export type ImportItem = {path: string; as: '新版' | '另一份'};
 export type ImportResult = {name: string; result: '已导入' | '已有' | '没导入'; reason: string | null};
@@ -26,22 +28,27 @@ type Picked = {path: string; name: string; folder: string; size: number; sha256?
 type Known = {name: string; key: string; folder: string | null; size: number; sha256?: string; path?: string;
   registered?: {material_id: string; version: number; rel_path: string}};
 
+type ToRead = {item: Item; name: string}; // name 是选的那个文件的名字
+
 const HIDDEN = ['thumbs.db', 'desktop.ini', '$recycle.bin', 'system volume information'];
 
 function whySkip(name: string, isFolder: boolean): string | null {
   const lower = name.toLowerCase();
   if (name.startsWith('~$')) return 'Office 打开文件时留下的临时文件';
   if (name.startsWith('.') || HIDDEN.includes(lower)) return isFolder ? '隐藏的文件夹' : '隐藏文件';
-  return ['.lnk', '.url'].includes(path.extname(lower)) ? '快捷方式' : null;
+  if (isLeftover(name)) return '上次没有导完留下的临时文件';
+  const ext = path.extname(lower);
+  if (['.dwl', '.dwl2'].includes(ext)) return 'AutoCAD 打开图纸时留下的临时文件';
+  return ['.lnk', '.url'].includes(ext) ? '快捷方式' : null;
 }
 
-// 选中的文件，加上选中的文件夹里往下所有的文件
-async function findFiles(paths: string[], many: boolean): Promise<{files: Picked[]; skipped: Skipped[]}> {
+// 选中的文件，加上选中的文件夹里往下所有的文件。isOutput 的文件夹不往里找，除非选的就是它
+async function findFiles(paths: string[], many: boolean, isOutput = (_folder: string) => false): Promise<{files: Picked[]; skipped: Skipped[]}> {
   const files: Picked[] = [];
   const skipped: Skipped[] = [];
   const seen = new Set<string>();
 
-  async function visit(file: string): Promise<void> {
+  async function visit(file: string, chosen: boolean): Promise<void> {
     if (seen.has(file)) return;
     seen.add(file);
     const name = path.basename(file);
@@ -50,7 +57,8 @@ async function findFiles(paths: string[], many: boolean): Promise<{files: Picked
       const stat = await fs.lstat(file);
       const why = stat.isSymbolicLink() ? '快捷方式' : whySkip(name, stat.isDirectory());
       if (why) skip(why);
-      else if (stat.isDirectory()) for (const child of (await fs.readdir(file)).sort()) await visit(path.join(file, child));
+      else if (stat.isDirectory() && !chosen && isOutput(file)) skip('项目自己的文件夹，不是资料');
+      else if (stat.isDirectory()) for (const child of (await fs.readdir(file)).sort()) await visit(path.join(file, child), false);
       else if (stat.isFile()) files.push({path: file, name, folder: path.dirname(file), size: stat.size});
       else skip('不是普通文件');
     } catch (error) {
@@ -62,7 +70,7 @@ async function findFiles(paths: string[], many: boolean): Promise<{files: Picked
     }
   }
 
-  for (const file of paths) await visit(path.resolve(file));
+  for (const file of paths) await visit(path.resolve(file), true);
   return {files, skipped};
 }
 
@@ -70,10 +78,22 @@ const folderName = (folder: string) => path.basename(folder) || '磁盘根目录
 const sameFolder = (a: string | null, b: string) => a !== null && sameName(a) === sameName(b);
 
 // 另存一份时的名字：说明（合同）.docx、说明（合同 2）.docx……
+// 太长就先缩短文件夹的名字，再省掉原名中间的字：同一批文件的长名字，往往最后几个字才不一样
 function otherName({name, folder}: Picked, n: number): string {
   const {name: stem, ext} = path.parse(name);
-  const from = [...folderName(folder)].slice(0, 30).join('');
-  return `${stem}（${from}${n === 1 ? '' : ` ${n}`}）${ext}`;
+  const from = [...folderName(folder)].slice(0, 30);
+  const head = [...stem];
+  const tail = head.splice(-12);
+  let gap = '';
+  for (;;) {
+    const other = `${head.join('')}${gap}${tail.join('')}（${from.join('')}${n === 1 ? '' : ` ${n}`}）${ext}`;
+    if (Buffer.byteLength(other) <= MAX_NAME || (from.length <= 8 && !head.length)) return other;
+    if (from.length > 8) from.pop();
+    else {
+      head.pop();
+      gap = '…';
+    }
+  }
 }
 
 const named = (known: Known[], name: string, folder?: string) => {
@@ -114,9 +134,17 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
       folder: library.origin(projectId, material_id), registered: {material_id, version, rel_path}}));
   }
 
+  const isIntact = async (projectId: string, {sha256, registered}: Known) =>
+    (await workspace.locate(projectId, registered!.rel_path, sha256!)).state === '正常';
+
+  async function repairOf(projectId: string, file: Picked, same: Known): Promise<string | null> {
+    if (!same.registered) return null; // 和这一批里前面的一样
+    return await isIntact(projectId, same) ? library.whyReread(same.sha256!, file.name) : '项目里的那份不见了或被改过，会补回来';
+  }
+
   async function previewImport(projectId: string, paths: string[], {many = false} = {}): Promise<{files: Preview[]; skipped: Skipped[]}> {
     const known = await registered(projectId);
-    const {files, skipped} = await findFiles(paths, many);
+    const {files, skipped} = await findFiles(paths, many, folder => workspace.isOutput(projectId, folder));
     const previews: Preview[] = [];
     for (const file of files) {
       const same = await sameContent(file, known).catch(() => null); // 现在打不开的，导入时会说原因
@@ -124,7 +152,8 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
       const other_name = named(known, file.name) ? freeName(file, known) : file.name;
       const {name, folder, size} = file;
       previews.push({path: file.path, name, from: folderName(folder), size, kind, existing: existing?.name ?? null,
-        existing_from: existing?.folder ? folderName(existing.folder) : null, other_name});
+        existing_from: existing?.folder ? folderName(existing.folder) : null, other_name,
+        repair: same ? await repairOf(projectId, file, same).catch(() => null) : null});
       // 后面的也要和这一份比。同名的先当成另存一份
       const next = {path: file.path, folder, size, sha256: file.sha256};
       if (kind === '新版') Object.assign(existing!, next);
@@ -133,26 +162,29 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
     return {files: previews, skipped};
   }
 
-  // 登记过的内容不再登记。项目里的那份坏了或丢了，就补一份回去
-  async function already(projectId: string, file: Picked, same: Known, toRead: Item[]): Promise<ImportResult> {
+  // 登记过的内容不再登记。项目里的那份坏了或丢了，就补一份回去。
+  // 选的可能就是用户在“项目资料”里挪走或改了名字的那份，它留在原处不动
+  async function already(projectId: string, file: Picked, same: Known, toRead: ToRead[]): Promise<ImportResult> {
     const {material_id, version, rel_path} = same.registered!;
-    const intact = async () => (await workspace.locate(projectId, rel_path, same.sha256!)).state === '正常';
-    if (!await intact()) {
-      const [, ...folders] = path.posix.dirname(rel_path).split('/');
-      if (folders.length) {
-        throw new ApiError('blocked', `这份资料登记过，放在“项目资料”里的“${folders.join('/')}”文件夹，那一份不见了或被改过。请把文件放回那里。`);
+    if (!await isIntact(projectId, same)) {
+      await workspace.restore(projectId, file.path, rel_path, same.sha256!).catch((error: ApiError) => {
+        if (['not_found', 'changed'].includes(error.code)) throw error; // 文件夹或原文不在了，再试一次就行，不是这个位置的问题
+      });
+      if (!await isIntact(projectId, same)) {
+        const {dir, base} = path.posix.parse(rel_path);
+        throw new ApiError('blocked',
+          `这份资料登记过，项目里的那份不见了或被改过，又放不回去。请自己把它放回项目文件夹的“${dir}”里，名字用“${base}”。`);
       }
-      await workspace.importFile(projectId, file.path, path.posix.basename(rel_path));
     }
     if (same.folder === null) {
       library.setOrigin(projectId, material_id, file.folder);
       same.folder = file.folder;
     }
-    toRead.push({project_id: projectId, material_id, version});
+    toRead.push({item: {project_id: projectId, material_id, version}, name: file.name});
     return {name: file.name, result: '已有', reason: same.key === sameName(file.name) ? null : `内容和“${same.name}”一样`};
   }
 
-  async function importOne(projectId: string, {path: source, as}: ImportItem, known: Known[], toRead: Item[]): Promise<ImportResult> {
+  async function importOne(projectId: string, {path: source, as}: ImportItem, known: Known[], toRead: ToRead[]): Promise<ImportResult> {
     const {files: [file], skipped: [skipped]} = await findFiles([source], true);
     if (!file || file.path !== path.resolve(source)) throw new ApiError('invalid', `没有导入：${skipped?.reason ?? '不是文件'}。`);
     const same = await sameContent(file, known);
@@ -164,7 +196,7 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
     const {material_id, version, duplicate} = await client.call('registerMaterial',
       {request_id: randomUUID(), project_id: projectId, ...copied}) as {material_id: string; version: number; duplicate: boolean};
     library.setOrigin(projectId, material_id, file.folder);
-    toRead.push({project_id: projectId, material_id, version});
+    toRead.push({item: {project_id: projectId, material_id, version}, name: file.name});
 
     const entry: Known = {name, key: sameName(name), folder: file.folder, size: copied.size, sha256: copied.sha256,
       registered: {material_id, version, rel_path: copied.rel_path}};
@@ -182,8 +214,8 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
       throw new ApiError('forbidden', '你在这个项目里只能看，不能导入资料。');
     }
     const results: ImportResult[] = [];
-    const toRead: Item[] = [];
-    const handOver = () => { for (const item of toRead.splice(0)) library.enqueue(item); };
+    const toRead: ToRead[] = [];
+    const handOver = () => { for (const {item, name} of toRead.splice(0)) library.enqueue(item, name); };
     let at = Date.now();
     for (const item of items) {
       results.push(await guard(() => importOne(projectId, item, known, toRead))

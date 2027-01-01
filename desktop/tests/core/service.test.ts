@@ -414,7 +414,7 @@ test('版本表不能改也不能删', async t => {
     answer_versions: `'${question}', 1, '{}', '${user}', '${at}'`,
     mainline_versions: `'${f.projectId}', 1, '{}', '${confirmation}', '${user}', '${at}'`,
     project_events: `'${note}', '${f.projectId}', 'member', '{}', '${user}', '${at}'`,
-    read_log: `'${note}', '${run}', 'read_pages', '${material}', 1, 1, 8, NULL, NULL, '${user}', '${at}'`,
+    read_log: `'${note}', '${run}', 'read_pages', '${material}', 1, 1, 8, NULL, NULL, '${user}', '${at}', NULL`,
   };
   for (const [table, values] of Object.entries(rows)) {
     db.exec(`INSERT INTO ${table} VALUES (${values})`);

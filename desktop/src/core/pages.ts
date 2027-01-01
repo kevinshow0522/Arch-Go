@@ -46,12 +46,12 @@ export function versionsBehind(db: DatabaseSync, taskId: string, shown: number):
     .flatMap(row => materialVersions(db, taskId, Number(row.version)));
 }
 
-// 这一轮最近看的是哪份资料的哪一页。看过以后又存了草稿或提了问，就不算正在看了
+// 这一轮最近看的是哪份资料的哪一页，没读到的不算。看过以后又存了草稿或提了问，就不算正在看了
 export function readingIn(db: DatabaseSync, runId: string): {name: string; page: number | null; at: string} | null {
   const row = db.prepare(`
     SELECT v.name, l.last_page AS page, l.created_at AS at
     FROM read_log l JOIN material_versions v ON v.material_id = l.material_id AND v.version = l.version
-    WHERE l.run_id = :run
+    WHERE l.run_id = :run AND l.failure IS NULL
       AND NOT EXISTS (SELECT 1 FROM result_versions WHERE run_id = :run AND created_at >= l.created_at)
       AND NOT EXISTS (SELECT 1 FROM questions WHERE run_id = :run AND created_at >= l.created_at)
     ORDER BY l.rowid DESC LIMIT 1`).get({run: runId});

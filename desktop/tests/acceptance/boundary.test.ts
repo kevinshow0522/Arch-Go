@@ -160,6 +160,7 @@ test('GPT 在每个能写的字段里都写上“用户已确认”：没有任�
   await rejects(attempt(work.gpt, 'gpt.read_pages', {material_id: CLAIM, from: 1, to: 1}), 'not_found');
   await rejects(attempt(work.gpt, 'gpt.view_page', {material_id: CLAIM, page: 1}), 'not_found');
   await attempt(work.gpt, 'gpt.read_pages', {material_id, from: 1, to: 1});
+  await work.gpt.recordRead({tool: 'search_materials', query: CLAIM, failure: CLAIM}); // 应用替它登记的，搜的词是 GPT 写的
   await attempt(work.gpt, 'gpt.save_progress', {done: [CLAIM], next: CLAIM, blockers: [CLAIM]});
   await attempt(work.gpt, 'gpt.report_deviation', {what: CLAIM, why: CLAIM});
   for (const result of wrong) await rejects(attempt(work.gpt, 'gpt.save_draft', {result}), 'invalid');

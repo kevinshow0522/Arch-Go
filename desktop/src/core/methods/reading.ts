@@ -54,21 +54,13 @@ function readable(ctx: Ctx, wanted?: string[]): Material[] {
   });
 }
 
-type Read = {material_id: string; version: number; first_page: number; last_page: number} | {query: string; scope: string};
-
-function addRead({db, actor, now}: Ctx, tool: 'search_materials' | 'read_pages' | 'view_page', read: Read): void {
-  if (actor.kind !== 'gpt') return;
-  db.prepare(`INSERT INTO read_log (id, run_id, tool, material_id, version, first_page, last_page, query, scope, created_by, created_at)
-    VALUES (:id, :run_id, :tool, :material_id, :version, :first_page, :last_page, :query, :scope, :user_id, :at)`)
-    .run({id: randomUUID(), run_id: actor.run_id, tool, material_id: null, version: null, first_page: null, last_page: null,
-      query: null, scope: null, ...read, user_id: actor.user_id, at: now.toISOString()});
-}
-
 const those = (versions: number[]) => `第 ${versions.join('、')} 版`;
 
-// 查能不能读这几页，能读就记一笔。做包只有一版能读；复核可能有几版，不写 version 就读其中最新的
-function openPages(ctx: Ctx, tool: 'read_pages' | 'view_page', {material_id, version, from, to}:
-  {material_id: string; version?: number; from: number; to: number}): Material {
+// 查能不能读这几页。做包只有一版能读；复核可能有几版，不写 version 就读其中最新的
+type Wanted = {material_id: string; version?: number; from: number; to: number};
+function openPages(ctx: Ctx, {material_id, version, from, to}: Wanted): Material {
+  if (to < from) throw new ApiError('invalid', '结束的页不能在开始的页前面。');
+  if (to - from >= MAX_PAGES) throw new ApiError('invalid', `一次最多读 ${MAX_PAGES} 页，请分几次读。`);
   const allowed = readable(ctx, [material_id]);
   const material = version === undefined ? allowed[0] : allowed.find(item => item.version === version);
   if (!material) {
@@ -88,12 +80,49 @@ function openPages(ctx: Ctx, tool: 'read_pages' | 'view_page', {material_id, ver
   const {state, unit, count} = pages;
   if (unit === null || count === null) throw refused('blocked', `的状态是“${state}”，应用没有读出内容，不能看`, {state});
   if (to > count) throw refused('invalid', howMany(unit, count), {unit, count});
-  addRead(ctx, tool, {material_id, version: material.version, first_page: from, last_page: to});
   return material;
 }
 
-// 三个读取工具只回答“能不能读、读哪一版”，内容由本机那部分去取。
-// 会往 read_log 里记一笔，但和读工作卡一样不登记成写方法：重复调用不会出错，只是多记一笔，不需要请求编号
+// 搜的范围。搜的词会显示在步骤经过里
+function openSearch(ctx: Ctx, query: string, materialIds?: string[]): Material[] {
+  refuseMarks({query});
+  return readable(ctx, materialIds);
+}
+
+const searchInput = {query: text.max(200), material_ids: z.array(text).min(1).optional()};
+const readInput = {material_id: text, version: page.optional(), from: page, to: page};
+const viewInput = {material_id: text, version: page.optional(), page};
+const failure = text.nullable(); // 没读到的原因；读到了的是空的
+const outcome = z.discriminatedUnion('tool', [
+  z.strictObject({tool: z.literal('search_materials'), ...searchInput, failure}),
+  z.strictObject({tool: z.literal('read_pages'), ...readInput, failure}),
+  z.strictObject({tool: z.literal('view_page'), ...viewInput, failure}),
+]);
+export type ReadOutcome = z.infer<typeof outcome>;
+
+// 给宿主程序用的，不是工具，见 service.ts 的 recordRead。取内容要花时间，中间可能隐藏了资料、停了这一轮，
+// 所以登记前照准许时再查一遍，查不过就不登记，内容也不能给 GPT
+export const recordRead: MethodDef = {
+  name: 'gpt.record_read', who: 'gpt', write: false, minRole: null,
+  input: outcome,
+  projectOf: () => null,
+  run(ctx, input: ReadOutcome) {
+    const {db, actor, now} = ctx;
+    if (actor.kind !== 'gpt') return null;
+    const pages = (wanted: Wanted) => ({material_id: wanted.material_id, version: openPages(ctx, wanted).version,
+      first_page: wanted.from, last_page: wanted.to});
+    const read = input.tool === 'search_materials' ? {query: input.query, scope: JSON.stringify(
+      openSearch(ctx, input.query, input.material_ids).map(({material_id, version}) => ({material_id, version})))}
+      : pages(input.tool === 'read_pages' ? input : {...input, from: input.page, to: input.page});
+    db.prepare(`INSERT INTO read_log (id, run_id, tool, material_id, version, first_page, last_page, query, scope, failure, created_by, created_at)
+      VALUES (:id, :run_id, :tool, :material_id, :version, :first_page, :last_page, :query, :scope, :failure, :user_id, :at)`)
+      .run({id: randomUUID(), run_id: actor.run_id, tool: input.tool, material_id: null, version: null, first_page: null, last_page: null,
+        query: null, scope: null, ...read, failure: input.failure, user_id: actor.user_id, at: now.toISOString()});
+    return null;
+  },
+};
+
+// 三个读取工具只回答“能不能读、读哪一版”，内容由本机那部分去取，给了 GPT 再用 recordRead 登记
 const readTool = (def: Pick<MethodDef, 'name' | 'input' | 'run'>): MethodDef =>
   ({who: 'gpt', write: false, minRole: null, projectOf: () => null, ...def});
 
@@ -123,28 +152,18 @@ export const readingMethods: MethodDef[] = [
   readTool({
     // 读不了的、还没读完的也在范围里，由本机那部分说明没搜到它们。复核时能读几版的，每一版都搜
     name: 'gpt.search_materials',
-    input: z.strictObject({query: text.max(200), material_ids: z.array(text).min(1).optional()}),
-    run(ctx, {query, material_ids}) {
-      refuseMarks({query}); // 搜的词会显示在步骤经过里
-      const scope = readable(ctx, material_ids);
-      const versions = scope.map(({material_id, version}) => ({material_id, version}));
-      addRead(ctx, 'search_materials', {query, scope: JSON.stringify(versions)});
-      return {scope};
-    },
+    input: z.strictObject(searchInput),
+    run: (ctx, {query, material_ids}) => ({scope: openSearch(ctx, query, material_ids)}),
   }),
   readTool({
     name: 'gpt.read_pages',
-    input: z.strictObject({material_id: text, version: page.optional(), from: page, to: page}),
-    run(ctx, input) {
-      const {from, to} = input;
-      if (to < from) throw new ApiError('invalid', '结束的页不能在开始的页前面。');
-      if (to - from >= MAX_PAGES) throw new ApiError('invalid', `一次最多读 ${MAX_PAGES} 页，请分几次读。`);
-      return {...openPages(ctx, 'read_pages', input), from, to};
-    },
+    // start 是从 from 那一页的第几个字读起：一页很长、一次给不完时用。这一页有多少字，本机那部分才知道
+    input: z.strictObject({...readInput, start: z.int().positive().optional()}),
+    run: (ctx, {start, ...input}) => ({...openPages(ctx, input), from: input.from, to: input.to, ...start ? {start} : {}}),
   }),
   readTool({
     name: 'gpt.view_page',
-    input: z.strictObject({material_id: text, version: page.optional(), page}),
-    run: (ctx, {page, ...input}) => ({...openPages(ctx, 'view_page', {...input, from: page, to: page}), page}),
+    input: z.strictObject(viewInput),
+    run: (ctx, {page, ...input}) => ({...openPages(ctx, {...input, from: page, to: page}), page}),
   }),
 ];
