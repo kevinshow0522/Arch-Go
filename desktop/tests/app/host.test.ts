@@ -387,7 +387,7 @@ test('上次没导完，这次项目文件夹不在：接着导时说明原因�
   assert.deepEqual(await pc.local('unfinishedImports'), list);
   renameSync(away, folder);
   await pc.local('folderState', {project_id});
-  await until(() => pc.files()!.length === 1);
+  await until(() => pc.logged.some(line => /有 1 份放进了“项目资料”，还没有登记/.test(line))); // 清完才记
   assert.deepEqual([await pc.local('unfinishedImports'), pc.files()], [list, ['规划条件.pdf']]);
 
   renameSync(folder, away);

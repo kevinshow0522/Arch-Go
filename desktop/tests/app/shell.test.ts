@@ -389,7 +389,8 @@ test('导入到一半关应用，接着导到一半又被强行结束：重开�
     const [item, ...others] = await done(page, 'local', 'unfinishedImports');
     assert.deepEqual([item.project_id, others], [project_id, []]);
     const {length} = await done(page, 'call', 'listMaterials', {project_id});
-    await eventually(async () => inside().length, count => count === length); // 放到一半的清掉了
+    await eventually(async () => inside(), files => !files.some(name => name.endsWith('.tmp'))); // 复制到一半的清掉了
+    assert.ok([0, 1].includes(inside().length - length), '放进去还没来得及登记的，最多一份，留着');
     assert.ok([0, 1].includes(length + item.files - names.length), '刚登记、还没来得及记下的，最多一份');
     return item.files;
   };
@@ -407,10 +408,12 @@ test('导入到一半关应用，接着导到一半又被强行结束：重开�
   const before = inside().length;
   await sleep(500);
   assert.equal(inside().length, before, '没说接着，就不动');
+  // Windows 上 process() 是外面那层命令行，结束了它，应用还开着。要结束的是应用自己
+  const pid = await second.app.evaluate(() => process.pid);
+  const exited = once(second.app.process(), 'exit');
   void ask(second.page, 'local', 'resumeImport', {project_id, go_on: true}).catch(() => {});
   await more(before);
-  const exited = once(second.app.process(), 'exit');
-  second.app.process().kill('SIGKILL');
+  process.kill(pid, 'SIGKILL');
   await exited;
 
   const third = await openApp(t, dataDir);
