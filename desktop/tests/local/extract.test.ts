@@ -1053,3 +1053,27 @@ test('PDF：数字高低看不准的，文字不动，写明是哪几页', async
   assert.match(result.pages[4]!.text, /x = 104/);
   assert.match(result.pages[5]!.text, /Load 10\^4m/);
 });
+
+// ── 第三轮审查 ──────────────────────────────────────
+
+test('PPTX：只记了符号字体的一截里，平常打的 Ø ± × ² 不动，自动更正的箭头照样换', async t => {
+  const line = (sym: string, text: string, latin = '') =>
+    `<a:p><a:r><a:rPr>${latin && `<a:latin typeface="${latin}"/>`}<a:sym typeface="${sym}"/></a:rPr><a:t>${text}</a:t></a:r></a:p>`;
+  const deck = await read(t, '箭头.pptx', pptx([{body: `<p:sp><p:txBody>${[
+    line('Wingdings', 'à 管径Ø100 ±5 ×2 m²'), line('Wingdings', 'ßç è ä \uf0fe'), line('Symbol', '×3 à la \uf0b3 2'),
+    line('Wingdings', '³ à ±5', 'Symbol'), line('Wingdings', 'à Ø100', '宋体'),
+  ].join('')}</p:txBody></p:sp>`}]));
+  assert.equal(deck.pages[0]!.text, '→ 管径Ø100 ±5 ×2 m²\n←⬅ ➔ ↗ ☑\n×3 à la ≥ 2\n≥ → ±5\n→ Ø100');
+  assert.equal(deck.reason, null);
+});
+
+test('PDF：大号数字旁边居中的小字不是上标；小到一半左右的上标还认得', async t => {
+  const plain: Run[] = [['This page has enough letters', 12]];
+  const result = await read(t, '大数字.pdf', printedPdf(
+    [plain, [['85', 32], ['12 items passed', 10, 8, 88.6]]],
+    [plain, [['Load 10', 12], ['4', 6.5, 4.4], ['m', 12]]],
+  ));
+  assert.doesNotMatch(result.pages[0]!.text, /\^/);
+  assert.match(result.pages[1]!.text, /Load 10\^4m/);
+  assert.equal(result.reason, '第 1 页有高低不齐的数字，可能连错了，请对照原文件');
+});

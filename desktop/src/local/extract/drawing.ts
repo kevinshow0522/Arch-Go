@@ -5,7 +5,7 @@ import type {Shift} from './math.ts';
 import {numberFormat} from './number-format.ts';
 import {attr, child, chooseAlternative, descendants, kidsOf, nameOf, textOf} from './office.ts';
 import type {Package, Relation, XmlNode} from './office.ts';
-import {readFont} from './symbols.ts';
+import {readArrows, readFont} from './symbols.ts';
 
 // 边走边记的：文字，和前一截的高低
 type Line = {text: string; shift: Shift};
@@ -39,9 +39,8 @@ function inlineText(nodes: XmlNode[]): string {
 // 格式一样的一截字
 function readRun(node: XmlNode, line: Line): void {
   const props = child(node, 'rPr');
-  // 自动更正出来的箭头只记符号字体，后面接着打的英文数字还是原来的字体
-  const latin = attr(child(props, 'latin'), 'typeface');
-  const text = readFont(inlineText(kidsOf(node)), latin, attr(child(props, 'sym'), 'typeface') ?? latin);
+  const typed = readArrows(inlineText(kidsOf(node)), attr(child(props, 'sym'), 'typeface'));
+  const text = readFont(typed, attr(child(props, 'latin'), 'typeface'));
   const offset = Number(attr(props, 'baseline') ?? 0);
   const shift = offset > 0 ? '上' : offset < 0 ? '下' : '';
   line.text += between(line.text, text, shift, line.shift) + text;

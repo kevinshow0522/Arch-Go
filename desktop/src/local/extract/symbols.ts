@@ -11,7 +11,7 @@ const TABLES: [font: RegExp, table: Map<number, string>][] = [
   [/^wingdings\s*3/i, new Map()],
   [/^wingdings/i, new Map([[0x4a, '☺'], [0x6c, '●'], [0x6e, '■'], [0x6f, '□'], [0x71, '□'], [0x72, '□'], [0x75, '◆'], [0x76, '❖'],
     ...spread(0x81, '①②③④⑤⑥⑦⑧⑨⑩'), ...spread(0x8c, '❶❷❸❹❺❻❼❽❾❿'), [0x9f, '•'], [0xa1, '○'], [0xa7, '▪'], [0xa8, '□'], [0xab, '★'], [0xd8, '➢'],
-    ...spread(0xdf, '←→↑↓'), [0xe8, '➔'], [0xfb, '✗'], [0xfc, '✓'], [0xfd, '☒'], [0xfe, '☑']])],
+    ...spread(0xdf, '←→↑↓↖↗↙↘⬅➔'), [0xfb, '✗'], [0xfc, '✓'], [0xfd, '☒'], [0xfe, '☑']])],
   [/^webdings/i, new Map([[0x61, '✔'], [0x63, '□'], [0x72, '✖']])],
   [/^symbol(mt|\b)/i, new Map([...spread(0x20, SYMBOL_LOW), ...spread(0xa0, SYMBOL_HIGH), [0xf1, '〉'], [0xf2, '∫']])],
 ];
@@ -38,6 +38,13 @@ export function readFont(text: string, low: string | undefined, high = low): str
     const table = tables[code < 0x80 ? 0 : 1];
     return table ? table.get(code % 0xf000) ?? String.fromCharCode(0xf000 + code % 0xf000) : char;
   });
+}
+
+// PPT 另外记着的符号字体：自动更正把 --> 换成 Wingdings 的 à，后面接着打的字也带着这个记录，
+// 显示的却是原来的字体。所以只换 F0 那一段和箭头那几个，别的 ± × ² 照打的写
+export function readArrows(text: string, font: string | undefined): string {
+  const arrows = /^wingdings$/i.test(font ?? '') ? tableOf(font) : undefined;
+  return readSymbols(arrows ? text.replace(/[\xdf-\xe8]/g, char => arrows.get(char.charCodeAt(0)) ?? char) : text, font);
 }
 
 // Word 插入的一个符号：编号可能带 F0，也可能不带；不是符号字体的，编号就是字本身

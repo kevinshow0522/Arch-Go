@@ -4,7 +4,7 @@ import {between} from './math.ts';
 import type {Shift} from './math.ts';
 
 // 都按旁边那截字的字高算
-const SMALLER = 0.9; // 上标、下标至少要小这么多
+const SMALLER = [0.48, 0.9] as const; // 上标、下标是旁边的一半到九成大；再小的是大数字旁边的说明
 const LEVEL = 0.05; // 高低差在这以内算齐平
 const RAISED = [0.2, 0.8] as const;
 const LOWERED = 0.5; // 最多低这么多
@@ -34,7 +34,7 @@ function shiftOf(item: TextItem, base: TextItem): Shift | null {
   const at = place(item, base);
   if (!at) return null;
   if (Math.abs(at.rise) <= LEVEL) return '';
-  if (at.ratio > SMALLER) return null;
+  if (!isWithin(at.ratio, SMALLER)) return null;
   if (isWithin(at.rise, RAISED)) return '上';
   return at.rise < 0 && at.rise >= -LOWERED ? '下' : null;
 }
@@ -80,7 +80,7 @@ function hasLooseDigits(all: Piece[], loose: Piece[]): boolean {
   }
   return loose.some(({item}) => {
     const {direction, row} = rowOf(item);
-    const reach = Math.ceil(sizeOf(item) * 2 / 10); // 上标再小，底数也不会比它大一倍半以上
+    const reach = Math.ceil(sizeOf(item) * 2 / 10); // 底数最多是上标的两倍大，上标最多高出八成
     for (let offset = -reach; offset <= reach; offset++) {
       for (const base of rows.get(`${direction}/${row + offset}`) ?? []) {
         const at = shiftOf(item, base) === '上' && place(item, base);
