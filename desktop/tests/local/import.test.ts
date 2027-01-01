@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -8,8 +8,8 @@ import type {TestContext} from 'node:test';
 import {ApiError} from '../../src/core/errors.ts';
 import type {Client} from '../../src/core/service.ts';
 import {EXTRACT_VERSION} from '../../src/local/extract/index.ts';
-import {openImporter} from '../../src/local/import.ts';
-import type {Preview} from '../../src/local/import.ts';
+import {decide, openImporter} from '../../src/local/import.ts';
+import type {ImportItem, Preview} from '../../src/local/import.ts';
 import {rejects} from '../helpers.ts';
 import {desk, until} from './desk.ts';
 
@@ -18,9 +18,12 @@ async function stage(t: TestContext) {
   const library = d.open();
   const importer = (client: Client = d.member) => openImporter({workspace: d.workspace, client, library});
   const {previewImport, runImport} = importer();
-  const as = (choice: '新版' | '另一份') => (...paths: string[]) => runImport(d.project_id, paths.map(file => ({path: file, as: choice})));
+  // 像用户那样：先核对，再定下每一份怎么导
+  const check = async (paths: string[], choice?: '新版' | '另一份'): Promise<ImportItem[]> =>
+    (await previewImport(d.project_id, paths)).files.map(file => decide(file, file.kind === '新的' ? undefined : choice));
+  const as = (choice: '新版' | '另一份') => async (...paths: string[]) => runImport(d.project_id, await check(paths, choice));
   return {
-    d, library, importer,
+    d, library, importer, check, runItems: (items: ImportItem[]) => runImport(d.project_id, items),
     preview: (...paths: string[]) => previewImport(d.project_id, paths),
     run: as('新版'), runApart: as('另一份'),
     versions: async () => Object.fromEntries((await d.list()).map(item => [item.name, item.version])),
@@ -149,6 +152,40 @@ test('同名的选“新版”：存成第 2 版，第 1 版的文件还在；�
   assert.equal((await preview(other)).files[0]!.kind, '新版');
 });
 
+test('核对以后，项目里又有了同名的：不自己当成新版，说明要再选一次', async t => {
+  const {d, preview, check, runItems, versions} = await stage(t);
+  const [ours, theirs] = [d.source('说明.docx', '甲方的说明', '甲方'), d.source('说明.docx', '乙方的说明', '乙方')];
+  const [first, second] = [await check([ours]), await check([theirs])];
+  assert.deepEqual([first[0]!.as, second[0]!.as], ['新的', '新的']);
+  await runItems(first);
+  assert.deepEqual(await runItems(second), [{name: '说明.docx', result: '没导入',
+    reason: '核对以后，项目里又有了同名的“说明.docx”。请重新选这份文件，再定它是新版还是另一份。'}]);
+  assert.deepEqual([d.files(), await versions()], [['说明.docx'], {'说明.docx': 1}]);
+  assert.deepEqual(brief((await preview(theirs)).files), [['说明.docx', '乙方', '同名', '说明.docx']]);
+
+  // 定的是“说明.docx”的新版，不会变成后来另存的那份的新版
+  const chosen = await check([theirs], '新版');
+  await runItems(await check([d.source('说明.docx', '乙方的另一稿', '乙方')], '另一份'));
+  writeFileSync(theirs, '乙方的说明');
+  const [{modified}] = (await preview(theirs)).files as [Preview];
+  const [result] = await runItems([{...chosen[0]!, modified}]);
+  assert.match(result!.reason!, /又有了同名的“说明（乙方）\.docx”/);
+  assert.deepEqual(await versions(), {'说明.docx': 1, '说明（乙方）.docx': 1});
+});
+
+test('核对以后文件又改过：不导入，说明要再选一次', async t => {
+  const {d, check, run, runItems} = await stage(t);
+  const file = d.source('说明.docx', '第一稿');
+  const items = await check([file]);
+  writeFileSync(file, '第二稿，长一些');
+  const changed = {name: '说明.docx', result: '没导入', reason: '核对以后这份文件又改过。请重新选一次。'};
+  assert.deepEqual(await runItems(items), [changed]);
+  const again = await check([file]);
+  utimesSync(file, new Date(), new Date(Date.now() + 5000)); // 大小没变，也看得出来
+  assert.deepEqual(await runItems(again), [changed]);
+  assert.deepEqual([d.files(), (await run(file))[0]!.result], [[], '已导入']);
+});
+
 test('新版也可以改成“另一份”；没有重名的选“另一份”不改名', async t => {
   const {d, runApart, versions} = await stage(t);
   const file = d.source('说明.docx', '一', '合同');
@@ -179,7 +216,7 @@ test('导入后接着读，读完搜得到；原文件没有动过', async t => 
 });
 
 test('导入很多份时，隔一会儿交一批去读，不等全部导完', async t => {
-  const {d, library} = await stage(t);
+  const {d, library, check} = await stage(t);
   const order: string[] = [];
   const client: Client = {call: (method, input) => {
     if (method === 'registerMaterial') order.push('登记');
@@ -187,12 +224,13 @@ test('导入很多份时，隔一会儿交一批去读，不等全部导完', as
   }};
   const spied = {...library, enqueue: () => { order.push('去读'); }};
   const {runImport} = openImporter({workspace: d.workspace, client, library: spied});
-  const items = ['a.pdf', 'b.pdf', 'c.pdf'].map(name => ({path: d.source(name, name), as: '新版' as const}));
-  await runImport(d.project_id, items);
+  const some = (...names: string[]) => check(names.map(name => d.source(name, name)));
+  await runImport(d.project_id, await some('a.pdf', 'b.pdf', 'c.pdf'));
   assert.deepEqual(order.splice(0), ['登记', '登记', '登记', '去读', '去读', '去读']);
+  const more = await some('d.pdf', 'e.pdf');
   let now = Date.now();
   t.mock.method(Date, 'now', () => now += 3000);
-  await runImport(d.project_id, ['d.pdf', 'e.pdf'].map(name => ({path: d.source(name, name), as: '新版' as const})));
+  await runImport(d.project_id, more);
   assert.deepEqual(order, ['登记', '去读', '登记', '去读']);
 });
 
@@ -212,9 +250,10 @@ test('导入 20 个，第 7 个被别的程序占用：其余照常，列出这�
 });
 
 test('导入中途崩溃再来一次：不重复登记，不多出文件', async t => {
-  const {d, importer, versions} = await stage(t);
+  const {d, importer, check, versions} = await stage(t);
   const paths = [...Array.from({length: 5}, (_, i) => d.source(`${i + 1}.pdf`, `内容 ${i + 1}`)), d.source('1.pdf', '另外的', '合同')];
-  const items = paths.map((file, i) => ({path: file, as: i === 5 ? '另一份' as const : '新版' as const}));
+  const items = await check(paths, '另一份');
+  assert.deepEqual(items.map(item => item.as), [...Array(5).fill('新的'), '另一份']);
   // 第三份和最后一份：文件复制好了，还没登记就断了
   for (const at of [3, 4]) {
     let left = at;
@@ -344,8 +383,8 @@ test('项目文件夹不在：一份都不导入，说明原因，不另建空�
 });
 
 test('只读的人不能导入，项目文件夹里不留文件；不是成员的看不到项目', async t => {
-  const {d, importer} = await stage(t);
-  const items = [{path: d.source('a.pdf', '停车'), as: '新版' as const}];
+  const {d, importer, check} = await stage(t);
+  const items = await check([d.source('a.pdf', '停车')]);
   await rejects(importer(d.viewer).runImport(d.project_id, items), 'forbidden');
   await rejects(importer(d.outsider).runImport(d.project_id, items), 'not_found');
   await rejects(importer(d.outsider).previewImport(d.project_id, [items[0]!.path]), 'not_found');

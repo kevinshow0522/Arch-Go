@@ -2,6 +2,7 @@
 import path from 'node:path';
 import {z} from 'zod';
 import {ApiError} from '../core/errors.ts';
+import {decide} from '../local/import.ts';
 import type {Preview} from '../local/import.ts';
 import type {Workspace} from '../local/workspace.ts';
 import type {Change} from './channel.ts';
@@ -13,7 +14,7 @@ export function importMethods({current, workspace, desktop, changed}:
   // 选的文件一直留着；核对过的，同一个项目再核对一次就换成新的
   let lastId = 0;
   const chosen = new Map<string, string>();
-  const previews = new Map<string, Map<string, {path: string; kind: Preview['kind']}>>();
+  const previews = new Map<string, Map<string, Preview>>();
 
   return {
     chooseFiles: method({what: z.enum(['文件', '文件夹'])}, async ({what}) => ({
@@ -30,14 +31,9 @@ export function importMethods({current, workspace, desktop, changed}:
       const paths = files.map(file => chosen.get(file) ?? file);
       if (!paths.every(file => path.isAbsolute(file))) throw new ApiError('invalid', '没有认出选的文件，请重新选一次。');
       const found = await current().importer.previewImport(project_id, paths, {many});
-      const places = new Map<string, {path: string; kind: Preview['kind']}>();
-      const shown = found.files.map(({path: file, ...preview}) => {
-        const id = `核对-${++lastId}`;
-        places.set(id, {path: file, kind: preview.kind});
-        return {id, ...preview};
-      });
-      previews.set(project_id, places);
-      return {files: shown, skipped: found.skipped};
+      const listed = new Map(found.files.map(file => [`核对-${++lastId}`, file]));
+      previews.set(project_id, listed);
+      return {files: [...listed].map(([id, {path: _path, modified: _modified, ...shown}]) => ({id, ...shown})), skipped: found.skipped};
     }, {holds: true}),
 
     // 只能导入核对过的。as 只有“同名”的必须写；“已有”的照样能再导入，用来补回丢了的、按新的后缀再读
@@ -48,7 +44,7 @@ export function importMethods({current, workspace, desktop, changed}:
           const file = previews.get(project_id)?.get(id);
           if (!file) throw new ApiError('changed', '这份核对表已经旧了，请重新选一次文件。');
           if (file.kind === '同名' && !as) throw new ApiError('invalid', '有同名的文件还没有选：是新版，还是另一份。', {id});
-          return {path: file.path, as: as ?? '新版' as const};
+          return decide(file, as);
         });
         const results = await current().importer.runImport(project_id, items);
         changed({project_id, what: '资料'});

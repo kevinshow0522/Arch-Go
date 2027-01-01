@@ -81,6 +81,22 @@ test('导入：选文件、看核对表、再导入；同名的要先选；核�
   assert.deepEqual(pc.files(), ['规划条件.pdf', '说明.docx', '说明（乙方）.docx'].sort());
 });
 
+test('一批正在导入时核对另一批：两个文件夹里各有一份“说明.docx”，不会悄悄合成一份的两版', async t => {
+  const pc = await computer(t);
+  const {project_id} = pc;
+  const many = Array.from({length: 60}, (_, i) => pc.source(`${i}.txt`, `内容 ${i}`, '甲方'));
+  const first = await pc.local('previewImport', {project_id, files: [...many, pc.source('说明.docx', '甲方的', '甲方')]});
+  const running = pc.local('runImport', {project_id, files: first.files.map(({id}: any) => ({id}))});
+  const {files: [{id, kind}]} = await pc.local('previewImport', {project_id, files: [pc.source('说明.docx', '乙方的', '乙方')]});
+  assert.equal(kind, '新的', '这时甲方的还没有登记');
+  const [result] = await pc.local('runImport', {project_id, files: [{id}]});
+  assert.ok((await running).every((item: any) => item.result === '已导入'));
+  assert.deepEqual([result.name, result.result], ['说明.docx', '没导入']);
+  assert.match(result.reason, /又有了同名的“说明\.docx”。请重新选/);
+  const materials = (await pc.call('listMaterials', {project_id})).filter((item: any) => item.name.startsWith('说明'));
+  assert.deepEqual(materials.map((item: any) => [item.name, item.version]), [['说明.docx', 1]]);
+});
+
 test('“已有”里有 repair 的能再导入：丢了的补回来，后缀写错的按新的再读', async t => {
   const pc = await computer(t);
   const {project_id} = pc;

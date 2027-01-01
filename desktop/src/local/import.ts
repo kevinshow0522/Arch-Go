@@ -16,13 +16,19 @@ const HAND_OVER_MS = 2000; // 导入时隔这么久交一批去读。一份一�
 // from 是文件所在文件夹的名字，不是完整位置；existing_from 是项目里那份当时所在文件夹的名字，不知道就是 null
 // other_name 是选“另一份”时的名字
 // repair 是“已有”的再导入一次会做什么，例如把丢了的那份补回来；不用再导入的是 null
-export type Preview = {path: string; name: string; from: string; size: number;
+// modified 是文件最后改的时间，和 size 一起用来认出核对以后又改过的
+export type Preview = {path: string; name: string; from: string; size: number; modified: number;
   kind: '新的' | '新版' | '已有' | '同名'; existing: string | null; existing_from: string | null; other_name: string; repair: string | null};
 export type Skipped = {name: string; reason: string};
-export type ImportItem = {path: string; as: '新版' | '另一份'};
+// 看过核对表以后定下来的。existing 是核对时看到的那份，“新版”只能是它的新版
+export type ImportItem = Pick<Preview, 'path' | 'size' | 'modified' | 'existing'> & {as: '新的' | '新版' | '另一份'};
 export type ImportResult = {name: string; result: '已导入' | '已有' | '没导入'; reason: string | null};
 
-type Picked = {path: string; name: string; folder: string; size: number; sha256?: string};
+// 用户没选的，照核对时标的：只有标了“新版”的才当新版
+export const decide = ({path, size, modified, existing, kind}: Preview, choice?: '新版' | '另一份'): ImportItem =>
+  ({path, size, modified, existing, as: choice ?? (kind === '新版' ? '新版' : '新的')});
+
+type Picked = {path: string; name: string; folder: string; size: number; modified: number; sha256?: string};
 // 用来比的：项目里每份资料的最新版。核对时还包括这一批里排在前面的，它们有 path，还没有登记
 // key 是比名字用的写法，先算好，几千份两两比也不慢
 type Known = {name: string; key: string; folder: string | null; size: number; sha256?: string; path?: string;
@@ -59,7 +65,7 @@ async function findFiles(paths: string[], many: boolean, isOutput = (_folder: st
       if (why) skip(why);
       else if (stat.isDirectory() && !chosen && isOutput(file)) skip('项目自己的文件夹，不是资料');
       else if (stat.isDirectory()) for (const child of (await fs.readdir(file)).sort()) await visit(path.join(file, child), false);
-      else if (stat.isFile()) files.push({path: file, name, folder: path.dirname(file), size: stat.size});
+      else if (stat.isFile()) files.push({path: file, name, folder: path.dirname(file), size: stat.size, modified: stat.mtimeMs});
       else skip('不是普通文件');
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -157,8 +163,8 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
       const same = await sameContent(file, known).catch(() => null); // 现在打不开的，导入时会说原因
       const {kind, existing} = same ? {kind: '已有' as const, existing: same} : match(file, known);
       const other_name = named(known, file.name) ? freeName(file, known) : file.name;
-      const {name, folder, size} = file;
-      previews.push({path: file.path, name, from: folderName(folder), size, kind, existing: existing?.name ?? null,
+      const {name, folder, size, modified} = file;
+      previews.push({path: file.path, name, from: folderName(folder), size, modified, kind, existing: existing?.name ?? null,
         existing_from: existing?.folder ? folderName(existing.folder) : null, other_name,
         repair: same ? await repairOf(projectId, file, same).catch(() => null) : null});
       // 后面的也要和这一份比。同名的先当成另存一份
@@ -191,14 +197,24 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
     return {name: file.name, result: '已有', reason: same.key === sameName(file.name) ? null : `内容和“${same.name}”一样`};
   }
 
-  async function importOne(projectId: string, {path: source, as}: ImportItem, known: Known[], toRead: ToRead[]): Promise<ImportResult> {
+  // 存进去叫什么。核对以后又有了同名的，是新版还是另一份要重新问，不替用户定
+  function nameOf(file: Picked, {as, existing}: ImportItem, known: Known[]): string {
+    if (as === '另一份') return named(known, file.name) ? freeName(file, known) : file.name;
+    const now = match(file, known).existing;
+    if (!now) return file.name;
+    if (as === '新版' && existing !== null && sameName(existing) === now.key) return now.name;
+    throw new ApiError('changed', `核对以后，项目里又有了同名的“${now.name}”。请重新选这份文件，再定它是新版还是另一份。`);
+  }
+
+  async function importOne(projectId: string, item: ImportItem, known: Known[], toRead: ToRead[]): Promise<ImportResult> {
+    const {path: source, size, modified} = item;
     const {files: [file], skipped: [skipped]} = await findFiles([source], true);
     if (!file || file.path !== path.resolve(source)) throw new ApiError('invalid', `没有导入：${skipped?.reason ?? '不是文件'}。`);
+    if (file.size !== size || file.modified !== modified) throw new ApiError('changed', '核对以后这份文件又改过。请重新选一次。');
     const same = await sameContent(file, known);
     if (same) return already(projectId, file, same, toRead);
 
-    const name = as === '新版' ? match(file, known).existing?.name ?? file.name
-      : named(known, file.name) ? freeName(file, known) : file.name;
+    const name = nameOf(file, item, known);
     const copied = await workspace.importFile(projectId, file.path, name);
     const {material_id, version, duplicate} = await client.call('registerMaterial',
       {request_id: randomUUID(), project_id: projectId, ...copied}) as {material_id: string; version: number; duplicate: boolean};
