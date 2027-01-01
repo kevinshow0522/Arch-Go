@@ -14,7 +14,7 @@ export type Ki = {
   call(method: string, input: Json): Promise<Reply<Json>>; // 项目服务的用户方法
   local(method: LocalMethod, input: Json): Promise<Reply<Json>>; // 本机方法，名单固定
   onChange(listen: (event: Change) => void): () => void;
-  pathOf(file: File): string; // 拖进来的文件
+  pathOf(file: File): string; // 拖进来的文件，换成编号交给 previewImport。在本机的位置不给界面
 };
 
 // 窗口能用的项目服务方法，和做成以后是哪里变了（只是读的写 null）。新加的方法不写进来，窗口就用不了。

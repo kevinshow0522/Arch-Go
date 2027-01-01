@@ -3,7 +3,7 @@ import {mkdirSync, readdirSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell, utilityProcess} from 'electron';
-import type {IpcMainInvokeEvent, OpenDialogOptions} from 'electron';
+import type {IpcMainEvent, IpcMainInvokeEvent, OpenDialogOptions} from 'electron';
 import {ApiError} from '../core/errors.ts';
 import {loadModules} from '../core/module-definition.ts';
 import {openService} from '../core/service.ts';
@@ -153,7 +153,7 @@ function openWindow(): BrowserWindow {
   return opened;
 }
 
-const fromMainWindow = ({sender, senderFrame}: IpcMainInvokeEvent) =>
+const fromMainWindow = ({sender, senderFrame}: IpcMainEvent | IpcMainInvokeEvent) =>
   window !== null && sender === window.webContents && senderFrame === sender.mainFrame && sender.getURL().startsWith(PAGE);
 
 function openApp(): void {
@@ -161,6 +161,7 @@ function openApp(): void {
   lockDown();
   servePage();
   ipcMain.handle('ki', (event, kind, method, input) => channel.answer(fromMainWindow(event), kind, method, input));
+  ipcMain.on('ki-drop', (event, id, file) => { if (fromMainWindow(event)) host?.dropped(id, file); });
   try {
     host = openHostHere();
     host.start();

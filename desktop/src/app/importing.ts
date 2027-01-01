@@ -16,7 +16,12 @@ export function importMethods({current, workspace, desktop, changed}:
   const chosen = new Map<string, string>();
   const previews = new Map<string, Map<string, Preview>>();
 
-  return {
+  // 拖进来的。位置由预加载的那一段直接告诉主进程，界面碰不到；编出来的文件没有位置
+  function dropped(id: unknown, file: unknown): void {
+    if (typeof id === 'string' && typeof file === 'string' && path.isAbsolute(file)) chosen.set(id, file);
+  }
+
+  const methods = {
     chooseFiles: method({what: z.enum(['文件', '文件夹'])}, async ({what}) => ({
       files: (await desktop.chooseFiles(what)).map(file => {
         const id = `选中-${++lastId}`;
@@ -25,11 +30,11 @@ export function importMethods({current, workspace, desktop, changed}:
       }),
     })),
 
-    // files 里是 chooseFiles 给的编号，或者拖进来的文件在本机的位置
+    // files 里是 chooseFiles 或者 window.ki.pathOf 给的编号。别的一律不认，不然界面出了问题，本机的文件随便哪份都能读
     previewImport: method({...project, files: z.array(text).min(1), many: z.boolean().default(false)}, async ({project_id, files, many}) => {
       await workspace.check(project_id);
-      const paths = files.map(file => chosen.get(file) ?? file);
-      if (!paths.every(file => path.isAbsolute(file))) throw new ApiError('invalid', '没有认出选的文件，请重新选一次。');
+      const paths = files.flatMap(id => chosen.get(id) ?? []);
+      if (paths.length < files.length) throw new ApiError('invalid', '没有认出选的文件，请重新选一次。');
       const found = await current().importer.previewImport(project_id, paths, {many});
       const listed = new Map(found.files.map(file => [`核对-${++lastId}`, file]));
       previews.set(project_id, listed);
@@ -62,4 +67,5 @@ export function importMethods({current, workspace, desktop, changed}:
       return results;
     }, {holds: true}),
   };
+  return {methods, dropped};
 }

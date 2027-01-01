@@ -83,7 +83,8 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   assert.equal(preview.value.files.length, 4);
   const imported: any = await ask('runImport', {project_id, files: preview.value.files.map(({id}: any) => ({id}))});
   assert.deepEqual(imported.value.map((item: any) => item.result), ['已导入', '已导入', '已导入', '已导入']);
-  await ask('previewImport', {project_id, files: [...files, pc.folder, path.join(pc.outside, '没有的.pdf'), pc.outside]});
+  await ask('previewImport', {project_id, files: pc.drop(...files, pc.folder, path.join(pc.outside, '没有的.pdf'), pc.outside)});
+  await ask('previewImport', {project_id, files});
   await ask('previewImport', {project_id, files: ['不是位置']});
   await ask('runImport', {project_id, files: [{id: '没有的'}]});
   await ask('unfinishedImports');
@@ -99,6 +100,7 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   await ask('openOriginal', one);
   for (const method of ['loginState', 'login', 'logout', 'folderState', 'bindFolder', 'readPages']) await ask(method, {project_id});
   await ask('bindFolder', {project_id, folder: path.join(pc.dir, '没有的文件夹')});
+  await ask('bindFolder', {project_id, folder: await pc.pick(path.join(pc.dir, '也没有的'))});
   await ask('bindFolder', {project_id, folder: '不完整'});
   await ask('folderState', {project_id});
 
@@ -117,7 +119,7 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   rmSync(pc.folder, {recursive: true});
   await ask('folderState', {project_id});
   await ask('openOriginal', one);
-  await ask('previewImport', {project_id, files});
+  await ask('previewImport', {project_id, files: pc.drop(...files)});
   const LOCAL = ['getSettings', 'setUp', 'saveSettings', 'chooseFolder', 'bindFolder', 'folderState', 'chooseFiles', 'previewImport', 'runImport',
     'unfinishedImports', 'resumeImport', 'readState', 'searchPages', 'readPages', 'pageImage', 'openOriginal', 'loginState', 'login', 'logout'];
   assert.deepEqual(LOCAL.filter(method => !done.has(method)), ['chooseFolder']);

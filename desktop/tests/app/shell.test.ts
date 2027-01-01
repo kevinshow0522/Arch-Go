@@ -30,6 +30,16 @@ async function eventually<T>(read: () => Promise<T>, good: (value: T) => boolean
     assert.ok(Date.now() < deadline, `一直没有等到，现在是 ${JSON.stringify(value)}`);
   }
 }
+// 像把文件拖进窗口那样，返回 window.ki 给的编号
+async function drop(page: Page, files: string[]): Promise<string[]> {
+  const input = await page.evaluateHandle(() => {
+    const made = Object.assign(document.createElement('input'), {type: 'file', multiple: true});
+    document.body.append(made);
+    return made;
+  });
+  await input.asElement()!.setInputFiles(files);
+  return page.evaluate(({files: picked}) => [...picked!].map(file => window.ki.pathOf(file)), input);
+}
 const words = (page: Page) => page.locator('body').innerText();
 
 test('窗口里没有 require 和 process；打不开新窗口，跳不到别的网址', async t => {
@@ -215,7 +225,7 @@ test('项目文件夹不在：folderState 说明原因，不建新文件夹', as
 });
 
 test('窗口里只有 window.ki 的四样；别的窗口叫它，不理', async t => {
-  const {dataDir} = await usedBefore(t);
+  const {dir, dataDir, project_id} = await usedBefore(t);
   const {app, page} = await openApp(t, dataDir);
   assert.deepEqual(await page.evaluate(() => Object.keys(window.ki).sort()), ['call', 'local', 'onChange', 'pathOf']);
   assert.equal((await ask(page, 'call', 'openRunToken', {run_id: 'x'})).error.code, 'forbidden');
@@ -230,6 +240,29 @@ test('窗口里只有 window.ki 的四样；别的窗口叫它，不理', async 
   for (const asked of [['call', 'listProjects'], ['local', 'getSettings'], ['local', 'setUp', {name: '别人', notice_seen: true}]] as Ask[]) {
     assert.equal((await ask(other, ...asked)).error.code, 'forbidden');
   }
+  const file = path.join(dir, '别的窗口拖的.txt');
+  writeFileSync(file, '');
+  assert.equal((await ask(page, 'local', 'previewImport', {project_id, files: await drop(other, [file])})).error.code, 'invalid');
+  assert.equal((await done(page, 'local', 'previewImport', {project_id, files: await drop(page, [file])})).files.length, 1);
+});
+
+test('项目文件夹只认在系统的窗口里选过的；选文件也走系统的窗口', async t => {
+  const {dataDir, folder, project_id} = await usedBefore(t);
+  const {app, page} = await openApp(t, dataDir);
+  const choose = (...chosen: string[]) => app.evaluate(({dialog}, filePaths) => {
+    dialog.showOpenDialog = async () => ({canceled: !filePaths.length, filePaths});
+  }, chosen);
+  assert.equal((await ask(page, 'local', 'bindFolder', {project_id, folder})).error.code, 'invalid');
+  await choose();
+  assert.deepEqual(await done(page, 'local', 'chooseFolder'), {folder: null});
+  assert.deepEqual(await done(page, 'local', 'chooseFiles', {what: '文件'}), {files: []});
+  await choose(folder);
+  assert.deepEqual(await done(page, 'local', 'chooseFolder'), {folder});
+  assert.equal(await done(page, 'local', 'bindFolder', {project_id, folder}), null);
+  const {files: [{id, name}]} = await done(page, 'local', 'chooseFiles', {what: '文件夹'});
+  assert.equal(name, '沿河 步道');
+  assert.deepEqual(await done(page, 'local', 'previewImport', {project_id, files: [id]}), {files: [], skipped: [
+    {name: '工作文件', reason: '项目自己的文件夹，不是资料'}, {name: '成果输出', reason: '项目自己的文件夹，不是资料'}]});
 });
 
 test('拖进来的文件：核对、导入、在单独的进程里读完、搜到、看到那一页；关掉重开还在', async t => {
@@ -245,13 +278,15 @@ test('拖进来的文件：核对、导入、在单独的进程里读完、搜�
   await page.evaluate(() => {
     window.changes = [];
     window.stop = window.ki.onChange(change => window.changes.push(change));
-    document.body.append(Object.assign(document.createElement('input'), {type: 'file', multiple: true, id: 'drop'}));
   });
-  await page.locator('#drop').setInputFiles(files);
-  const places = await page.evaluate(() => [...(document.querySelector('#drop') as HTMLInputElement).files!].map(file => window.ki.pathOf(file)));
-  assert.deepEqual(places, files);
+  const dropped = await drop(page, files);
+  assert.ok(!dropped.join().includes('来 件'), '窗口只拿到编号');
+  const made = await page.evaluate(() => window.ki.pathOf(new File(['编出来的'], '规划条件.pdf')));
+  for (const bad of [files[0], made]) {
+    assert.equal((await ask(page, 'local', 'previewImport', {project_id, files: [bad]})).error.code, 'invalid');
+  }
 
-  const preview = await done(page, 'local', 'previewImport', {project_id, files: places});
+  const preview = await done(page, 'local', 'previewImport', {project_id, files: dropped});
   assert.ok(!JSON.stringify(preview).includes(JSON.stringify(dir).slice(1, -1)));
   const results = await done(page, 'local', 'runImport', {project_id, files: preview.files.map(({id}: any) => ({id}))});
   assert.deepEqual(results.map((item: any) => item.result), files.map(() => '已导入'));
@@ -299,7 +334,8 @@ test('导入到一半关应用，接着导到一半又被强行结束：重开�
   };
 
   const first = await openApp(t, dataDir);
-  const {files} = await done(first.page, 'local', 'previewImport', {project_id, files: [outside]});
+  const {files} = await done(first.page, 'local', 'previewImport',
+    {project_id, files: await drop(first.page, names.map(name => path.join(outside, name)))});
   void ask(first.page, 'local', 'runImport', {project_id, files: files.map(({id}: any) => ({id}))}).catch(() => {}); // 窗口先关了，回答收不到
   await more(0);
   await first.close();

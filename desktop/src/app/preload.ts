@@ -11,7 +11,12 @@ const ki: Ki = {
     ipcRenderer.on('ki-change', heard);
     return () => { ipcRenderer.off('ki-change', heard); };
   },
-  pathOf: file => webUtils.getPathForFile(file),
+  // 位置直接告诉主进程，界面只拿到编号
+  pathOf(file) {
+    const id = `拖入-${crypto.randomUUID()}`;
+    ipcRenderer.send('ki-drop', id, webUtils.getPathForFile(file));
+    return id;
+  },
 };
 
 contextBridge.exposeInMainWorld('ki', ki);

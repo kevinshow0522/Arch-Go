@@ -71,8 +71,7 @@ test('导入：选文件、看核对表、再导入；同名的要先选；核�
   const results = await pc.local('runImport', {project_id, files: first.files.map(({id}: any) => ({id}))});
   assert.deepEqual(results, first.files.map(({id, name}: any) => ({id, name, result: '已导入', reason: null})));
 
-  // 拖进来的给的是位置
-  const second = await pc.local('previewImport', {project_id, files: [pc.source('说明.docx', '乙', '乙方')]});
+  const second = await pc.local('previewImport', {project_id, files: pc.drop(pc.source('说明.docx', '乙', '乙方'))});
   const [{id, kind, other_name}] = second.files;
   assert.equal(kind, '同名');
   assert.deepEqual((await pc.refused('local', 'runImport', {project_id, files: [{id}]}, 'invalid')).details, {id});
@@ -86,9 +85,9 @@ test('一批正在导入时核对另一批：两个文件夹里各有一份“�
   const pc = await computer(t);
   const {project_id} = pc;
   const many = Array.from({length: 60}, (_, i) => pc.source(`${i}.txt`, `内容 ${i}`, '甲方'));
-  const first = await pc.local('previewImport', {project_id, files: [...many, pc.source('说明.docx', '甲方的', '甲方')]});
+  const first = await pc.local('previewImport', {project_id, files: pc.drop(...many, pc.source('说明.docx', '甲方的', '甲方'))});
   const running = pc.local('runImport', {project_id, files: first.files.map(({id}: any) => ({id}))});
-  const {files: [{id, kind}]} = await pc.local('previewImport', {project_id, files: [pc.source('说明.docx', '乙方的', '乙方')]});
+  const {files: [{id, kind}]} = await pc.local('previewImport', {project_id, files: pc.drop(pc.source('说明.docx', '乙方的', '乙方'))});
   assert.equal(kind, '新的', '这时甲方的还没有登记');
   const [result] = await pc.local('runImport', {project_id, files: [{id}]});
   assert.ok((await running).every((item: any) => item.result === '已导入'));
@@ -105,11 +104,11 @@ test('“已有”里有 repair 的能再导入：丢了的补回来，后缀写
   const wrong = pc.source('说明.dwg', '改过后缀的');
   await pc.bring(lost, wrong);
   await pc.allRead();
-  const {files: none} = await pc.local('previewImport', {project_id, files: [lost]});
+  const {files: none} = await pc.local('previewImport', {project_id, files: pc.drop(lost)});
   assert.deepEqual([none[0].kind, none[0].repair], ['已有', null]);
 
   rmSync(path.join(pc.materials, '规划条件.pdf'));
-  const {files} = await pc.local('previewImport', {project_id, files: [lost, pc.source('说明.pdf', '改过后缀的')]});
+  const {files} = await pc.local('previewImport', {project_id, files: pc.drop(lost, pc.source('说明.pdf', '改过后缀的'))});
   assert.deepEqual(files.map((file: any) => file.kind), ['已有', '已有']);
   assert.match(files[0].repair, /补回来/);
   assert.match(files[1].repair, /再读一次/);
@@ -125,16 +124,16 @@ test('项目文件夹不在：说明原因，不能导入，不建新文件夹�
   const {project_id, folder} = pc;
   const file = pc.source('规划条件.pdf', '条件');
   assert.deepEqual(await pc.local('folderState', {project_id}), {usable: true, reason: null});
-  const {files: [{id}]} = await pc.local('previewImport', {project_id, files: [file]});
+  const {files: [{id}]} = await pc.local('previewImport', {project_id, files: pc.drop(file)});
   const away = `${folder}-拔掉了`;
   renameSync(folder, away);
 
   const state = await pc.local('folderState', {project_id});
   assert.equal(state.usable, false);
   assert.match(state.reason, /移动硬盘/);
-  await pc.refused('local', 'previewImport', {project_id, files: [file]}, 'not_found');
+  await pc.refused('local', 'previewImport', {project_id, files: pc.drop(file)}, 'not_found');
   await pc.refused('local', 'runImport', {project_id, files: [{id}]}, 'not_found');
-  await pc.refused('local', 'bindFolder', {project_id, folder}, 'not_found');
+  await pc.refused('local', 'bindFolder', {project_id, folder: await pc.pick(folder)}, 'not_found');
   assert.equal(existsSync(folder), false);
 
   // 别处已经登记、这台电脑还没读的一份
@@ -149,14 +148,42 @@ test('换项目文件夹：不在项目里的不行；换好以后没读的接�
   const pc = await computer(t);
   const made = await pc.write('createProject', {name: '第二个', module_id: 'k-test', type_id: null});
   assert.match((await pc.local('folderState', {project_id: made.project_id})).reason, /还没有选/);
-  await pc.refused('local', 'bindFolder', {project_id: made.project_id, folder: pc.folder}, 'blocked');
+  await pc.refused('local', 'bindFolder', {project_id: made.project_id, folder: await pc.pick(pc.folder)}, 'blocked');
   const folder = path.join(pc.dir, '第二个项目');
   mkdirSync(folder);
-  await pc.refused('local', 'bindFolder', {project_id: '没有的', folder}, 'not_found');
+  await pc.refused('local', 'bindFolder', {project_id: '没有的', folder: await pc.pick(folder)}, 'not_found');
   await pc.refused('local', 'folderState', {project_id: '没有的'}, 'not_found');
   assert.deepEqual(readdirSync(folder), []);
   await pc.local('bindFolder', {project_id: made.project_id, folder});
   assert.deepEqual(await pc.local('folderState', {project_id: made.project_id}), {usable: true, reason: null});
+});
+
+test('只认用户真的选过、拖过的：编出来的位置和文件夹都不行', async t => {
+  const pc = await computer(t);
+  const {project_id, screen} = pc;
+  const secret = pc.source('没有选过.txt', '不该看到的');
+  screen.files = [pc.source('选过的.txt', '选过的')];
+  const {files: [{id}]} = await pc.local('chooseFiles', {what: '文件'});
+  for (const file of [secret, pc.outside, screen.files[0]!, '\\\\别的电脑\\共享\\a.txt', '没有选过.txt', '选中-99', '拖入-1']) {
+    assert.match((await pc.refused('local', 'previewImport', {project_id, files: [id, file]}, 'invalid')).message, /重新选一次/);
+  }
+  // 拖进来的不是本机上的文件，就没有位置
+  for (const [odd, place] of [['空的', ''], ['半截', 'a.txt'], ['不是字', 3], [4, secret]] as [any, any][]) {
+    pc.host.dropped(odd, place);
+    await pc.refused('local', 'previewImport', {project_id, files: [String(odd)]}, 'invalid');
+  }
+  assert.equal((await pc.local('previewImport', {project_id, files: [id, ...pc.drop(secret)]})).files.length, 2);
+
+  const made = await pc.write('createProject', {name: '第二个', module_id: 'k-test', type_id: null});
+  const folder = path.join(pc.dir, '没有选过的文件夹');
+  mkdirSync(folder);
+  await pc.pick(pc.outside);
+  for (const place of [folder, `${pc.outside}/../没有选过的文件夹`, '\\\\别的电脑\\共享']) {
+    assert.match((await pc.refused('local', 'bindFolder', {project_id: made.project_id, folder: place}, 'invalid')).message, /选一次/);
+  }
+  assert.deepEqual(readdirSync(folder), []);
+  await pc.local('bindFolder', {project_id: made.project_id, folder: await pc.pick(folder)});
+  assert.equal(readdirSync(folder).length, 3);
 });
 
 test('读的进度、搜索和按页看：用资料编号和第几版，没搜到的说明原因', async t => {
@@ -287,7 +314,7 @@ test('手上那份太大，过了时限还没导完：照样关掉；重开后�
   const pc = await computer(t, {waitMs: 5});
   const {project_id} = pc;
   const names = ['很大的.txt', '第二份.txt', '第三份.txt'];
-  const {files} = await pc.local('previewImport', {project_id, files: names.map((name, i) => pc.source(name, i ? name : '字'.repeat(20_000_000)))});
+  const {files} = await pc.local('previewImport', {project_id, files: pc.drop(...names.map((name, i) => pc.source(name, i ? name : '字'.repeat(20_000_000))))});
   const cut = pc.ask('local', 'runImport', {project_id, files: files.map(({id}: any) => ({id}))});
   await pc.host.close();
   assert.ok(pc.logged.some(line => /还有 3 份没有导完/.test(line)), pc.logged.join('\n'));

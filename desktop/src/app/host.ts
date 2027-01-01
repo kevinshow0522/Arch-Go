@@ -36,6 +36,7 @@ export type Host = {
   client(): Client;
   has(name: unknown): name is LocalMethod;
   local(name: LocalMethod, input: unknown): Promise<Json>;
+  dropped(id: unknown, file: unknown): void; // 拖进窗口的文件，和它在窗口里的编号
   // 第 3 步接上 GPT 以后，它读资料（read_pages、view_page）也要用这个包起来，关应用时才会等
   track<T>(work: Promise<T>): Promise<T>;
   close(): Promise<void>; // 先等正在做的，再一个一个关
@@ -89,6 +90,8 @@ export function openHost(options: HostOptions): Host {
     return {usable: reason === null, reason};
   }
 
+  const chosenFolders = new Set<string>(); // 只有用户在系统的窗口里选过的，才能当项目文件夹
+  const importing = importMethods({current, workspace, desktop, changed});
   const methods: Record<LocalMethod, Def> = {
     getSettings: method({}, () => ({ready: desk !== null, name: owner()?.name ?? null}), {early: true}),
 
@@ -108,9 +111,14 @@ export function openHost(options: HostOptions): Host {
       return null;
     }),
 
-    chooseFolder: method({}, async () => ({folder: await desktop.chooseFolder()})),
+    chooseFolder: method({}, async () => {
+      const folder = await desktop.chooseFolder();
+      if (folder !== null) chosenFolders.add(folder);
+      return {folder};
+    }),
 
     bindFolder: method({...project, folder: text}, async ({project_id, folder}) => {
+      if (!chosenFolders.has(folder)) throw new ApiError('invalid', '没有认出这个文件夹，请重新选一次。');
       await current().client.call('getProject', {project_id});
       await workspace.bind(project_id, folder);
       usable.delete(project_id);
@@ -121,7 +129,7 @@ export function openHost(options: HostOptions): Host {
 
     folderState: method(project, ({project_id}) => folderState(project_id)),
 
-    ...importMethods({current, workspace, desktop, changed}),
+    ...importing.methods,
     ...viewMethods({current, workspace, reader, desktop}),
 
     loginState: method({}, () => account.state(), {early: true}),
@@ -158,6 +166,7 @@ export function openHost(options: HostOptions): Host {
       const def = methods[name];
       return def.holds ? track(run(def, input)) : run(def, input);
     },
+    dropped: importing.dropped,
     track,
     // 哪一步出错、太久，都接着关下一个
     async close() {

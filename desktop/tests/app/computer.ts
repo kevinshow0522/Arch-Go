@@ -74,6 +74,12 @@ export async function computer(t: TestContext, {ready = true, ...options}: {read
     return reply.ok ? reply.value : assert.fail(`${method} 没做成：${JSON.stringify(reply.error)}`);
   }
   const project_id = f.projectId;
+  // 像用户那样把文件拖进窗口，返回窗口拿到的编号
+  const drop = (...files: string[]) => files.map(file => {
+    const id = `拖入-${randomUUID()}`;
+    running.host.dropped(id, file);
+    return id;
+  });
   return {
     ...f, project_id, dataDir, folder, outside, settings, reader, account, screen, tokens, logged, told, answers, ask,
     get host() { return running.host; },
@@ -100,9 +106,16 @@ export async function computer(t: TestContext, {ready = true, ...options}: {read
       writeFileSync(path.join(outside, sub, name), content);
       return path.join(outside, sub, name);
     },
-    // 像用户那样：选文件、看核对表、导入
+    drop,
+    // 像用户那样选一次文件夹。回答里有位置，不记进 answers
+    async pick(chosen: string) {
+      screen.folder = chosen;
+      await running.channel.answer(true, 'local', 'chooseFolder', {});
+      return chosen;
+    },
+    // 像用户那样：拖文件进来、看核对表、导入
     async bring(...files: string[]) {
-      const preview = await done('local', 'previewImport', {project_id, files});
+      const preview = await done('local', 'previewImport', {project_id, files: drop(...files)});
       return done('local', 'runImport', {project_id, files: preview.files.map(({id}: {id: string}) => ({id}))});
     },
     async allRead() {
