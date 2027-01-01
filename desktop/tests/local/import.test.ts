@@ -24,7 +24,8 @@ async function stage(t: TestContext) {
   const notes: string[] = []; // 要写进日志的
   const note = (text: string) => { notes.push(text); };
   const importer = (client: Client = d.member) => openImporter({workspace: d.workspace, client, library, unfinished: openUnfinished(d.data, note), note});
-  const {previewImport, runImport} = importer();
+  const {previewImport, runImport, unfinishedImports} = importer();
+  await unfinishedImports(); // 等它看过文件夹，后面测试放进去的清单它就不会去动
   // 像用户那样：先核对，再定下每一份怎么导
   const check = async (paths: string[], choice?: '新版' | '另一份'): Promise<ImportItem[]> =>
     (await previewImport(d.project_id, paths)).files.map(file => decide(file, file.kind === '新的' ? undefined : choice));
@@ -816,6 +817,15 @@ test('应用在复制到一半时没了：只清自己记着的半份，别的�
   assert.deepEqual(d.files(), ['a.pdf', half(2)].sort(), '另一份半份不是自己记的');
   await again.resumeImport(d.project_id, false);
   assert.deepEqual(d.files(), ['a.pdf', half(2)].sort());
+});
+
+test('同一刻开始的几批：重开后还按开始的顺序', async t => {
+  const {d} = await stage(t);
+  t.mock.method(Date, 'now', () => 1_800_000_000_000);
+  const lists = openUnfinished(d.data, () => {});
+  const order = Array.from({length: 12}, (_, i) => `第 ${i + 1} 批`);
+  for (const project of order) lists.start(project, [], {});
+  assert.deepEqual((await openUnfinished(d.data, () => {}).read()).map(batch => batch.project_id), order);
 });
 
 test('还在读上次的清单，这一批就开始了：不会把这一批也当成上次留下的', async t => {

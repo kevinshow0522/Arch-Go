@@ -93,10 +93,12 @@ export type Unfinished = ReturnType<typeof openUnfinished>;
 // note 写进日志
 export function openUnfinished(dataDir: string, note: (text: string) => void) {
   const folder = path.join(dataDir, 'importing');
+  let last = 0; // 上一批是什么时候开始的
 
   return {
     start(project_id: string, items: ImportItem[], versions: Batch['versions']): Batch {
-      const file = path.join(folder, `${Date.now()}-${randomUUID()}.jsonl`);
+      last = Math.max(Date.now(), last + 1); // 同一刻开始的也分先后，重开后按这个排
+      const file = path.join(folder, `${last}-${randomUUID()}.jsonl`);
       const head: Head = {project_id, items, versions};
       try {
         mkdirSync(folder, {recursive: true});
