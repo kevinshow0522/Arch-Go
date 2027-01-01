@@ -198,3 +198,12 @@ button.row:before{content:"";position:absolute;inset:0 -14px;border-radius:var(-
 .chat .me{background:var(--pool);box-shadow:inset 1px 2px 5px rgba(var(--s),.24),inset -2px -2px 4px rgba(255,255,255,.85)}
 .say{box-shadow:var(--slabs)!important;background:var(--slab)!important}
 #fit{scrollbar-width:thin;scrollbar-color:rgba(var(--s),.28) transparent}
+
+/* ---------- 板块首页和单独做一件事 ---------- */
+.slab button.st1:not(:nth-child(2)){margin-top:24px}
+.tk{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;flex:none}.tk>*{position:relative;height:94px;border-radius:var(--r2);display:flex;align-items:center;gap:16px;padding:0 18px;color:var(--ink);transition:box-shadow .14s,background .14s}.tk .chip{width:42px;height:42px}.tk b{font-size:15px;font-weight:600;line-height:24px}.tk p{font-size:13px;line-height:20px;color:var(--soft)}
+.main .tk>.key{background:var(--slab);box-shadow:var(--slabs)}.main .tk>.key:active{background:var(--pool);box-shadow:var(--pools)}.main .tk>.key .chip{background:var(--pool);box-shadow:var(--pools)}.tk>.key:hover b{color:var(--ortx)}.tk>.key:hover .chip{color:var(--or)}
+.tk .flat{color:var(--soft)}.tk .flat .chip{background:rgba(var(--s),.07);color:var(--faint)}.tk .flat b{font-weight:520}.tk .flat em{position:absolute;right:14px;top:10px;font-size:12px;line-height:18px;color:var(--faint)}
+.field.big{height:52px;margin-bottom:22px;flex:none}
+.put{padding:18px 20px 20px}.put>p{color:var(--soft);font-size:13px;margin-bottom:16px}.put .slabx{display:flex;align-items:center;gap:14px;padding:12px 14px;margin-bottom:14px}.put .slabx b{display:block;font-size:15px;font-weight:600;line-height:22px}.put .slabx small{color:var(--soft);font-size:13px}.put .slabx button{margin-left:auto;width:28px;height:28px;display:grid;place-items:center;color:var(--soft)}
+.tb .row:first-child{--h:38px}.jn{margin-top:22px;padding:14px 22px}.jn p{display:flex;align-items:center;gap:14px;min-height:40px}.jn .ic{color:var(--soft)}

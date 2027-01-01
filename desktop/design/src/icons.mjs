@@ -2,13 +2,17 @@
 // 带 class 的部分会动，动法在 style.css 的“图标动效”一节；平时不动。
 const L=Array.from({length:8},(_,i)=>{const a=i*Math.PI/4,c=Math.cos(a),s=Math.sin(a),f=n=>n.toFixed(2);return `M${f(12+c*6.7)} ${f(12+s*6.7)}L${f(12+c*8.5)} ${f(12+s*8.5)}`}).join('');
 export const ICONS={
- // 六个板块
+ // 板块
  project:'<path class="lift" d="M3.5 11.2 12 4.2l8.500 7"/><path d="M5.700 9.800V18a1.800 1.800 0 0 0 1.800 1.800h9a1.800 1.800 0 0 0 1.800-1.800V9.800"/><path class="grow" d="M10 19.800v-5.300h4v5.300"/>',
  city:'<path class="grow d1" d="M4.500 19.800v-7.300h4.600"/><path class="grow" d="M9.100 19.800V5.200a1 1 0 0 1 1-1h3.800a1 1 0 0 1 1 1v14.600"/><path class="grow d2" d="M14.900 9.700h4.600v10.100"/><path d="M3 19.800h18"/>',
  research:'<path d="M12 7.300C10.300 5.900 7.800 5.300 4 5.300v12.600c3.800 0 6.300.6 8 2 1.700-1.400 4.200-2 8-2V5.300c-3.800 0-6.300.6-8 2z"/><path d="M12 7.300v12.600"/><path class="flip" d="M12 7.300c1.700-1.400 4.200-2 8-2v12.600c-3.800 0-6.300.6-8 2"/>',
  design:'<path class="legl" d="M11.100 6.900 6.300 20"/><path class="legr" d="M12.900 6.900 17.700 20"/><circle cx="12" cy="5" r="1.900"/><path class="draw" pathLength="1" d="M7.700 14.800c2.700 1.500 5.900 1.500 8.600 0"/>',
  show:'<rect x="3.500" y="4.700" width="17" height="14.600" rx="2.200"/><circle class="rise" cx="15.700" cy="9.300" r="1.500"/><path class="draw" pathLength="1" d="m3.900 16.300 4.400-4.300 3.700 3.600 2.500-2.400 5.600 5"/>',
  check:'<path d="M12 3.700 19 6.300v5.400c0 4.300-2.800 7.200-7 8.600-4.200-1.400-7-4.300-7-8.600V6.300z"/><path class="draw" pathLength="1" d="m8.900 11.900 2.200 2.200 4.100-4.300"/>',
+ lib:'<rect x="4.500" y="4" width="15" height="16" rx="2.200"/><path d="M4.500 12h15"/><path class="lift" d="M10.300 8h3.400"/><path class="lift d1" d="M10.300 16h3.400"/>',
+ bid:'<path d="M6 20.200V4.300"/><path class="fold" d="M6 5.200c2.500-1.300 4.700-1 6.600 0s3.900 1.200 6.100.2v8.300c-2.200 1-4.200.8-6.100-.2s-4.100-1.300-6.600 0"/>',
+ site:'<path d="M3.200 17.900h17.600"/><path class="lift" d="M5 17.900v-3a7 7 0 0 1 14 0v3M9.700 12.600V6.800a1.100 1.100 0 0 1 1.100-1.100h2.400a1.100 1.100 0 0 1 1.100 1.100v5.800"/>',
+ office:'<path class="lift" d="M8.700 8V6.700A1.700 1.700 0 0 1 10.400 5h3.200a1.700 1.700 0 0 1 1.700 1.700V8"/><rect x="3.700" y="8" width="16.600" height="11.300" rx="2.200"/><path d="M3.700 13h16.600M12 12.100v1.800"/>',
  gear:'<path d="M4 8h16M4 16h16"/><circle class="knob" cx="15.500" cy="8" r="2.500"/><circle class="knob two" cx="8.500" cy="16" r="2.500"/>',
  // 第二栏
  over:'<rect class="pop" x="4" y="4" width="6.700" height="8.700" rx="1.600"/><rect class="pop d1" x="13.300" y="4" width="6.700" height="4.700" rx="1.600"/><rect class="pop d2" x="13.300" y="11.300" width="6.700" height="8.700" rx="1.600"/><rect class="pop d1" x="4" y="15.300" width="6.700" height="4.700" rx="1.600"/>',
