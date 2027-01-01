@@ -921,12 +921,12 @@
     {
       "path": "sites/ki-workbench/package-lock.json",
       "bytes": 506700,
-      "sha256": "7f698b942e943bde8fd0b4c8c8ee561407c0bfdc9bc685f8a506fbe7d6efa5e2"
+      "sha256": "7750f64b58bfb82f03d3bdf5187c26e384659940bbbddb952a1f87c71cc609c4"
     },
     {
       "path": "sites/ki-workbench/package.json",
-      "bytes": 2093,
-      "sha256": "ac148b1153ff552775cb3804986a8d3c75e3149e5899847d460a751e73bf15f4"
+      "bytes": 2113,
+      "sha256": "381242285cc3d42210f273f6ed9a95a3c484f3f901a721db5378730e074cf563"
     },
     {
       "path": "sites/ki-workbench/postcss.config.mjs",
