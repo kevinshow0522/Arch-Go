@@ -1,8 +1,10 @@
 // 样稿里的切换和动效。页面内容在 PAGES 里（构建时放进来）。
 {
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
-const app=$('#app'),state={picked:false,pick:'B'};
+const app=$('#app'),root=document.documentElement,state={picked:false,pick:'B'};
 let now=null;
+// 用 Tab 键走动时才标出走到哪里；一点鼠标就收起来
+addEventListener('keydown',e=>{if(e.key==='Tab')root.classList.add('tabbing')},true);addEventListener('pointerdown',()=>root.classList.remove('tabbing'),true);
 // 图标动一次
 const play=el=>{if(!el||el.classList.contains('play')||!$('.ic',el))return;el.classList.add('play');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('play'),950)};
 const ifs=()=>$$('[data-if]',app).forEach(e=>{const k=e.dataset.if;e.hidden=k[0]==='!'?state[k.slice(1)]:!state[k]});
