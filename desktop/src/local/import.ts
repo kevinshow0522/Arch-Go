@@ -132,6 +132,8 @@ async function sameContent(file: Picked, known: Known[]): Promise<Known | null> 
   return null;
 }
 
+export type Importer = ReturnType<typeof openImporter>;
+
 export function openImporter({workspace, client, library}: {workspace: Workspace; client: Client; library: Library}) {
   async function registered(projectId: string): Promise<Known[]> {
     const materials = await client.call('listMaterials', {project_id: projectId}) as any[];
