@@ -130,6 +130,34 @@ jobs:
           npm run typecheck
           npm test
 
+  # 打包以后开真的窗口来测。应用给 Windows 用，所以两个系统都测。
+  desktop-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # npm ci 不会下载 Electron 本身，要另外下载
+      - name: 安装桌面应用依赖
+        working-directory: desktop
+        run: |
+          npm ci
+          npx --no-install install-electron
+      - name: 打包，开窗口测试（Linux）
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: xvfb-run -a npm run test:app
+      - name: 打包，开窗口测试（Windows）
+        if: runner.os == 'Windows'
+        working-directory: desktop
+        run: npm run test:app
+
   python:
     strategy:
       fail-fast: false
