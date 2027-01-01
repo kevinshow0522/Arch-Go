@@ -11,11 +11,14 @@ import {patiently} from './patiently.ts';
 import {isLeftover} from './workspace.ts';
 
 const copyShape = z.object({rel_path: z.string(), sha256: z.string()});
+const placedShape = copyShape.extend({name: z.string(), version: z.int()});
 const headShape = z.object({project_id: z.string(), items: z.array(z.object({path: z.string(), size: z.number(), modified: z.number(),
   existing: z.string().nullable(), as: z.enum(['新的', '新版', '另一份'])}))});
-const lineShape = z.union([z.object({done: z.int()}), z.object({copy: copyShape, of: z.int()}), z.object({dropped: z.literal(true)})]);
+const lineShape = z.union([z.object({done: z.int()}), z.object({copy: placedShape, of: z.int()}), z.object({dropped: z.literal(true)})]);
 
 export type Copy = z.infer<typeof copyShape>;
+// name 是要登记成哪份资料，version 是放的时候它最新是第几版，还没有就是 0
+export type Placed = z.infer<typeof placedShape>;
 type Line = z.infer<typeof lineShape>;
 type Head = {project_id: string; items: ImportItem[]};
 
@@ -23,8 +26,8 @@ export type Batch = {
   project_id: string;
   left: Map<number, ImportItem>; // 还没做完的，和它是第几份
   temps: Set<string>; // 复制时用过的临时文件，都可以删
-  placed: Map<number, Copy>; // 第几份放进了“项目资料”、叫什么，不知道登记了没有。可能还没有放，也可能被用户动过
-  copying(of: number, copy: Copy): void; // 放进去以前先记下
+  placed: Map<number, Placed>; // 第几份放进了“项目资料”、叫什么，不知道登记了没有。可能还没有放，也可能被用户动过
+  copying(of: number, copy: Placed): void; // 放进去以前先记下
   done(index: number): void;
   drop(): void; // 不导了，只等把临时文件清掉
   remove(): void;
@@ -33,7 +36,7 @@ export type Batch = {
 function openBatch(file: string, {project_id, items}: Head, lines: Line[]): Batch {
   const left = new Map(items.entries());
   const temps = new Set<string>();
-  const placed = new Map<number, Copy>();
+  const placed = new Map<number, Placed>();
 
   function take(line: Line): void {
     if ('dropped' in line) left.clear();

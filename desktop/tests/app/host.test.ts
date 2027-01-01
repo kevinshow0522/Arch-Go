@@ -376,7 +376,7 @@ test('上次没导完，这次项目文件夹不在：接着导时说明原因�
   const {size, mtimeMs: modified} = statSync(source);
   const batch = openUnfinished(dataDir, () => {}).start(project_id, [{path: source, size, modified, existing: null, as: '新的'}]);
   for (const name of ['导入中-1-00000000-0000-0000-0000-000000000000.tmp', '规划条件.pdf']) {
-    batch.copying(0, {rel_path: `项目资料/${name}`, sha256: hash('条件')});
+    batch.copying(0, {rel_path: `项目资料/${name}`, sha256: hash('条件'), name: '规划条件.pdf', version: 0});
     writeFileSync(path.join(pc.materials, name), '条件');
   }
   const away = `${folder}-拔掉了`;

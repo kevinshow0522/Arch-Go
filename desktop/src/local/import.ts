@@ -78,16 +78,35 @@ export function openImporter({workspace, client, library, unfinished, note}:
     return {path: found, name: path.basename(item.path), folder: path.dirname(item.path), size: item.size, modified: item.modified, sha256: copy.sha256};
   }
 
+  // 叫这个名字的资料现在有哪几版，没有这份资料就是空的
+  async function versionsOf(projectId: string, name: string): Promise<{version: number; sha256: string}[]> {
+    const materials = await client.call('listMaterials', {project_id: projectId}) as any[];
+    return materials.find(item => sameName(item.name) === sameName(name))?.versions ?? [];
+  }
+
   async function importOne(batch: Batch, index: number, known: Known[], toRead: ToRead[]): Promise<ImportResult> {
     const projectId = batch.project_id;
     const item = batch.left.get(index)!;
-    const copying = (copy: Copy) => batch.copying(index, copy);
-    const file = await pickPlaced(projectId, item, batch.placed.get(index)) ?? await pick(item);
-    const same = await sameContent(file, known);
-    if (same) return already(projectId, file, same, toRead, copying);
+    const copyingTo = (name: string) => (copy: Copy) =>
+      batch.copying(index, {...copy, name, version: named(known, name)?.registered!.version ?? 0});
 
-    const name = nameOf(file, item, known);
-    const copied = await workspace.importFile(projectId, file.path, name, copying);
+    const placed = batch.placed.get(index); // 上次放进去过的才有
+    const versions = placed ? await versionsOf(projectId, placed.name) : [];
+    const latest = versions.at(-1)?.version ?? 0;
+    // 上次登记过了，只是没来得及记下，后来又有了更新的：已经做完，再登记一次就成了最新的
+    if (placed && latest > placed.version + 1 && versions.find(({version}) => version === placed.version + 1)?.sha256 === placed.sha256) {
+      return {name: path.basename(item.path), result: '已有', reason: null};
+    }
+
+    const file = await pickPlaced(projectId, item, placed) ?? await pick(item);
+    const same = await sameContent(file, known);
+    if (same) return already(projectId, file, same, toRead, copyingTo(same.name));
+    if (placed && latest !== placed.version) {
+      throw new ApiError('changed', '关应用以后，这份资料又有了新的一版，所以没有再导。需要的话请重新选一次。');
+    }
+
+    const name = placed?.name ?? nameOf(file, item, known);
+    const copied = await workspace.importFile(projectId, file.path, name, copyingTo(name));
     const {material_id, version, duplicate} = await client.call('registerMaterial',
       {request_id: randomUUID(), project_id: projectId, ...copied}) as {material_id: string; version: number; duplicate: boolean};
     library.setOrigin(projectId, material_id, file.folder);
