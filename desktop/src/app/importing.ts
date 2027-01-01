@@ -3,7 +3,7 @@ import path from 'node:path';
 import {z} from 'zod';
 import {ApiError} from '../core/errors.ts';
 import {decide} from '../local/import.ts';
-import type {Preview} from '../local/import.ts';
+import type {Preview} from '../local/import-check.ts';
 import type {Workspace} from '../local/workspace.ts';
 import type {Change} from './channel.ts';
 import {method, project, text} from './local-method.ts';
