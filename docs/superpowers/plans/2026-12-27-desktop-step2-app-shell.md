@@ -2,19 +2,19 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 做出能在 Windows 上双击打开的应用：登录、建项目、导入资料、搜到并翻到原文那一页，项目页能看。
+**Goal:** 做出能在 Windows 上双击打开的应用：十个板块，能登录，能单独做三件不用 GPT 的事：搜资料、核对面积、资金测算。
 
 **Architecture:** Electron 主进程里跑第 1 步的项目服务，凭证只留在主进程；界面是没有 Node 权限的 React 页面，只能通过一个窄通道调用。资料的文字存在本机单独的 `text.db`，不进项目库；GPT 要读资料时，先由项目服务决定能不能读，再由本机取内容。读文件放在单独的进程里，坏文件只影响它自己。
 
 **Tech Stack:** Electron 45.8.2、React 19.3.1、Vite 8.4.6、TypeScript 7.1.2、`node:sqlite`、pdfjs-dist 6.5.438、@napi-rs/canvas 1.2.1、fflate 0.8.4、fast-xml-parser 5.12.2、jose 6.3.1；测试用 `node:test` 和 Playwright。
 
-**Spec:** `docs/superpowers/specs/2026-12-26-windows-desktop-app-design.md`（第 3、5、6、9、10、11 节）、`docs/superpowers/specs/2026-12-26-k-suite-framework.md`（第 7 节）
+**Spec:** `docs/superpowers/specs/2026-12-26-windows-desktop-app-design.md`（第 2、3、5、6、9、10、11 节）、`docs/superpowers/specs/2027-01-01-first-five-design.md`（第 2 到 5 节）、`docs/superpowers/specs/2026-12-26-k-suite-framework.md`（第 2、6、7 节）
 
 ## 请审阅时定的四处
 
 | 事 | 本计划的做法 | 影响 |
 | --- | --- | --- |
-| 第 2 步还没有“建筑项目”的定义（在第 3 步写） | 放一个“试用项目”模块，只用来导入和查资料；其他的显示“还没接入” | 试用项目不能变成建筑项目。第 3 步新建建筑项目时，要把资料重新导入一次 |
+| 2027-01-01 改：项目往后放，先做三件单独的事 | 任务 8 到 13 是新写的，原来的任务 8、9 挪到 [第 5 步草稿](2027-01-01-desktop-step5-projects-draft.md) | 第 2 步做完，用户拿到的是能干三件活的工具，还不能建项目 |
 | 你怎么试 | 自动构建出一个压缩包，下载、解压、双击就能开，不用装 Node | 没有签名，Windows 会弹警告；正式安装包仍在第 4 步 |
 | 复核的 GPT 能不能翻原文 | 能，只能翻被复核的步骤当时获准用的资料 | 设计的工具表里复核原来只能读成果，那样查不出引用对不对 |
 | 同名文件来自不同文件夹 | 导入前列出来让你选：当新版，还是另存一份 | 设计写的是同名一律当新版，两份不同的“说明.docx”会混成一份 |
@@ -23,8 +23,8 @@
 
 - 第 1 步经用户验收。
 - 不用等第 0 步的真机结果：外壳、资料和界面与引擎无关。登录两种做法都要用，但要到用户验收时才第一次连真实账号。
-- 任务 1 的样稿已由用户定稿（2027-01-01），任务 8、9 照它做。
-- **任务 8、9、10 暂停。** 2027-01-01 框架改成十个板块、每个都能单独用，这三个任务要按新框架重写：先由用户定第一版先做哪几件事。任务 6 不受影响，照做。重写任务 8 时加上：图标栏能拖动、移走、加回来，排法存在本机，按登录这台电脑的人分开，重新打开还在；测试照样稿的十一项来。
+- 任务 1 的样稿已由用户定稿（2027-01-01），任务 9 到 12 照它做。
+- 2027-01-01 用户定了第一版先做五件事。任务 1 到 7 不受影响；任务 8 到 13 按顺序做。
 
 ## 已经试过的（2026-12-27，Linux）
 
@@ -55,17 +55,19 @@ Windows 上都还没试，任务 6 先在自动检查里跑。
 
 ## Review Focus
 
-1. 扫描版 PDF：没有文字可搜。资料列表写“扫描件，搜不到文字”，页面照样能看；搜索结果下面说明有几份没搜到。（任务 4、9）
+1. 扫描版 PDF：没有文字可搜。资料列表写“扫描件，搜不到文字”，页面照样能看；搜索结果下面说明有几份没搜到。（任务 4、10）
 2. 导入几百个文件，读到一半关掉应用：重开后接着读，不用重新导入，也不重复登记。（任务 5、6）
 3. 坏文件、有密码的 PDF、解压后巨大的压缩包：只有这份标“读不了”和原因，其余继续，应用不卡死。（任务 4）
-4. 项目文件夹在移动硬盘上，没插：项目能打开看，不能导入，原文打不开时说明原因；不另建空文件夹。（任务 6、9）
+4. 项目文件夹在移动硬盘上，没插：项目能打开看，不能导入，原文打不开时说明原因；不另建空文件夹。（任务 6、10）
 5. 双击了两次图标：第二次只是把已有窗口调到前面，不开第二份。（任务 6）
+6. 图纸没写单位，或者房间线画在块里、是天正画的：当场问或说明，不给出错的面积。（任务 11）
+7. 表格里有合并格、小计行、写成文字的数：不算重、不漏算，认不准的问。（任务 11、12）
 
 ## 文件
 
 | 文件 | 负责什么 |
 | --- | --- |
-| `desktop/design/src/` | 定稿的界面样稿：`style.css` 是样式，`icons.mjs` 是图标，`pages.mjs` 是 26 页的内容，`app.js` 是切换和动效，`build.mjs` 生成网页 |
+| `desktop/design/src/` | 定稿的界面样稿：`style.css` 是样式，`icons.mjs` 是图标，`pages.mjs`、`boards.mjs` 是页面内容，`app.js` 是切换和动效，`rail.js` 是图标栏的拖动，`build.mjs` 生成网页 |
 | `desktop/src/core/methods/history.ts` | 给人看的记录：问答、步骤经过、现在的授权、项目动态 |
 | `desktop/src/core/methods/reading.ts` | 登记页数、GPT 的三个读取工具 |
 | `desktop/src/core/upgrade.ts` | 数据库升级 |
@@ -76,7 +78,10 @@ Windows 上都还没试，任务 6 先在自动检查里跑。
 | `desktop/src/local/import.ts` | 导入前的核对、导入、登记、排队 |
 | `desktop/src/app/{main,host,channel,preload,login,settings}.ts` | 主进程、本机方法、窄通道、登录、设置 |
 | `desktop/src/ui/` | React 界面 |
-| `desktop/modules/k-try/module.json`、`desktop/src/app/sample.ts` | 试用模块、示例项目 |
+| `desktop/modules/{library,area-check,city-funds}/` | 三件事的定义 |
+| `desktop/src/app/{catalog,things}.ts`、`desktop/src/core/methods/alone.ts` | 十个板块有什么、单独做一件事怎么走、怎么存 |
+| `desktop/src/local/{dxf,tables,xlsx-write}.ts` | 读图纸、读表格、写表格 |
+| `desktop/src/things/{area-check,city-funds}/` | 两件事各自怎么算，不碰界面和数据库 |
 | `desktop/scripts/{build,package}.mjs` | 打包 |
 
 ---
@@ -87,7 +92,7 @@ Windows 上都还没试，任务 6 先在自动检查里跑。
 - `desktop/design/src/{style.css,icons.mjs,axon.mjs,pages.mjs,app.js,build.mjs}`
 
 **Interfaces:**
-- Produces: 颜色、圆角和影子在 `style.css` 开头的 `:root` 里，任务 8、9 原样用；每页的结构和用词在 `pages.mjs`；设计文档第 10 节写明分栏和质感的规则。
+- Produces: 颜色、圆角和影子在 `style.css` 开头的 `:root` 里，任务 9 到 12 原样用；每页的结构和用词在 `pages.mjs`；设计文档第 10 节写明分栏和质感的规则。
 
 - [x] 26 页都能点，项目、数字和文件都是虚构的。
 - [x] 每页在 1440×900 检查过没有文字超出或重叠，另抽查了 1180×820 到 2560×1300。
@@ -365,117 +370,258 @@ test('模型列表里没有 gpt-5.5', …)
 
 ---
 
-### Task 8: 试用模块、示例项目，和项目列表、新建、设置
+### Task 8: 单独做一件事的底层
 
-分两段做，每段单独复查：8A 没有界面，8B 是界面。
+没有界面。做完以后，放资料、算、存结果、换一版、导出，用测试就能走通。
 
 **Files:**
-- 8A Create: `desktop/modules/k-try/module.json`、`desktop/src/app/{sample,catalog}.ts`；Test: `desktop/tests/app/sample.test.ts`
-- 8B Create: `desktop/src/ui/{app,sidebar,projects,wizard,settings,first,icons,parts}.tsx`、`desktop/src/ui/{style.css,client.ts,words.ts}`；Test: `desktop/tests/app/projects-ui.test.ts`
+- Create: `desktop/src/core/methods/alone.ts`、`desktop/src/app/{catalog,things}.ts`、`desktop/src/local/xlsx-write.ts`、`desktop/modules/{library,area-check,city-funds}/module.json`
+- Modify: `desktop/src/core/{module-definition,upgrade,service}.ts`、`desktop/src/core/methods/{projects,results,history}.ts`、`desktop/src/app/{host,channel}.ts`、`desktop/README.md`（字段表；“KI 六板块功能框架”改成“KI 板块功能框架”）
+- Test: `desktop/tests/core/alone.test.ts`、`desktop/tests/app/things.test.ts`、`desktop/tests/local/xlsx-write.test.ts`
 
 **Interfaces:**
-- Consumes: `window.ki`、任务 1 的 `desktop/design/src/`
-- Produces: `client.ts` 的 `useKi(method, input)`（读，收到 `onChange` 自动重读）和 `act(method, input)`（写，自动带 `request_id`，网络重试用同一个编号）；`words.ts` 是代号到大白话的唯一对照表；`icons.tsx` 和 `parts.tsx` 是图标、按钮、条板、浅池、切换排等共用零件，任务 9 直接用
+- 模块定义加四个可选的写法，不写时和现在一样：
 
-**8A**
+| 字段 | 写什么 |
+| --- | --- |
+| `chapters[].board` | 十个板块之一：`项目 资料 沟通 研究 城市 设计 室内 表达 校审 经营`，不写是 `项目` |
+| `alone` | `true` 才能单独做，只有 `kind` 是 `专业` 的能写 |
+| `gives` | 一句话，得到什么。写了 `alone` 就必须写 |
+| `engine` | `gpt`（不写就是它）或 `本机`。`本机` 的步骤不能写 `tools`、`method`，也不能由 GPT 开工 |
 
-- [ ] **Step 1: 写试用模块**。一章“试用”，两步：`整理资料`（表 `资料清单`：名称、说明什么、可信度）、`写结论`（结论 `试用.1`，确认点一个）。能被 `loadModules` 载入。
-- [ ] **Step 2: 章节加可选的 `board`**，只能写六个板块之一，不写就是 `项目`；`module-definition.ts`、它的测试和 `desktop/README.md` 的字段表一起改。板块只管显示在哪里，不影响先后和能不能开工。`catalog.ts` 写六个板块（项目、城市、研究、设计、表达、校审）和两条流程，按框架第 1 节；接入与否由有没有 `module.json` 决定。
-- [ ] **Step 3: 写示例项目**。`openSample` 用真实方法（`createProject`、`authorizeWork`、`startRun`、`gpt.` 方法、`requestConfirmation`）造出一个虚构项目：四份小资料（含一份扫描件）、一份有出处的成果、一个等回答的问题、一张确认卡、一处需要重看。只能有一个；名字写明“示例”。
-- [ ] **Step 4: 测试先行，运行通过，提交**：`git commit -m "桌面应用：试用模块、示例项目和六个板块"`
+- 项目服务的用户方法：
 
-**8B**
+```ts
+startAlone({module_id, name}): {project_id}            // 只收 alone 的模块；自己是负责人
+listAlone({module_id?}): {project_id, module_id, name, made_at, latest: {version, made_at, title} | null}[]  // 新的在前
+renameAlone({project_id, name}): null
+ensureLibrary(): {project_id}                          // 每个用户一个资料库，没有就建；listProjects 和 listAlone 都不列它
+saveComputed({project_id, step_id, expected_version, result, engine: {name, version}}): {version}  // 只收 engine 是“本机”的步骤
+```
 
-- [ ] **Step 5: 写失败的界面测试**
+  `listProjects` 不列单独做的。`saveComputed` 和 `registerMaterial` 一样，由主进程调用，不进窗口能用的名单。数据库升到版本 7：`projects.use`（`项目`、`单独做`、`资料库`，以前的都是 `项目`）、`result_versions.computed_by`（`{name, version}` 的 JSON，别的都是空）。记录里写“软件算出第 1 版”，不写成人做的。
+
+- `things.ts`，任务 11、12 各加一件：
+
+```ts
+export type Thing<Setup, Found> = {
+  module_id: string; engine: {name: string; version: string};
+  slots: {id: string; title: string; hint: string; extensions: string[]; required: boolean}[];  // 放什么
+  look(files: Record<string, LocalFile[]>, setup: Partial<Setup>): Promise<{found: Found; asks: Ask[]}>;  // 先认一遍，认不准的列成要问的
+  run(files: Record<string, LocalFile[]>, setup: Setup): Promise<{headline: string; result: Result; view: Json}>;
+  sheets(run: {headline: string; result: Result; view: Json}): Sheet[];  // 导出的表
+};
+export type Ask = {id: string; question: string; why: string; options: {value: string; label: string; hint?: string}[]; suggested: string | null};
+```
+
+- 本机方法（加进 `LocalMethod`）：`listThings` `openThing` `setThing` `runThing` `readThing` `exportThing`。`openThing({module_id})` 建一件新的，文件夹自动放在 `<数据目录>/单独做的/<短编号>`，不问用户；放进去的文件走现有的导入。`runThing` 存成新的一版，连同当时选的设置；`exportThing({project_id, version})` 弹出系统的另存为，写完在文件夹里指出来。
+- `catalog.ts`：十个板块和每个板块能做的事，照 `design/src/boards.mjs` 的名字、一句话和次序；接没接入由有没有对应的模块决定，不手写。
+- `xlsx-write.ts`：`writeXlsx(file: string, sheets: Sheet[]): Promise<void>`，`Sheet = {name; columns: {title; width; kind: '文字'|'数字'|'日期'}[]; rows: Cell[][]; note?: string}`，`Cell = string | number | null | {formula: string; value: number}`。用 fflate 自己写，不加新的程序包。
+
+- [ ] **Step 1: 写失败的测试**
+
+```ts
+test('不建项目就能开始一件事；它不在项目列表里，在做过的里', …)
+test('流程模块、没写 alone 的模块，不能单独做；gpt 的步骤不能用 saveComputed，本机的步骤不能开工', …)
+test('别人单独做的看不到，也改不了', …)
+test('同一件事做第二遍：存成第 2 版，第 1 版照样能看，设置也还是当时的', …)
+test('结果记着哪个算法的哪一版；记录里写“软件算出第 1 版”', …)
+test('版本 6 的库升到 7：项目、成果、记录都在', …)
+test('窗口不能直接调 saveComputed', …)
+test('认不准的没答完，不能开始算，说明缺哪一项', …)
+test('算到一半关掉应用：重开后这件事还在，没有半截结果', …)
+test('导出的表再读回来一样；数字是数字，公式存了算好的值；以 = + - @ 开头的文字还是文字', …)
+test('导出时目标文件正被 Excel 打开：说明原因，不留半个文件', …)
+```
+
+- [ ] **Step 2: 运行，确认失败**。
+- [ ] **Step 3: 实现**。测试用一件假的事（读一个数，乘二）。导出的表在本机用 openpyxl 和 LibreOffice 各打开一次，结果写进报告。
+- [ ] **Step 4: 运行，确认通过**；提交：`git commit -m "桌面应用：单独做一件事的底层"`
+
+---
+
+### Task 9: 界面：十个板块，单独做一件事的三页，第一次打开，设置
+
+**Files:**
+- Create: `desktop/src/ui/{app,rail,side,board,thing,first,settings,icons,parts}.tsx`、`desktop/src/ui/{style.css,client.ts,words.ts}`
+- Test: `desktop/tests/app/boards-ui.test.ts`
+
+**Interfaces:**
+- Consumes: `window.ki`、任务 8 的本机方法、任务 1 的 `desktop/design/src/`
+- Produces: `client.ts` 的 `useKi(method, input)`（读，收到 `onChange` 自动重读）和 `act(method, input)`（写，自动带 `request_id`，网络重试用同一个编号）；`words.ts` 是代号到大白话的唯一对照表；`icons.tsx`、`parts.tsx` 是图标、按钮、条板、浅池、表格等共用零件；`thing.tsx` 是通用的三页，任务 11、12 只加自己的“看图”和结果样子
+
+- [ ] **Step 1: 写失败的界面测试**
 
 ```ts
 test('第一次打开：写名字、看过发给 OpenAI 的说明，才能开始；不登录也能开始', …)
-test('没有项目时：两个按钮，“新建项目”和“打开示例”', …)
-test('向导：不选类型、不写名字、不选文件夹，都不能继续，并说明缺什么', …)
-test('选的文件夹已经给别的项目用了：当场说明，不建项目', …)
-test('建好后重开应用还在；连点两下“建好”只有一个项目', …)
-test('没接入的板块和类型看得到、点不动，读屏软件也读得出“还没接入”', …)
-test('下级项目在左边缩进显示在上级下面，列表里写明属于哪一个', …)
+test('十个图标各开各的板块；没接入的事看得到、点不动，读屏软件也读得出“还没接入”', …)
+test('拖动换位置、拖出去移走、撤回、加回来、右键、键盘、恢复原样；“项目管理”移不走；重开应用排法还在', …)
+test('拖完不会误点；正开着的板块被移走，回到项目管理', …)
+test('放资料：拖进来和点按钮都行；格式不对的当场说明认什么', …)
+test('认不准的排成问题，答完才能开始；算的时候能取消', …)
+test('做过的：新的在前，点开能看每一版，能改名字', …)
+test('项目管理页：写明项目在以后的版本接入，不出现空按钮；“归进项目”标“还没接入”', …)
 test('设置里能改名字、登录、退出、看数据放在哪；数据位置只能打开看，不能改', …)
 test('点过一项再按任意键：没有圈；用 Tab 走动：走到的那项有柔光；每个按钮都走得到', …)
 test('窗口 1120×700、1440×900、2560×1300：没有文字超出、重叠和横向滚动条', …)
 test('断网打开：字体照样是 MiSans 和 Inter', …)
 ```
 
-- [ ] **Step 6: 实现**。
+- [ ] **Step 2: 运行，确认失败**。
+- [ ] **Step 3: 实现**。
 
 | 事 | 定法 |
 | --- | --- |
 | 样式 | 从 `design/src/style.css` 搬过来，颜色、影子、圆角和动效的数值不改；没用到的页面样式不搬。样稿里不合理的地方写进报告，不自己换样式 |
-| 窗口大小 | 1440×900 时和样稿一样。更大的窗口按比例放大，最多 1.5 倍，多出来的宽度给中间。最小 1120×700；小窗口不缩字，先收窄空白，左栏的文件夹自己滚动 |
+| 图标栏 | 照 `design/src/rail.js`。排法存在 `settings.json`，按本机用户分开 |
+| 窗口大小 | 1440×900 时和样稿一样。更大的窗口按比例放大，最多 1.5 倍，多出来的宽度给中间。最小 1120×700；小窗口不缩字，先收窄空白，图标栏的按钮缩到 40 像素 |
 | 窗口按钮 | 用 Windows 自己的最小化、最大化、关闭（`titleBarOverlay`），底色和样稿一致；上边空着的地方能拖动窗口 |
 | 字体 | `@luzixu/mi-sans` 0.1.2 和 `@fontsource-variable/inter` 6.0.2，构建时原样复制进应用，连同两份许可文件；仓库里不放字体文件。设置页底下写“字体用了 MiSans 和 Inter” |
 | 动效 | 图标碰到或选中时动一次；系统设了减少动画就不动 |
-| 总览里的模型 | 示例项目用样稿的停车楼。真实项目在有体量之前只放一块空底座，不画假的建筑 |
 
-- [ ] **Step 7: 和样稿逐页对照截图**（项目列表、还没有项目、新建三步、设置、第一次打开、数据版本过新），两张并排看，差别写进报告。提交：`git commit -m "桌面应用：项目列表、新建和设置"`
+- [ ] **Step 4: 运行，确认通过；和样稿逐页对照截图**（十个板块首页、放资料、看结果、第一次打开、设置、数据版本过新），两张并排看，差别写进报告。提交：`git commit -m "桌面应用：十个板块和单独做一件事的界面"`
 
 ---
 
-### Task 9: 项目页、资料和原文
+### Task 10: 资料库：放资料、搜、翻原文
 
 **Files:**
-- Create: `desktop/src/ui/{project,overview,results,history,todo,recheck,board,chat,materials,viewer,import}.tsx`
-- Test: `desktop/tests/app/project-ui.test.ts`
+- Create: `desktop/src/ui/{library,import,viewer}.tsx`
+- Modify: `desktop/src/app/{host,channel}.ts`
+- Test: `desktop/tests/app/library-ui.test.ts`、`desktop/tests/app/search.test.ts`
 
 **Interfaces:**
-- Consumes: 示例项目、`getProgress`、`readResult`、`getStepHistory`、`listQuestions`、`listConfirmations`、`getMainline`、任务 5 的本机方法
+- 本机方法：`openLibrary()`（第一次用时选存放的文件夹，建好唯一的资料库）、`searchAll({query, where: '全部' | '资料库' | {project_id}})`，返回 `{groups: {project_id, where, material_id, version, name, hits}[], more, not_searched: {where, name, reason}[]}`。只搜自己参加的。
 
-本步的项目页**只看不改流程**：能导入、隐藏、搜索、翻原文、看成果和卡片；回答、确认、退回、修改成果、开工在第 3 步接上，这些按钮照样稿画好但不能点，同一页只写一次“第 3 步接入”。
-
-页面和样稿的对应：总览 `home`、成果 `results`、记录 `log`、等你处理 `ask` 和 `confirm`、需要重看 `recheck`、资料和原文 `search`、导入前核对 `import`、读不了的资料 `locked` `cad` `scan`、找不到文件夹 `nofolder`。点研究、设计等板块，看这个项目在这个板块里的步骤；没有就写“还没接入”，不照样稿画以后的内容。右边的 GPT 一栏在本步只显示这一步的经过，输入框不能用。
-
-- [ ] **Step 1: 写失败的界面测试**
+- [ ] **Step 1: 写失败的测试**
 
 ```ts
-test('总览的进度槽和 getProgress 一致，七种说法都有样子', …)
-test('右边一栏按时间显示这一步的经过；换步骤就换内容', …)
-test('需要重看：两版的那一页并排，文字不同的地方标出来；扫描件写“比不了，请看原文”', …)
-test('记录：全部、你做的、GPT 做的，三种都对', …)
-test('点成果里的一条事实：打开那份资料的那一页，标出是第几版', …)
-test('引用的是旧版：写明“这是第 1 版，现在有第 2 版”，两版都能看', …)
-test('引用没有页码、资料是扫描件、资料找不到了：各有说明，不是空白', …)
-test('拖文件进来：先看核对表，再导入；读取进度看得到', …)
-test('搜“停车”：按资料分组，点一条跳到那一页，词标出来', …)
-test('有扫描件和读不了的：搜索结果下面写“另有 2 份没有搜到，因为……”', …)
-test('卡片打开时另一张卡被确认：卡片重新读一次，“会替换哪一栏”是新的', …)
-test('标“不给 GPT 看”：立即显示；只读成员没有这个开关', …)
-test('项目文件夹不在：导入按钮不能点并说明原因，已读的文字照样能搜能看', …)
-test('500 份资料、成果表格 300 行：滚动和切换不卡（操作到显示 200 毫秒内）', …)
+test('第一次放资料：选文件夹；选的文件夹在别的项目里、或者不能写，当场说明', …)
+test('搜“停车”：资料库、项目、单独做的都搜到，写明在哪里；同一份文件放在两处，合成一组', …)
+test('别人的项目搜不到，也不透露有没有', …)
+test('按资料分组，点一条跳到那一页，词标出来', …)
+test('有扫描件、读不了和还没读完的：下面写“另有 3 份没有搜到，因为……”', …)
+test('拖几百份进来：先看核对表，再导入；读取进度看得到，关掉重开接着读', …)
+test('同名不同内容：问是新版还是另一份', …)
+test('PDF 和图片看页面图，能切到文字；Word、Excel 看文字；扫描件写明搜不到文字', …)
+test('标“不给 GPT 看”：立即显示', …)
+test('资料库的文件夹不在（移动硬盘没插）：已读的照样能搜能看，原文打不开时说明原因', …)
+test('500 份资料滚动和切换不卡（操作到显示 200 毫秒内）；2 万页搜一次 1 秒内', …)
 ```
 
 - [ ] **Step 2: 运行，确认失败**。
-- [ ] **Step 3: 实现**。原文查看：PDF 和图片显示页面图，其余显示分段文字；PDF 可以切到文字。页面图用 `pageImage` 按需取，前后各预取一页，最多留 20 张。“用本机程序打开原文件”走 `openOriginal`，打开前核对内容。
-- [ ] **Step 4: 运行，确认通过；和样稿逐页对照截图**，两张并排看，差别写进报告。提交：`git commit -m "桌面应用：项目页、资料和原文"`
+- [ ] **Step 3: 实现**。页面图用 `pageImage` 按需取，前后各预取一页，最多留 20 张。“用本机程序打开原文件”走 `openOriginal`。案例、规范等分类照样显示，标“还没接入”。
+- [ ] **Step 4: 运行，确认通过；和样稿对照截图**（资料库首页、资料和原文、导入前核对、读不了的资料、找不到文件夹）。提交：`git commit -m "桌面应用：资料库"`
 
 ---
 
-### Task 10: Windows 试用包、文档和用户验收
+### Task 11: 核对面积
+
+**Files:**
+- Create: `desktop/src/local/{dxf,tables}.ts`、`desktop/src/things/area-check/{match,area-check}.ts`、`desktop/src/ui/area-check.tsx`
+- Test: `desktop/tests/local/{dxf,tables}.test.ts`、`desktop/tests/things/area-check.test.ts`、`desktop/tests/app/area-check-ui.test.ts`
+
+**Interfaces:**
+- `readDxf(file): Promise<{unit: 'mm'|'cm'|'m'|'in'|'ft'|null; layers: {name; closed: number}[]; outlines(layer): Outline[]; texts: {x; y; text}[]; warnings: string[]}>`，`Outline = {points: [x, y][]; area: number; trouble: '自己交叉' | null}`
+- `readTables(file): Promise<{place: string; rows: Cell[][]}[]>`，认 XLSX、CSV、DOCX；数字取存的原值，不取显示的。任务 12 也用它
+- 规则写在 [设计](../specs/2027-01-01-first-five-design.md) 第 4 节
+
+- [ ] **Step 1: 写失败的测试**
+
+```ts
+// 读图
+test('和原工具 area_check.py 用同一张图：每个房间差别不超过 0.01 平方米', …)   // 原工具的结果先跑好存成测试数据
+test('带弧线的轮廓按弧算；毫米、米、英寸都对；没写单位时 unit 是 null', …)
+test('没闭合的不算，自己交叉的标出来；图纸空间里的不算；轮廓在块里的有提示', …)
+test('GBK 编码的老图、\\U+ 写法和 MTEXT 格式码，中文都对', …)
+test('二进制 DXF、DWG 改了后缀、天正图：各有说明，不报“没有房间”', …)
+test('100 MB 的图 20 秒内读完，能取消', …)
+// 读表
+test('表头不在第一行、合并格、小计合计行、隐藏行，都认得对', …)
+test('“81㎡”“1,200”“约80”“不小于36”“80～100”读成数和范围，“约”照样带着', …)
+test('认不准哪一列是面积、是每间还是合计：列成要问的，不猜', …)
+// 比
+test('名字按设计里的三种次序对；对不上的能手动指定，再做一次还记得', …)
+test('同名房间比间数；任务书 24 间、图上 23 间，说出来', …)
+test('一个轮廓里有几段文字：面积标注和编号去掉；大轮廓套小轮廓，文字归里面那个', …)
+test('使用面积和建筑面积对不上口径：提示不能直接比', …)
+test('没有名字的轮廓、只在图上有的、只在任务书有的，都列出来；数目加起来等于总数', …)
+test('结论里不说“图上没有这个房间”，说“图上没找到叫这个名字的房间”', …)
+```
+
+- [ ] **Step 2: 运行，确认失败**。
+- [ ] **Step 3: 实现**。DXF 自己读，只取用得到的几种东西，一行一行读，不把整张图放进内存。“看图”用轮廓画 SVG，那个房间标橘色。导出三张表：对照、图上的房间、依据说明；差多少用公式写。
+- [ ] **Step 4: 运行，确认通过；和样稿对照截图**。提交：`git commit -m "桌面应用：核对面积"`
+
+---
+
+### Task 12: 资金测算
+
+**Files:**
+- Create: `desktop/src/things/city-funds/{form,read,funds}.ts`、`desktop/src/ui/city-funds.tsx`
+- Test: `desktop/tests/things/city-funds.test.ts`、`desktop/tests/app/city-funds-ui.test.ts`
+
+**Interfaces:**
+- 算法只认中间格式，和表长什么样无关：
+
+```ts
+type Funds = {
+  costs: {id; project: string | null; name; amount: number | null; due: string | null; phase: string | null; at: Place}[];   // 万元
+  money: {id; source; status: '还没落实'|'已落实'|'已到账'; amount: number | null; from: string | null; at: Place}[];
+  shares: {cost; money; amount: number | null; at: Place}[];
+  flow: {opening: number; periods: {end: string; in: number; out: number}[]} | null;
+  stated: {name: string; value: number; at: Place}[];   // 原表里 Excel 算好的合计
+};
+type Place = {sheet: string; row: number};
+```
+
+- `readFunds(file, maps): Promise<{funds: Funds; troubles: {at: Place; what: string; fix: string}[]}>`。`maps` 是对照文件，写明哪张表、表头叫什么、对应上面哪一栏，哪些状态算已落实；应用自带空表的那一份在公开仓库。
+- **用户现有的测算表，它的对照文件只放私有仓库**，本任务的测试用虚构的表和虚构的表头。公开仓库里不出现那套表的结构、表头和说明文字。
+
+- [ ] **Step 1: 写失败的测试**
+
+```ts
+test('自带的空表：导出来，填好，放回去，读得对；用 Excel 打开有填写说明和一行例子', …)
+test('还没落实的不抵缺口；对照文件里没写的状态，列出来问，不当成已落实', …)
+test('一笔费用分多了的钱，不拿去补另一笔', …)
+test('首期够不够：只算最迟付款日之前能用的；日期没填的说明算不了', …)
+test('每期收付：最低的那一期和差多少；中间缺一期，只算到缺的前面，并说明', …)
+test('编号重复、找不到编号、一笔钱分多了、负数、文字写成的数：逐行列出哪张表第几行、怎么改', …)
+test('有错的行不进合计，结论里写明少算了几行', …)
+test('和原表写的合计不一样：说出差多少；原表没算过（没有存数值）：说没法比', …)
+test('没有对照文件的表：说认不出来，提示用空表，或者把对照文件拖进来', …)
+test('拖进对照文件：检查过才存，以后一直在；坏的对照文件不收', …)
+```
+
+- [ ] **Step 2: 运行，确认失败**。
+- [ ] **Step 3: 实现**。钱用“分”做整数算，最后再换成万元，合计不差一分。
+- [ ] **Step 4: 运行，确认通过；和样稿的样式对照截图**。提交：`git commit -m "桌面应用：资金测算"`
+- [ ] **Step 5: 在本机用用户现有的测算表对一遍**（文件在私有仓库，不提交到这里）：写对照文件，填一份虚构数字，合计和 Excel 一样；故意改错三处都指得出来。结果写进报告，报告里不写表头和结构。
+
+---
+
+### Task 13: Windows 试用包、文档和用户验收
 
 **Files:**
 - Create: `desktop/scripts/package.mjs`、`desktop/试用说明.md`、`desktop/tests/acceptance/app-flow.test.ts`
-- Modify: `.github/workflows/verify.yml`、`desktop/README.md`、设计文档第 3、5、6、9、10 节
+- Modify: `.github/workflows/verify.yml`、`desktop/README.md`、设计文档第 3、5、6、9 节
 
-- [ ] **Step 1: 写全流程界面测试**，在打好的包上跑：第一次打开 → 建试用项目 → 导入 6 种文件 → 等读完 → 搜到一句 → 翻到那一页 → 关掉重开还在。Ubuntu 和 Windows 都跑。再查一遍：项目库里搜不到本机路径，`text.db` 之外没有资料全文，日志里没有资料内容。
-- [ ] **Step 2: 写打包脚本**。用 `@electron/packager` 出 Windows x64 文件夹，压成 `KI-Arch-试用.zip`。自动检查在 `claude/` 分支推送时把它存为可下载的文件，保留 14 天。包里没有源码仓库路径、测试资料和开发依赖。记录解压后的大小。
-- [ ] **Step 3: 写试用说明**，一页：从哪里下载、怎么解压、弹出“未知发布者”怎么办、试哪几件事、数据在哪、怎么删。说明第 2 步的数据只供试用，不要放唯一的一份资料。
-- [ ] **Step 4: 改设计文档**：第 3 节补上“已经试过的”，限制子代理和处理 `$名字` 改为第 3 步；第 5 节写明资料文字存在本机 `text.db`、项目服务只管许可；第 6 节工具表；第 9 节 Word 按段不按页；第 7 节写全需要重看的六种情况；第 10 节已经对齐样稿，只核对。
+- [ ] **Step 1: 写全流程界面测试**，在打好的包上跑：第一次打开 → 资料库放 6 种文件 → 等读完 → 搜到一句 → 翻到那一页 → 核对一次面积并导出 → 做一次资金测算 → 关掉重开都还在。Ubuntu 和 Windows 都跑。再查一遍：库里搜不到本机路径，`text.db` 之外没有资料全文，日志里没有资料内容。
+- [ ] **Step 2: 写打包脚本**。用 `@electron/packager` 出 Windows x64 文件夹，压成 `KI-Arch-试用.zip`。自动检查在 `claude/` 分支推送时把它存为可下载的文件，保留 14 天。包里没有源码仓库路径、测试资料、开发依赖和私有仓库的任何内容（测试里查）。记录解压后的大小。
+- [ ] **Step 3: 写试用说明**，一页：从哪里下载、怎么解压、弹出“未知发布者”怎么办、试哪几件事、数据在哪、怎么删。说明试用版的数据只供试用，不要放唯一的一份资料。
+- [ ] **Step 4: 改设计文档**：第 3 节补上“已经试过的”，限制子代理和处理 `$名字` 改为第 3 步；第 5 节写明资料文字存在本机 `text.db`、项目服务只管许可，和单独做的事怎么存；第 6 节工具表；第 9 节 Word 按段不按页。
 - [ ] **Step 5: 运行全部检查**：`desktop` 里 `npm run typecheck && npm test`；仓库根目录 `sha256sum -c SHA256SUMS.txt` 和 `node workflow/scripts/verify-source.mjs`。预期全部通过，`git diff --stat origin/main -- workflow` 没有输出。
-- [ ] **Step 6: 提交并推送**，确认自动检查全绿、包能下载，把下载链接和试用说明给用户。
+- [ ] **Step 6: 提交并推送**，确认自动检查全绿、包能下载，把下载链接和试用说明给用户；资金测算的对照文件单独发给用户。
 - [ ] **Step 7: 用户验收**（用户在自己的 Windows 电脑上做）：
 
 | 做什么 | 过关 |
 | --- | --- |
 | 双击打开，用自己的 ChatGPT 账号登录，关掉重开 | 还是已登录，看得到模型 |
-| 导入一批真实资料，含 PDF、Word、Excel、扫描件 | 每份都写明读到了还是没读到、为什么 |
-| 想 5 句资料里确实有的话去搜 | 都能搜到，点开就是那一页 |
-| 看项目文件夹里的原文件 | 没有被改动或移动 |
-| 打开示例项目，看总览、成果和记录 | 看得懂哪些做完了、哪些在等你 |
+| 资料库放进一批真实资料，含 PDF、Word、Excel、扫描件；想五句里面有的话去搜 | 都能搜到，点开就是那一页；没读到的写明为什么 |
+| 用一张真实平面图和任务书核对面积 | 抽查十个房间，和 CAD 里量的一样 |
+| 用现有的测算表做资金测算 | 合计和 Excel 一样；故意改错三处都指得出来 |
+| 看原来的文件 | 没有被改动或移动 |
+| 拖动、移走、加回左边的图标 | 关掉重开，排法还在 |
 
 ## 我替你定的几处
 
@@ -489,7 +635,8 @@ test('500 份资料、成果表格 300 行：滚动和切换不卡（操作到�
 
 ## 不在本计划内
 
-- 引擎、GPT 对话、项目讨论、开工、回答、确认、改成果、导出、选用哪档模型、建筑项目的真实定义：第 3 步。
+- 引擎、GPT 对话、会议纪要、规划条件、选用哪档模型：第 3 步。
+- 新建项目、项目页、开工、回答、确认、改成果、归进项目、建筑项目的真实定义：第 5 步。
 - 设计第 3 节原定第 2 步做的两件事，限制子代理对话、处理用户输入里的 `$名字`，都要有引擎才能做，移到第 3 步。
 - 正式安装包、每天自动备份、从备份恢复：第 4 步。本步只在升级数据库前备份一次。
 - 扫描件认字、DWG 和 SKP 内容、旧项目导入、多人账号和云服务器：另写设计。
