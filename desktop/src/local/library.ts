@@ -43,7 +43,8 @@ export type Library = {
   // waiting 包括正在读的那份；stopped 是停下来不读了的原因
   status(): {waiting: number; current: string | null; stopped: string | null};
   resume(): void; // 找出所有还没读的，接着读；停下来以后也用它再试
-  close(): void;
+  // 文字库当场就关；等它做完，正在核对的那份原文也放手了。正在读的那份由 reader 关
+  close(): Promise<void>;
 };
 
 type Registered = Item & {name: string; rel_path: string; sha256: string; pages: Pages | null};
@@ -159,10 +160,12 @@ function openOrRebuild(file: string): DatabaseSync {
 }
 
 export function openLibrary(options: {path: string; workspace: Workspace; client: Client; reader: Reader;
-  onChange(projectId: string | null): void}): Library { // null 是说不出是哪个项目，例如没查出还有哪些没读
-  const {workspace, client, reader, onChange} = options;
+  onChange(projectId: string): void; onStop?(): void}): Library { // onStop：停下来不读了，原因在 status().stopped，每个项目都受影响
+  const {workspace, client, reader, onChange, onStop} = options;
   let db = openOrRebuild(options.path);
   let closed = false;
+  const stop = new AbortController();
+  let checking: Promise<unknown> = Promise.resolve(); // 正在核对的那份原文
 
   // 等着读的。刚加进来的只有编号，轮到时再去问它叫什么、在哪里
   const queue = new Map<string, Queued>();
@@ -257,9 +260,12 @@ export function openLibrary(options: {path: string; workspace: Workspace; client
 
   // 项目文件夹里的原文。打不开时记下原因，返回 null
   async function original({project_id, rel_path, sha256}: Registered): Promise<string | null> {
+    if (closed) return null;
     let reason: string;
     try {
-      const {state, path: file} = await workspace.locate(project_id, rel_path, sha256);
+      const located = workspace.locate(project_id, rel_path, sha256, stop.signal);
+      checking = located;
+      const {state, path: file} = await located;
       if (file !== null) return file;
       reason = state === '找不到' ? '项目文件夹里找不到这份文件，请重新导入' : '项目文件夹里的这份文件被改过，和登记的不一样，请重新导入原来的那份';
     } catch (error) {
@@ -408,7 +414,9 @@ export function openLibrary(options: {path: string; workspace: Workspace; client
       }
     } catch (error) {
       stopped = error instanceof ApiError ? error.message : '读资料的时候出了问题，已经停下。请重新打开应用。';
-      if (!closed) onChange(projectId);
+      if (closed) return;
+      onChange(projectId);
+      onStop?.();
     } finally {
       working = false;
     }
@@ -438,7 +446,7 @@ export function openLibrary(options: {path: string; workspace: Workspace; client
     findUnread().then(work, error => {
       if (closed) return;
       stopped = error instanceof ApiError ? error.message : '没有查出还有哪些资料没读，请重新打开应用。';
-      onChange(null);
+      onStop?.();
     });
   }
 
@@ -471,10 +479,12 @@ export function openLibrary(options: {path: string; workspace: Workspace; client
     },
     status: () => ({waiting: queue.size + (busy ? 1 : 0), current, stopped}),
     resume,
-    close() {
+    async close() {
       closed = true;
       queue.clear();
+      stop.abort();
       if (db.isOpen) db.close();
+      await checking.catch(() => {});
     },
   };
 }

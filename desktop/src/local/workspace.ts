@@ -19,7 +19,8 @@ export type Workspace = {
   importFile(projectId: string, source: string, name?: string): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
   // 把登记过、现在找不到或被改过的那份放回原来的位置。那里有别的内容就放在旁边，不盖掉
   restore(projectId: string, source: string, relPath: string, sha256: string): Promise<void>;
-  locate(projectId: string, relPath: string, sha256: string): Promise<{state: '正常' | '找不到' | '内容变了'; path: string | null}>;
+  // stop 是中途不要了：马上放手，不等整份核对完
+  locate(projectId: string, relPath: string, sha256: string, stop?: AbortSignal): Promise<{state: '正常' | '找不到' | '内容变了'; path: string | null}>;
   // 是不是这个项目自己的“工作文件”或“成果输出”，里面不是资料
   isOutput(projectId: string, folder: string): boolean;
 };
@@ -55,12 +56,13 @@ function requireFolder(folder: string): string {
   return folder;
 }
 
-export async function hashFile(file: string): Promise<{sha256: string; size: number}> {
+export async function hashFile(file: string, stop?: AbortSignal): Promise<{sha256: string; size: number}> {
   const hash = createHash('sha256');
   let size = 0;
   const handle = await fs.open(file);
   try {
     for await (const chunk of handle.createReadStream({autoClose: false})) {
+      stop?.throwIfAborted();
       hash.update(chunk);
       size += chunk.length;
     }
@@ -174,14 +176,14 @@ async function copyIn(area: string, source: string, name: string, sha256: string
 
 type State = Awaited<ReturnType<Workspace['locate']>>['state'];
 
-async function stateOf(root: string, file: string, sha256: string): Promise<State> {
+async function stateOf(root: string, file: string, sha256: string, stop?: AbortSignal): Promise<State> {
   try {
     const stat = statOrNull(file);
     if (!stat) return '找不到';
     if (!stat.isFile()) return '内容变了';
     // 中间的文件夹可能被换成了指到外面的链接
     if (!inside(realpathSync(root), realpathSync(file))) return '找不到';
-    return (await hashFile(file)).sha256 === sha256 ? '正常' : '内容变了';
+    return (await hashFile(file, stop)).sha256 === sha256 ? '正常' : '内容变了';
   } catch (error) {
     if (gone(error)) return '找不到';
     throw error;
@@ -189,7 +191,7 @@ async function stateOf(root: string, file: string, sha256: string): Promise<Stat
 }
 
 // 原处的文件对不上时，看同一层里同名的其他副本：重新导入会另起“名字 (2)”
-async function findCopy(root: string, file: string, sha256: string): Promise<string | null> {
+async function findCopy(root: string, file: string, sha256: string, stop?: AbortSignal): Promise<string | null> {
   const folder = path.dirname(file);
   let names: string[];
   try {
@@ -200,7 +202,7 @@ async function findCopy(root: string, file: string, sha256: string): Promise<str
   }
   for (const name of names) {
     const other = path.join(folder, name);
-    if (baseName(name) === baseName(path.basename(file)) && await stateOf(root, other, sha256) === '正常') return other;
+    if (baseName(name) === baseName(path.basename(file)) && await stateOf(root, other, sha256, stop) === '正常') return other;
   }
   return null;
 }
@@ -328,12 +330,12 @@ export function openWorkspace(dataDir: string): Workspace {
       }
     },
 
-    locate: (projectId, relPath, sha256) => guard(async () => {
+    locate: (projectId, relPath, sha256, stop) => guard(async () => {
       const root = folderOf(projectId);
       if (!safeRecordFile(relPath)) throw new ApiError('invalid', '文件位置不对，只能找项目文件夹里的文件。');
       const file = path.join(root, ...relPath.split(/[\/\\]/));
-      const state = await stateOf(root, file, sha256);
-      const found = state === '正常' ? file : await findCopy(root, file, sha256);
+      const state = await stateOf(root, file, sha256, stop);
+      const found = state === '正常' ? file : await findCopy(root, file, sha256, stop);
       return found === null ? {state, path: null} : {state: '正常', path: found};
     }),
   };

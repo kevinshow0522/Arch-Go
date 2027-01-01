@@ -131,8 +131,8 @@ test('读之前文件被改了：不给内容，说“和登记的不一样”',
   const {d, ids, tools} = await stage(t, {'a.pdf': '停车'});
   const material_id = ids['a.pdf']!;
   writeFileSync(path.join(d.materials, 'a.pdf'), '改过');
-  for (const attempt of [tools.read_pages({material_id, from: 1, to: 1}), tools.view_page({material_id, page: 1})]) {
-    const error = await rejects(attempt, 'blocked');
+  for (const attempt of [() => tools.read_pages({material_id, from: 1, to: 1}), () => tools.view_page({material_id, page: 1})]) {
+    const error = await rejects(attempt(), 'blocked');
     assert.match(error.message, /和登记的不一样/);
     assert.deepEqual(error.details, {name: 'a.pdf', version: 1});
   }

@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import {closeSync, existsSync, openSync, readSync, renameSync, rmSync, writeFileSync, writeSync} from 'node:fs';
+import {closeSync, existsSync, openSync, readSync, renameSync, rmSync, truncateSync, writeFileSync, writeSync} from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {ApiError} from '../../src/core/errors.ts';
 import {REASONS} from '../../src/local/extract/common.ts';
 import {EXTRACT_VERSION} from '../../src/local/extract/index.ts';
+import {openLibrary} from '../../src/local/library.ts';
 import {startReader} from '../../src/local/reader-process.ts';
 import {normalize} from '../../src/local/text-match.ts';
-import {fixtures, send} from '../helpers.ts';
+import {hashFile} from '../../src/local/workspace.ts';
+import {fixtures, send, stillOpen} from '../helpers.ts';
 import {desk, hash, readContent, until} from './desk.ts';
 
 const marked = ({snippet, marks}: {snippet: string; marks: [number, number][]}) => marks.map(([from, to]) => snippet.slice(from, to));
@@ -164,7 +166,7 @@ test('按页取文字；没读的文件是空的', async t => {
 test('真的读文件进程：读出来，搜得到，登记页数', async t => {
   const d = await desk(t);
   const reader = startReader();
-  t.after(() => reader.close());
+  d.closers.push(reader);
   const library = d.open({read: reader});
   const copied = await d.workspace.importFile(d.project_id, path.join(fixtures, 'files', '规划条件.pdf'));
   const {material_id} = await send(d.owner, 'registerMaterial', {project_id: d.project_id, ...copied});
@@ -360,6 +362,24 @@ test('规则升级后重读到一半关掉：还记得按哪个后缀读得出�
   assert.deepEqual(d.reader.read, ['规划条件.dwg', '规划条件.pdf', '规划条件.pdf', '规划条件.pdf']);
 });
 
+test('关的时候正在核对很大的原文：马上放手，不留开着的文件', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const item = await d.add('a.pdf', '停车');
+  const file = path.join(d.materials, 'a.pdf');
+  truncateSync(file, 2 ** 29);
+  const start = performance.now();
+  await hashFile(file);
+  const whole = performance.now() - start;
+  library.enqueue(item);
+  await until(() => process.platform !== 'linux' || stillOpen(d.folder).length > 0, '一直没有开始核对');
+  const closing = performance.now();
+  await library.close();
+  const ms = performance.now() - closing;
+  assert.deepEqual([stillOpen(d.folder), stillOpen(d.data)], [[], []]);
+  assert.ok(ms < whole / 2, `全部核对要 ${Math.round(whole)} 毫秒，关用了 ${Math.round(ms)} 毫秒`);
+});
+
 test('text.db 坏了或没了：重建后重读，页数和项目不受影响', async t => {
   const d = await desk(t);
   for (const damage of [
@@ -499,11 +519,19 @@ test('读得太久、读的程序退出：记下来，重开不再试；再导�
 
 test('查不出还有哪些没读：停下，并告诉窗口', async t => {
   const d = await desk(t);
-  const library = d.open({client: {call: async () => { throw new ApiError('invalid', '操作没有完成，请再试一次。'); }}});
+  const told: (string | null)[] = [];
+  const client = {call: async () => { throw new ApiError('invalid', '操作没有完成，请再试一次。'); }};
+  const library = openLibrary({path: d.textDb, workspace: d.workspace, client, reader: d.reader, onChange() {},
+    onStop: () => { told.push(library.status().stopped); }});
+  d.closers.push(library);
   library.resume();
   await until(() => library.status().stopped !== null);
-  assert.equal(library.status().stopped, '操作没有完成，请再试一次。');
-  assert.deepEqual(d.changed, [null]);
+  assert.deepEqual(told, ['操作没有完成，请再试一次。']);
+
+  // 读到一半停下也告诉，不管窗口开着哪个项目
+  const item = await d.add('a.pdf', '停车');
+  library.enqueue(item);
+  await until(() => told.length === 2);
 });
 
 test('项目文件夹在移动硬盘上，没插：不建空文件夹，已读的照样搜；没读的说明原因，插上再试就读', async t => {

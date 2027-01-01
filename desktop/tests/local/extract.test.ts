@@ -12,7 +12,7 @@ import type {Extraction} from '../../src/local/extract/index.ts';
 import {numberFormat} from '../../src/local/extract/number-format.ts';
 import {startChild, startReader} from '../../src/local/reader-process.ts';
 import type {ReaderChild, ReaderOptions} from '../../src/local/reader-process.ts';
-import {fixtures, tempDir} from '../helpers.ts';
+import {closersOf, fixtures, tempDir} from '../helpers.ts';
 
 const FILES = path.join(fixtures, 'files');
 const sample = (name: string) => path.join(FILES, name);
@@ -364,8 +364,7 @@ function bomb(opening: string, filler: string, declared: number): Uint8Array {
 
 test('解压后超过 500 MB 的 docx：读不了，不会把内存撑满', async t => {
   const {dir} = tempDir(t);
-  const reader = startReader({start: script => startChild(script, ['--max-old-space-size=300'])});
-  t.after(() => reader.close());
+  const reader = open(t, {start: script => startChild(script, ['--max-old-space-size=300'])});
   const files = {
     '自己说很大.docx': bomb('', ' '.repeat(64), 520 * 2 ** 20),
     // 压缩包报的大小不能信。每一小块都合理，加起来太大
@@ -438,7 +437,7 @@ test('小图不放大；没有这一页、不能出图的格式，说清楚', as
 
 function open(t: TestContext, options?: ReaderOptions) {
   const reader = startReader(options);
-  t.after(() => reader.close());
+  closersOf(t).push(reader);
   return reader;
 }
 
@@ -893,12 +892,17 @@ test('怎么都关不掉的进程：到时间就给结果，后面的照常，�
   const file = path.join(tempDir(t).dir, '很慢.pdf');
   writeFileSync(file, bigPdf(3000));
   const stuck: ReaderChild[] = [];
+  const exits: Promise<void>[] = [];
   const reader = startReader({timeoutMs: 300, start: script => {
     const child = startChild(script);
     stuck.push(child);
+    exits.push(new Promise(resolve => child.onExit(resolve)));
     return {...child, kill() {}};
   }});
-  t.after(() => stuck.forEach(child => child.kill()));
+  closersOf(t).push({async close() {
+    for (const child of stuck) child.kill();
+    await Promise.all(exits);
+  }});
   unreadable(await reader.extract(file, '很慢.pdf'), /太久/);
   assert.equal((await reader.extract(sample('指标表.xlsx'), '指标表.xlsx')).state, '已读');
   assert.equal(stuck.length, 2);

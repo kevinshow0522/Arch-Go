@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync} from 'node:fs';
 import type {DatabaseSync} from 'node:sqlite';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -21,15 +21,47 @@ export const testModules = loadModules({moduleRoots: [path.join(fixtures, 'modul
 
 const TEMP_NAME = '底座 测试-';
 
-// 测试结束时先关掉 closers 里的连接，再删目录；Windows 上文件刚关时可能还删不掉，所以重试。
-// 不要另写 t.after 关库：先登记的先执行，轮到它时目录已经在删了
-export function tempDir(t: TestContext): {dir: string; closers: {close(): void}[]} {
-  const dir = mkdtempSync(path.join(tmpdir(), TEMP_NAME));
-  const closers: {close(): void}[] = [];
-  t.after(() => {
-    for (const item of closers.reverse()) item.close();
-    rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
+// 这个进程和它开的进程，还开着 dir 里的哪些文件。Windows 上这样就删不掉，Linux 上照样能删、看不出来，所以在 Linux 上查。
+// 删掉了但还开着的也算，名字后面会带 (deleted)
+export function stillOpen(dir: string): string[] {
+  if (process.platform !== 'linux') return [];
+  const attempt = <T>(read: () => T[]): T[] => {
+    try {
+      return read();
+    } catch {
+      return []; // 查的时候刚好关了、退出了
+    }
+  };
+  const children = attempt(() => readFileSync(`/proc/self/task/${process.pid}/children`, 'utf8').split(' ').filter(pid => pid !== ''));
+  return ['self', ...children].flatMap(pid => attempt(() => readdirSync(`/proc/${pid}/fd`))
+    .flatMap(fd => attempt(() => [readlinkSync(`/proc/${pid}/fd/${fd}`)]))).filter(file => file.startsWith(dir + path.sep));
+}
+
+type Cleanup = {dirs: string[]; closers: {close(): void}[]};
+const cleanups = new WeakMap<TestContext, Cleanup>();
+
+// 测试结束时先关掉 closers 里的库和读文件的进程，等都关完了，再删这个测试的临时目录；Windows 上文件刚关时可能还删不掉，所以重试。
+// 不要另写 t.after 关它们：先登记的先执行，轮到它时目录已经在删了
+function cleanupOf(t: TestContext): Cleanup {
+  const known = cleanups.get(t);
+  if (known) return known;
+  const own: Cleanup = {dirs: [], closers: []};
+  cleanups.set(t, own);
+  t.after(async () => {
+    for (const item of own.closers.reverse()) await item.close();
+    const left = own.dirs.flatMap(stillOpen);
+    for (const dir of own.dirs) rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
+    assert.deepEqual(left, [], '这些文件还开着，在 Windows 上会删不掉');
   });
+  return own;
+}
+
+export const closersOf = (t: TestContext) => cleanupOf(t).closers;
+
+export function tempDir(t: TestContext): {dir: string; closers: {close(): void}[]} {
+  const {dirs, closers} = cleanupOf(t);
+  const dir = mkdtempSync(path.join(tmpdir(), TEMP_NAME));
+  dirs.push(dir);
   return {dir, closers};
 }
 
@@ -47,6 +79,7 @@ type Who = 'owner' | 'member' | 'reader' | 'outsider';
 type OpenOptions = {modules?: ModuleSet; now?: () => Date};
 export type Fixture = Record<Who, Client> & {
   service: Service; projectId: string; dbPath: string; dir: string;
+  closers: {close(): void}[]; // 放在 dir 里的库都登记到这里，测试结束时先关掉再删目录
   users: Record<Who, string>; // 四个人的用户编号
   open(options?: OpenOptions): Service; // 在同一个库上再开一个服务
   connect(service: Service, who: Who): Client;
@@ -84,7 +117,7 @@ export async function fixture(t: TestContext, options: {typeId?: string | null} 
   await send(owner, 'setMember', {project_id: projectId, user_id: users.reader, role: '只读'});
 
   return {
-    service, projectId, dbPath, dir, users, open, connect, openDb, owner,
+    service, projectId, dbPath, dir, closers, users, open, connect, openDb, owner,
     member: connect(service, 'member'),
     reader: connect(service, 'reader'),
     outsider: connect(service, 'outsider'),
