@@ -323,6 +323,16 @@ test('已有的也说明再导入一次有没有用：丢了的补回来，没�
   assert.deepEqual(await repairs(), [null, null, null, null]);
 });
 
+test('一批里有新版，又有一份内容和它一样的：后一份是“已有”，不说项目里的那份不见了', async t => {
+  const {d, preview, run} = await stage(t);
+  const file = d.source('a.pdf', '停车');
+  await run(file);
+  writeFileSync(file, '停车 改过');
+  const {files} = await preview(file, d.source('b.pdf', '停车 改过'));
+  assert.deepEqual(files.map(item => [item.name, item.kind, item.existing, item.repair]),
+    [['a.pdf', '新版', 'a.pdf', null], ['b.pdf', '已有', 'a.pdf', null]]);
+});
+
 test('项目文件夹不在：一份都不导入，说明原因，不另建空文件夹', async t => {
   const {d, run} = await stage(t);
   const file = d.source('a.pdf', '停车');
@@ -352,8 +362,36 @@ test('名字和文件夹名字都很长：“另一份”的名字缩短到能�
   assert.ok(Buffer.byteLength(other_name) <= 240);
   assert.deepEqual(await runApart(other), [{name: other_name, result: '已导入', reason: null}]);
   assert.deepEqual(await versions(), {[long]: 1, [other_name]: 1});
+  // 名字里省掉了字，认不准是不是同一份，再来就问用户
   writeFileSync(other, '二改过');
-  assert.deepEqual((await preview(other)).files.map(file => [file.kind, file.existing]), [['新版', other_name]]);
+  assert.deepEqual((await preview(other)).files.map(file => [file.kind, file.existing]), [['同名', long]]);
+});
+
+test('两个长名字只有中间不一样，缩短后一样：不当成同一份，另存的名字也不一样', async t => {
+  const {d, preview, run, runApart, versions} = await stage(t);
+  const names = ['甲', '乙'].map(middle => `${'长'.repeat(61)}${middle}${'长'.repeat(13)}.docx`);
+  await run(...names.map((name, i) => d.source(name, `原来 ${i}`, '来件')));
+  const others = names.map((name, i) => d.source(name, `另外 ${i}`, '丙'.repeat(60)));
+  const {files} = await preview(...others);
+  assert.deepEqual(files.map(file => [file.kind, file.existing]), names.map(name => ['同名', name]));
+  const apart = files.map(file => file.other_name);
+  assert.equal(new Set(apart).size, 2);
+  assert.deepEqual((await runApart(...others)).map(({name, result}) => [name, result]), apart.map(name => [name, '已导入']));
+  assert.deepEqual(await versions(), Object.fromEntries([...names, ...apart].map(name => [name, 1])));
+  // 一份一份导也一样：后来的那份不是前一份的新版
+  writeFileSync(others[1]!, '另外 1 改过');
+  assert.equal((await preview(others[1]!)).files[0]!.kind, '同名');
+});
+
+test('只缩短了文件夹的名字：还认得是同一份，是新版', async t => {
+  const {d, preview, run, runApart} = await stage(t);
+  const name = `${'长'.repeat(60)}.docx`;
+  await run(d.source(name, '一'));
+  const other = d.source(name, '二', '丙'.repeat(60));
+  const kept = (await runApart(other))[0]!.name;
+  assert.match(kept, /^长{60}（丙{8,29}）\.docx$/);
+  writeFileSync(other, '二改过');
+  assert.deepEqual((await preview(other)).files.map(file => [file.kind, file.existing]), [['新版', kept]]);
 });
 
 test('后缀写错、没读出来的：改对后缀再导入就按新的后缀读；资料的名字、编号和版本不变', async t => {

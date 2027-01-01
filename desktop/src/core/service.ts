@@ -27,8 +27,8 @@ export type Service = { // 只给宿主程序用，不经过 call
 };
 export type Client = {call(method: string, input: Json): Promise<Json>};
 export type Connection = Client & {
-  // 应用把资料内容给了 GPT 以后登记，没给成的写上原因。不是工具，GPT 用 call 叫不到。这里拒绝了，内容就不能给
-  recordRead(outcome: ReadOutcome): Promise<void>;
+  // 应用把资料内容给了 GPT 以后登记，没给成的写上原因；同一次读的几条一起登记。不是工具，GPT 用 call 叫不到。这里拒绝了，内容就不能给
+  recordRead(...outcomes: ReadOutcome[]): Promise<void>;
 };
 
 export type Actor =
@@ -214,11 +214,11 @@ export function openService(options: {dbPath: string; modules: ModuleSet; now?: 
     },
     connect: token => ({
       call: async (method, input) => plainly(() => dispatch(token, actor => findMethod(db, actor, method), input)),
-      recordRead: async outcome => plainly(() => {
+      recordRead: async (...outcomes) => plainly(() => {
         dispatch(token, actor => {
-          findMethod(db, actor, `gpt.${outcome.tool}`); // 能用这个读取工具，才能登记用它读的
+          for (const {tool} of outcomes) findMethod(db, actor, `gpt.${tool}`); // 能用这个读取工具，才能登记用它读的
           return recordRead;
-        }, outcome);
+        }, outcomes);
       }),
     }),
     close() {

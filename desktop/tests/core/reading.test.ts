@@ -715,6 +715,19 @@ test('登记时再查一次能不能读：隐藏了、这一轮结束了、超�
   assert.deepEqual(log(f), []);
 });
 
+test('一次读的几页，有的读到、有的没读到：一起登记，有一样登记不上就都不登记', async t => {
+  const {f, paper, gpt} = await stage(t);
+  const pages = (from: number, to: number, failure: string | null): ReadOutcome =>
+    ({tool: 'read_pages', material_id: paper, version: 1, from, to, failure});
+  await rejects(gpt.recordRead(pages(1, 2, null), pages(8, 9, '没有文字')), 'invalid');
+  await rejects(gpt.recordRead(), 'invalid');
+  assert.deepEqual(log(f), []);
+  await gpt.recordRead(pages(1, 1, null), pages(2, 2, '没有文字'), pages(3, 3, null));
+  await gpt.recordRead(pages(4, 4, '没有文字'), pages(5, 5, null));
+  assert.deepEqual(await readings(f), ['读了 规划条件.pdf 第 1、3、5 页', '想读 规划条件.pdf 第 2、4 页，没读到：没有文字']);
+  assert.equal((await f.step('T1')).reading.page, 5);
+});
+
 test('一页很长时可以写从第几个字读起，原样交给应用', async t => {
   const {paper, gpt} = await stage(t);
   const from = {material_id: paper, from: 2, to: 3, start: 20_001};

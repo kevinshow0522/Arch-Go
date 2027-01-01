@@ -79,7 +79,8 @@ const sameFolder = (a: string | null, b: string) => a !== null && sameName(a) ==
 
 // 另存一份时的名字：说明（合同）.docx、说明（合同 2）.docx……
 // 太长就先缩短文件夹的名字，再省掉原名中间的字：同一批文件的长名字，往往最后几个字才不一样
-function otherName({name, folder}: Picked, n: number): string {
+// cut 是省掉了字：不同的名字省掉以后可能一样，不能拿来认是不是同一份
+function otherName({name, folder}: Picked, n: number): {name: string; cut: boolean} {
   const {name: stem, ext} = path.parse(name);
   const from = [...folderName(folder)].slice(0, 30);
   const head = [...stem];
@@ -87,7 +88,7 @@ function otherName({name, folder}: Picked, n: number): string {
   let gap = '';
   for (;;) {
     const other = `${head.join('')}${gap}${tail.join('')}（${from.join('')}${n === 1 ? '' : ` ${n}`}）${ext}`;
-    if (Buffer.byteLength(other) <= MAX_NAME || (from.length <= 8 && !head.length)) return other;
+    if (Buffer.byteLength(other) <= MAX_NAME || (from.length <= 8 && !head.length)) return {name: other, cut: gap !== ''};
     if (from.length > 8) from.pop();
     else {
       head.pop();
@@ -103,7 +104,7 @@ const named = (known: Known[], name: string, folder?: string) => {
 
 function freeName(file: Picked, known: Known[]): string {
   for (let n = 1; ; n++) {
-    const name = otherName(file, n);
+    const {name} = otherName(file, n);
     if (!named(known, name)) return name;
   }
 }
@@ -111,7 +112,11 @@ function freeName(file: Picked, known: Known[]): string {
 // 同一个文件夹来的才算新版。以前从这个文件夹另存过一份的，对上的是那一份
 function match(file: Picked, known: Known[]): {kind: '新的' | '新版' | '同名'; existing: Known | null} {
   let own = named(known, file.name, file.folder);
-  for (let n = 1; !own && named(known, otherName(file, n)); n++) own = named(known, otherName(file, n), file.folder);
+  for (let n = 1; !own; n++) {
+    const {name, cut} = otherName(file, n);
+    if (cut || !named(known, name)) break;
+    own = named(known, name, file.folder);
+  }
   if (own) return {kind: '新版', existing: own};
   const other = named(known, file.name);
   return other ? {kind: '同名', existing: other} : {kind: '新的', existing: null};
@@ -156,7 +161,7 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
         repair: same ? await repairOf(projectId, file, same).catch(() => null) : null});
       // 后面的也要和这一份比。同名的先当成另存一份
       const next = {path: file.path, folder, size, sha256: file.sha256};
-      if (kind === '新版') Object.assign(existing!, next);
+      if (kind === '新版') Object.assign(existing!, next, {registered: undefined}); // 登记的还是原来那版
       else if (kind !== '已有') known.push({...next, name: other_name, key: sameName(other_name)});
     }
     return {files: previews, skipped};

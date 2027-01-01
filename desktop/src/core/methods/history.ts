@@ -197,7 +197,7 @@ function readEntry({at, reads}: Reads): Entry {
 }
 
 // 一轮里连着读同一份资料的同一版，合成一条，时间写第一次的；中间搜过不算断开，搜的词自己合成一条。
-// 中间有别的记录，就另起一条，不然先后就乱了；没读到的和读到的分开，原因不同的也分开
+// 中间有别的记录，就另起一条，不然先后就乱了。读到的和没读到的分开写，原因不同的也分开；交替着来的，各自合成一条
 function joinReads(items: (Entry | Reads)[]): Entry[] {
   const joined: (Entry | Reads)[] = [];
   let lately: Reads[] = []; // 最近一条别的记录以后读的
@@ -208,8 +208,11 @@ function joinReads(items: (Entry | Reads)[]): Entry[] {
       continue;
     }
     const [row] = item.reads;
-    const last = lately.findLast(other => (other.reads[0].query === null) === (row.query === null));
-    if (last && ['run_id', 'material_id', 'version', 'failure'].every(key => last.reads[0][key] === row[key])) {
+    const same = (keys: string[]) => (other: Reads) => keys.every(key => other.reads[0][key] === row[key]);
+    const alike = lately.filter(other => (other.reads[0].query === null) === (row.query === null));
+    const from = alike.findLastIndex(other => !same(['run_id', 'material_id', 'version'])(other)) + 1; // 从这里起都是同一份
+    const last = alike.slice(from).findLast(same(['failure']));
+    if (last) {
       last.reads.push(row);
     } else {
       lately.push(item);

@@ -100,24 +100,29 @@ const outcome = z.discriminatedUnion('tool', [
 ]);
 export type ReadOutcome = z.infer<typeof outcome>;
 
+function addRead(ctx: Ctx, input: ReadOutcome): void {
+  const {db, actor, now} = ctx;
+  if (actor.kind !== 'gpt') return;
+  const pages = (wanted: Wanted) => ({material_id: wanted.material_id, version: openPages(ctx, wanted).version,
+    first_page: wanted.from, last_page: wanted.to});
+  const read = input.tool === 'search_materials' ? {query: input.query, scope: JSON.stringify(
+    openSearch(ctx, input.query, input.material_ids).map(({material_id, version}) => ({material_id, version})))}
+    : pages(input.tool === 'read_pages' ? input : {...input, from: input.page, to: input.page});
+  db.prepare(`INSERT INTO read_log (id, run_id, tool, material_id, version, first_page, last_page, query, scope, failure, created_by, created_at)
+    VALUES (:id, :run_id, :tool, :material_id, :version, :first_page, :last_page, :query, :scope, :failure, :user_id, :at)`)
+    .run({id: randomUUID(), run_id: actor.run_id, tool: input.tool, material_id: null, version: null, first_page: null, last_page: null,
+      query: null, scope: null, ...read, failure: input.failure, user_id: actor.user_id, at: now.toISOString()});
+}
+
 // 给宿主程序用的，不是工具，见 service.ts 的 recordRead。取内容要花时间，中间可能隐藏了资料、停了这一轮，
-// 所以登记前照准许时再查一遍，查不过就不登记，内容也不能给 GPT
+// 所以登记前照准许时再查一遍，查不过就不登记，内容也不能给 GPT。
+// 一次读几页，可能有的读到、有的没读到，分几条一起登记；有一条查不过，就一条都不登记
 export const recordRead: MethodDef = {
   name: 'gpt.record_read', who: 'gpt', write: false, minRole: null,
-  input: outcome,
+  input: z.array(outcome).min(1),
   projectOf: () => null,
-  run(ctx, input: ReadOutcome) {
-    const {db, actor, now} = ctx;
-    if (actor.kind !== 'gpt') return null;
-    const pages = (wanted: Wanted) => ({material_id: wanted.material_id, version: openPages(ctx, wanted).version,
-      first_page: wanted.from, last_page: wanted.to});
-    const read = input.tool === 'search_materials' ? {query: input.query, scope: JSON.stringify(
-      openSearch(ctx, input.query, input.material_ids).map(({material_id, version}) => ({material_id, version})))}
-      : pages(input.tool === 'read_pages' ? input : {...input, from: input.page, to: input.page});
-    db.prepare(`INSERT INTO read_log (id, run_id, tool, material_id, version, first_page, last_page, query, scope, failure, created_by, created_at)
-      VALUES (:id, :run_id, :tool, :material_id, :version, :first_page, :last_page, :query, :scope, :failure, :user_id, :at)`)
-      .run({id: randomUUID(), run_id: actor.run_id, tool: input.tool, material_id: null, version: null, first_page: null, last_page: null,
-        query: null, scope: null, ...read, failure: input.failure, user_id: actor.user_id, at: now.toISOString()});
+  run(ctx, outcomes: ReadOutcome[]) {
+    for (const item of outcomes) addRead(ctx, item);
     return null;
   },
 };

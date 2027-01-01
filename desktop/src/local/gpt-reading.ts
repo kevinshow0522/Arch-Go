@@ -13,8 +13,10 @@ type Allowed = {material_id: string; name: string; version: number}; // 项目�
 type File = Allowed & {sha256: string; rel_path: string};
 type NotSearched = Allowed & {reason: string};
 type GivenPage = {page: number; label: string; text: string; note: string | null};
+type ReadPages = Extract<ReadOutcome, {tool: 'read_pages'}>;
 
 const LOOK = '请用 view_page 看页面图像';
+const NO_TEXT = '这一页没有取到文字';
 const NOT_YET = '应用还没有读完，请过一会儿再试';
 const hasPicture = (state: FileState) => state.unit === '页'; // PDF 和图片才有页面图像
 const noStop = (text: string) => text.replace(/。$/, '');
@@ -48,6 +50,18 @@ function part(text: string, start: number, room: number): {begin: number; end: n
   const begin = isLow(text, start) ? start - 1 : start;
   const end = Math.min(begin + room, text.length);
   return {begin, end: isLow(text, end) ? end - 1 : end};
+}
+
+// 给了文字的页才算读到；没有文字的写明没读到。连着的、一样的合成一条
+function outcomesOf(wanted: ReadPages, pages: {page: number; empty: boolean}[]): ReadPages[] {
+  const outcomes: ReadPages[] = [];
+  for (const {page, empty} of pages) {
+    const failure = empty ? NO_TEXT : null;
+    const last = outcomes.at(-1);
+    if (last?.failure === failure) last.to = page;
+    else outcomes.push({...wanted, from: page, to: page, failure});
+  }
+  return outcomes;
 }
 
 export function gptReading({gpt, user, projectId, library, workspace, reader}:
@@ -105,7 +119,7 @@ export function gptReading({gpt, user, projectId, library, workspace, reader}:
 
   // 内容取到了，登记“读了”再给 GPT：登记时项目服务会再查一次能不能读，查不过就不给。
   // 没取到的，登记“没读到”和原因。given 说实际给了什么，不写就是想读的都给了
-  async function deliver<T>(wanted: ReadOutcome, take: () => Promise<T>, given: (content: T) => ReadOutcome = () => wanted): Promise<T> {
+  async function deliver<T>(wanted: ReadOutcome, take: () => Promise<T>, given: (content: T) => ReadOutcome[] = () => [wanted]): Promise<T> {
     let content: T;
     try {
       content = await take();
@@ -113,7 +127,7 @@ export function gptReading({gpt, user, projectId, library, workspace, reader}:
       await gpt.recordRead({...wanted, failure: whyFailed(error)}).catch(() => {}); // 这一轮刚好停下，就记不上了，照样说没取到的原因
       throw error;
     }
-    await gpt.recordRead(given(content));
+    await gpt.recordRead(...given(content));
     return content;
   }
 
@@ -125,6 +139,7 @@ export function gptReading({gpt, user, projectId, library, workspace, reader}:
     if (!state || !found.length) throw new ApiError('blocked', `${whyUnread(file!) ?? NOT_YET}。`, {name: file!.name, version: file!.version});
 
     const pages: GivenPage[] = [];
+    const given: {page: number; empty: boolean}[] = [];
     let room = MAX_TEXT;
     let cut = false;
     let next: string | null = null;
@@ -140,13 +155,16 @@ export function gptReading({gpt, user, projectId, library, workspace, reader}:
       const {begin, end} = part(text, skip, room);
       cut = end < text.length;
       const where = `这一页一共 ${text.length} 字，这里是第 ${begin + 1}–${end} 字${cut ? `，接着读请把 from 写成 ${n}、start 写成 ${end + 1}` : ''}`;
-      const empty = `这一页没有取到文字，${hasPicture(state) ? LOOK : '也没有页面图像，请问用户'}`;
-      pages.push({page: n, label, text: text.slice(begin, end), note: cut || begin > 0 ? where : scanned ? empty : null});
+      // 扫描的页上可能有零星几个字，例如页码，也不算取到了；空的工作表不用看图像，也不用问
+      const empty = scanned || text.trim() === '';
+      const noText = scanned ? `${NO_TEXT}，${hasPicture(state) ? LOOK : '也没有页面图像，请问用户'}` : NO_TEXT;
+      pages.push({page: n, label, text: text.slice(begin, end), note: cut || begin > 0 ? where : empty ? noText : null});
+      given.push({page: n, empty});
       room -= end - begin;
       if (cut) break;
     }
     const notes = [state.reason, next].filter(note => note !== null);
-    return {name: allowed.name, version: allowed.version, pages, cut, note: notes.length ? notes.join('；') : null};
+    return {answer: {name: allowed.name, version: allowed.version, pages, cut, note: notes.length ? notes.join('；') : null}, given};
   }
 
   return {
@@ -177,8 +195,9 @@ export function gptReading({gpt, user, projectId, library, workspace, reader}:
     read_pages: (input: {material_id: string; version?: number; from: number; to: number; start?: number}) => plain(async () => {
       const {from, to, start = 1, ...allowed} = await allow<Allowed & {from: number; to: number; start?: number}>('gpt.read_pages', input);
       const {material_id, version} = allowed;
-      const wanted = {tool: 'read_pages' as const, material_id, version, from, to, failure: null};
-      return deliver(wanted, () => takePages(allowed, from, to, start), ({pages}) => ({...wanted, to: pages.at(-1)!.page}));
+      const wanted: ReadPages = {tool: 'read_pages', material_id, version, from, to, failure: null};
+      const {answer} = await deliver(wanted, () => takePages(allowed, from, to, start), ({given}) => outcomesOf(wanted, given));
+      return answer;
     }),
 
     view_page: (input: {material_id: string; version?: number; page: number}) => plain(async () => {

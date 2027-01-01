@@ -31,6 +31,10 @@ async function stage(t: TestContext, files: Record<string, string>) {
   return {d, library, ids, round, tools: toolsFor(d, library, round.gpt)};
 }
 
+// 人看到的：步骤经过里读资料的几条
+const readings = async (d: Desk): Promise<string[]> => (await call(d.viewer, 'getStepHistory', {project_id: d.project_id, step_id: 'T1'}))
+  .filter((item: any) => item.kind === '读资料').map((item: any) => item.text);
+
 const logged = (d: Desk) => d.db.prepare('SELECT tool, first_page, last_page FROM read_log ORDER BY rowid').all().map(row => ({...row}));
 
 test('GPT 搜不到隐藏的资料；结果里没有哈希和路径', async t => {
@@ -119,6 +123,42 @@ test('扫描页：read_pages 说明没有文字，请用 view_page', async t => 
   assert.equal(half.note, '第 2 页没有取到文字，搜不到');
 });
 
+test('没有取到文字的页，不记成读过：整份是扫描的、只有几页是扫描的', async t => {
+  const {d, ids, tools} = await stage(t, {'扫描.pdf': '\f', '一半.pdf': '停车\f\f车库\f'});
+  const reading = async () => (await d.step('T1')).reading?.page ?? null;
+  const scan = '想读 扫描.pdf 第 1–2 页，没读到：这一页没有取到文字';
+  await tools.read_pages({material_id: ids['扫描.pdf']!, from: 1, to: 2});
+  assert.deepEqual([await readings(d), await reading()], [[scan], null]);
+
+  const half = '想读 一半.pdf 第 2、4 页，没读到：这一页没有取到文字';
+  await tools.read_pages({material_id: ids['一半.pdf']!, from: 1, to: 2});
+  assert.equal(await reading(), 1);
+  await tools.read_pages({material_id: ids['一半.pdf']!, from: 3, to: 4});
+  assert.deepEqual([await readings(d), await reading()], [[scan, '读了 一半.pdf 第 1、3 页', half], 3]);
+
+  // 看过图像的，算看过
+  await tools.view_page({material_id: ids['一半.pdf']!, page: 4});
+  assert.deepEqual([await readings(d), await reading()], [[scan, '读了 一半.pdf 第 1、3–4 页', half], 4]);
+});
+
+test('空的工作表也说明没有取到文字，不记成读过；图片上零星几个字的，也不算读到了', async t => {
+  const d = await desk(t);
+  const library = d.open();
+  const read = (unit: '工作表' | '页', pages: {text: string; scanned: boolean}[]) => {
+    d.reader.extracting = async () => ({state: '已读', unit, reason: null, pages: pages.map((page, i) => ({n: i + 1, label: `${i + 1}`, ...page}))});
+  };
+  read('工作表', [{text: '指标', scanned: false}, {text: '', scanned: false}]);
+  const book = await d.addRead(library, '表.xlsx', '表');
+  read('页', [{text: '总则', scanned: false}, {text: '— 2 —', scanned: true}]);
+  const paper = await d.addRead(library, 'a.pdf', '纸');
+  const tools = toolsFor(d, library, (await d.round('T1', {material_ids: [book.material_id, paper.material_id]})).gpt);
+  const {pages} = await tools.read_pages({material_id: book.material_id, from: 1, to: 2});
+  assert.deepEqual(pages.map(page => page.note), [null, '这一页没有取到文字']);
+  await tools.read_pages({material_id: paper.material_id, from: 1, to: 2});
+  assert.deepEqual(await readings(d), ['读了 表.xlsx 第 1 张工作表', '想读 表.xlsx 第 2 张工作表，没读到：这一页没有取到文字',
+    '读了 a.pdf 第 1 页', '想读 a.pdf 第 2 页，没读到：这一页没有取到文字']);
+});
+
 test('看页面图像：给图，没有路径', async t => {
   const {d, ids, tools} = await stage(t, {'扫描.pdf': '\f'});
   const {png, ...rest} = await tools.view_page({material_id: ids['扫描.pdf']!, page: 2});
@@ -163,8 +203,7 @@ test('出图时文件被换掉，旁边有一份内容对的副本：也不给�
 test('给成了才记“读了”；没给成的记“想读…，没读到”和原因，进度里不算在看', async t => {
   const {d, ids, round, tools} = await stage(t, {'a.pdf': '一\f二\f三'});
   const material_id = ids['a.pdf']!;
-  const history = async () => (await call(d.viewer, 'getStepHistory', {project_id: d.project_id, step_id: 'T1'}))
-    .filter((item: any) => item.kind === '读资料').map((item: any) => item.text);
+  const history = () => readings(d);
   const file = path.join(d.materials, 'a.pdf');
   writeFileSync(file, '改过');
   await rejects(tools.read_pages({material_id, from: 1, to: 2}), 'blocked');
