@@ -21,8 +21,8 @@ export type Workspace = {
   check(projectId: string): Promise<void>; // 项目文件夹现在能不能用，不能用就报错说明原因。只看，不建
   // name 是另起的名字，不写就用原来的。copying：往“项目资料”里放以前叫一声，说要放在哪里
   importFile(projectId: string, source: string, name?: string, copying?: Copying): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
-  // 删掉自己放进“项目资料”、没有登记的那份。内容不一样了就不是那份，不动
-  discard(projectId: string, copy: Copy): Promise<void>;
+  // 删掉自己复制到一半留下的临时文件。别的名字一律不删：那可能已经是用户手上唯一的一份
+  clearTemps(projectId: string, relPaths: Iterable<string>): Promise<void>;
   // 把登记过、现在找不到或被改过的那份放回原来的位置。那里有别的内容就放在旁边，不盖掉
   restore(projectId: string, source: string, relPath: string, sha256: string, copying?: Copying): Promise<void>;
   // stop 是中途不要了：马上放手，不等整份核对完
@@ -99,25 +99,15 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
-// 复制时先用的临时名字，里面写着时间。做到一半被关掉就会留下来
-const TEMP = /^导入中-(\d+)-[0-9a-f-]{36}\.tmp$/;
+// 复制时先用的临时名字。做到一半被关掉就会留下来
 const tempName = () => `导入中-${Date.now()}-${randomUUID()}.tmp`;
-const LEFTOVER_MS = 24 * 60 * 60_000;
-export const isLeftover = (name: string) => TEMP.test(name);
+export const isLeftover = (name: string) => /^导入中-\d+-[0-9a-f-]{36}\.tmp$/.test(name);
 
 function removeQuietly(file: string): void {
   try {
     rmSync(file, {force: true});
   } catch {
-    // 正被别的程序占着，下次导入再清
-  }
-}
-
-// 不到一天的可能是另一个程序正在导入，不动
-async function clearLeftovers(area: string): Promise<void> {
-  for (const name of await fs.readdir(area)) {
-    const made = TEMP.exec(name)?.[1];
-    if (made && Date.now() - Number(made) > LEFTOVER_MS) removeQuietly(path.join(area, name));
+    // 正被别的程序占着。没导完的清单里记着，以后再清
   }
 }
 
@@ -162,7 +152,10 @@ async function copyIn(area: string, source: string, name: string, sha256: string
   for (const other of existing.filter(isVariant)) {
     const file = path.join(area, other);
     const stat = statOrNull(file);
-    if (stat?.isFile() && stat.size === size && (await hashFile(file)).sha256 === sha256) return other;
+    if (stat?.isFile() && stat.size === size && (await hashFile(file)).sha256 === sha256) {
+      copying(other);
+      return other;
+    }
   }
   const taken = new Set(existing.map(sameName));
   const temp = path.join(area, tempName());
@@ -306,7 +299,6 @@ export function openWorkspace(dataDir: string): Workspace {
       if (name.length > 255) throw tooLong();
       const area = materialsOf(projectId);
       if (isLeftover(path.basename(source))) throw new ApiError('invalid', '这是上次没有导完留下的临时文件，请重新选原来的那份。');
-      await clearLeftovers(area);
       const {sha256, size} = await hashFile(source);
       const realArea = realpathSync(area);
       const realSource = realpathSync(source);
@@ -319,10 +311,11 @@ export function openWorkspace(dataDir: string): Workspace {
       return {name, rel_path, sha256, size};
     })),
 
-    discard: (projectId, {rel_path, sha256}) => guard(() => inTurn(async () => {
+    clearTemps: (projectId, relPaths) => guard(() => inTurn(async () => {
       const root = folderOf(projectId);
-      const file = path.join(root, ...rel_path.split('/'));
-      if (isLeftover(path.basename(file)) || await stateOf(root, file, sha256) === '正常') await fs.rm(file, {force: true});
+      for (const relPath of relPaths) {
+        if (safeRecordFile(relPath) && isLeftover(path.posix.basename(relPath))) await fs.rm(path.join(root, ...relPath.split('/')), {force: true});
+      }
     })),
 
     restore: (projectId, source, relPath, sha256, copying = () => {}) => guard(() => inTurn(async () => {
@@ -333,7 +326,6 @@ export function openWorkspace(dataDir: string): Workspace {
       const found = await hashFile(source);
       if (found.sha256 !== sha256) throw new ApiError('changed', '选的文件和登记的不一样，没有放回去。请再试一次。');
       const folder = folderIn(area, names);
-      await clearLeftovers(folder);
       await copyIn(folder, source, name, sha256, found.size, file => copying({rel_path: [top, ...names, file].join('/'), sha256}));
     })),
 

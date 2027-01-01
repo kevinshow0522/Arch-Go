@@ -2,7 +2,7 @@
 // 写和删排队做，删掉以后不会又被前一次写回来
 import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {setTimeout as sleep} from 'node:timers/promises';
+import {patiently} from '../local/patiently.ts';
 import type {Registration, Session} from './openai-auth.ts';
 
 const OTHER_ACCOUNT = '上次的登录信息在这里打不开（可能换了 Windows 账户），请重新登录。';
@@ -80,17 +80,4 @@ export function openStore(dataDir: string, crypt: Crypt) {
     // 等排着的都做完
     idle: () => inTurn(async () => {}),
   };
-}
-
-// Windows 上文件可能正被杀毒软件看着，等一下再试
-async function patiently<T>(work: () => Promise<T>): Promise<T> {
-  for (const wait of [50, 200, 500]) {
-    try {
-      return await work();
-    } catch (error) {
-      if (missing(error)) throw error;
-      await sleep(wait);
-    }
-  }
-  return work();
 }

@@ -341,7 +341,7 @@ test('关应用：等正在做的导入和页面图，再按顺序关', async t 
   assert.deepEqual(order.slice(2), ['读文件的程序', '登录']);
 });
 
-test('手上那份太大，过了时限还没导完，后面还排着一批：照样关掉；重开后放到一半的清掉，接着导，一份不少也不重复', async t => {
+test('手上那份太大，过了时限还没导完，后面还排着一批：照样关掉；重开后放进去的那份不动，接着导，一份不少也不重复', async t => {
   const pc = await computer(t, {waitMs: 1});
   const {project_id} = pc;
   const names = ['很大的.txt', '第二份.txt', '第三份.txt'];
@@ -359,8 +359,8 @@ test('手上那份太大，过了时限还没导完，后面还排着一批：�
 
   await pc.restart();
   assert.deepEqual(await pc.local('unfinishedImports'), [{project_id, files: 4, names}]);
-  await until(() => pc.files()!.length === 0);
-  assert.deepEqual(await pc.call('listMaterials', {project_id}), []);
+  await until(() => pc.logged.some(line => /有 1 份放进了“项目资料”，还没有登记/.test(line)));
+  assert.deepEqual([pc.files(), await pc.call('listMaterials', {project_id})], [['很大的.txt'], []]);
   const results = await pc.local('resumeImport', {project_id, go_on: true});
   assert.deepEqual(results, [...names, '后一批.txt'].map(name => ({name, result: '已导入', reason: null})));
   assert.deepEqual(pc.files(), [...names, '后一批.txt'].sort());
@@ -369,14 +369,16 @@ test('手上那份太大，过了时限还没导完，后面还排着一批：�
   assert.ok(pc.told.some(change => change.project_id === project_id && change.what === '资料'));
 });
 
-test('上次没导完，这次项目文件夹不在：接着导时说明原因，清单还在；插上以后先清掉放到一半的；也可以不导了', async t => {
+test('上次没导完，这次项目文件夹不在：接着导时说明原因，清单还在；插上以后先清掉复制到一半的；也可以不导了，放进去的留着', async t => {
   const pc = await computer(t);
   const {project_id, folder, dataDir} = pc;
   const source = pc.source('规划条件.pdf', '条件');
   const {size, mtimeMs: modified} = statSync(source);
-  const leave = () => openUnfinished(dataDir).start(project_id, [{path: source, size, modified, existing: null, as: '新的'}]);
-  leave().copying(0, {rel_path: '项目资料/规划条件.pdf', sha256: hash('条件')});
-  writeFileSync(path.join(pc.materials, '规划条件.pdf'), '条件');
+  const batch = openUnfinished(dataDir, () => {}).start(project_id, [{path: source, size, modified, existing: null, as: '新的'}]);
+  for (const name of ['导入中-1-00000000-0000-0000-0000-000000000000.tmp', '规划条件.pdf']) {
+    batch.copying(0, {rel_path: `项目资料/${name}`, sha256: hash('条件')});
+    writeFileSync(path.join(pc.materials, name), '条件');
+  }
   const away = `${folder}-拔掉了`;
   renameSync(folder, away);
   await pc.restart();
@@ -385,14 +387,30 @@ test('上次没导完，这次项目文件夹不在：接着导时说明原因�
   assert.deepEqual(await pc.local('unfinishedImports'), list);
   renameSync(away, folder);
   await pc.local('folderState', {project_id});
-  await until(() => pc.files()!.length === 0);
-  assert.deepEqual(await pc.local('unfinishedImports'), list);
+  await until(() => pc.files()!.length === 1);
+  assert.deepEqual([await pc.local('unfinishedImports'), pc.files()], [list, ['规划条件.pdf']]);
 
   renameSync(folder, away);
   assert.deepEqual(await pc.local('resumeImport', {project_id, go_on: false}), []);
   renameSync(away, folder);
   await pc.restart();
-  assert.deepEqual([await pc.local('unfinishedImports'), pc.files()], [[], []]);
+  await until(() => readdirSync(path.join(dataDir, 'importing')).length === 0);
+  assert.deepEqual([await pc.local('unfinishedImports'), pc.files()], [[], ['规划条件.pdf']]);
+});
+
+test('没导完的清单坏了、读不出来：应用照样打开，不等它，日志里说一声', async t => {
+  const pc = await computer(t);
+  const folder = path.join(pc.dataDir, 'importing');
+  mkdirSync(folder, {recursive: true});
+  for (const [i, head] of ['{}', 'null', '{"project_id":"甲","items":{}}'].entries()) writeFileSync(path.join(folder, `${i}.jsonl`), head);
+  mkdirSync(path.join(folder, '占着.jsonl'));
+  await pc.restart();
+  assert.equal((await pc.local('getSettings')).ready, true);
+  assert.ok(!pc.logged.some(line => /清单/.test(line)), '还在等读不出来的那份，应用已经能用了');
+  assert.deepEqual(await pc.local('unfinishedImports'), []);
+  for (const said of [/有 3 份没导完的清单坏了/, /有 1 份没导完的清单现在读不出来/]) {
+    assert.equal(pc.logged.filter(line => said.test(line)).length, 1);
+  }
 });
 
 test('关应用：登录和选文件的窗口不等；太久的不等；有一步出错也接着关', async t => {

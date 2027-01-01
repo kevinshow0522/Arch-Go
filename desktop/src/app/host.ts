@@ -60,9 +60,10 @@ export function openHost(options: HostOptions): Host {
         log.note('读资料停下了');
         changed({project_id: null, what: '资料'});
       }});
-    const importer = openImporter({workspace, client, library, unfinished: openUnfinished(options.dataDir)});
+    const note = (text: string) => log.note(text);
+    const importer = openImporter({workspace, client, library, unfinished: openUnfinished(options.dataDir, note), note});
     desk = {userId, client, library, importer};
-    noteLeft('上次');
+    void track(noteLeft('上次'));
     catchUp(desk);
   }
 
@@ -72,8 +73,8 @@ export function openHost(options: HostOptions): Host {
     void track(importer.tidyUp());
   }
 
-  function noteLeft(when: string): void {
-    const left = desk?.importer.left();
+  async function noteLeft(when: string): Promise<void> {
+    const left = await desk?.importer.left();
     if (left) log.note(`${when}还有 ${left} 份没有导完`);
   }
 

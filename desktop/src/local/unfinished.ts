@@ -1,39 +1,47 @@
 // 没导完的清单。一批开始前先把整批存下来，做完一份记一行，有了结果就删掉；应用中途没了，清单还在。
 // 存在应用数据里，不进项目库：里面有文件在本机的位置
 import {randomUUID} from 'node:crypto';
-import {appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {appendFileSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {readdir, readFile, rename} from 'node:fs/promises';
 import path from 'node:path';
+import {z} from 'zod';
 import {ApiError} from '../core/errors.ts';
 import type {ImportItem} from './import.ts';
-import {patientlySync} from './patiently.ts';
+import {patiently} from './patiently.ts';
+import {isLeftover} from './workspace.ts';
 
-export type Copy = {rel_path: string; sha256: string};
-type Line = {done: number} | {copy: Copy; of: number} | {cleared: true} | {dropped: true};
+const copyShape = z.object({rel_path: z.string(), sha256: z.string()});
+const headShape = z.object({project_id: z.string(), items: z.array(z.object({path: z.string(), size: z.number(), modified: z.number(),
+  existing: z.string().nullable(), as: z.enum(['新的', '新版', '另一份'])}))});
+const lineShape = z.union([z.object({done: z.int()}), z.object({copy: copyShape, of: z.int()}), z.object({dropped: z.literal(true)})]);
+
+export type Copy = z.infer<typeof copyShape>;
+type Line = z.infer<typeof lineShape>;
 type Head = {project_id: string; items: ImportItem[]};
 
 export type Batch = {
   project_id: string;
   left: Map<number, ImportItem>; // 还没做完的，和它是第几份
-  copies(): Copy[]; // 放进了“项目资料”、不知道登记了没有的
+  temps: Set<string>; // 复制时用过的临时文件，都可以删
+  placed: Map<number, Copy>; // 第几份放进了“项目资料”、叫什么，不知道登记了没有。可能还没有放，也可能被用户动过
   copying(of: number, copy: Copy): void; // 放进去以前先记下
   done(index: number): void;
-  cleared(): void; // copies 都清过了
-  drop(): void; // 不导了，只等把 copies 清掉
+  drop(): void; // 不导了，只等把临时文件清掉
   remove(): void;
 };
 
 function openBatch(file: string, {project_id, items}: Head, lines: Line[]): Batch {
   const left = new Map(items.entries());
-  let copies: {copy: Copy; of: number}[] = [];
+  const temps = new Set<string>();
+  const placed = new Map<number, Copy>();
 
   function take(line: Line): void {
-    if ('copy' in line) copies.push(line);
-    else if ('cleared' in line) copies = [];
-    else if ('dropped' in line) left.clear();
-    else {
+    if ('dropped' in line) left.clear();
+    else if ('done' in line) {
       left.delete(line.done);
-      copies = copies.filter(({of}) => of !== line.done);
-    }
+      placed.delete(line.done);
+    } else if (isLeftover(path.posix.basename(line.copy.rel_path))) temps.add(line.copy.rel_path);
+    else placed.set(line.of, line.copy);
   }
   lines.forEach(take);
 
@@ -50,28 +58,29 @@ function openBatch(file: string, {project_id, items}: Head, lines: Line[]): Batc
     }
   }
   return {
-    project_id, left,
-    copies: () => copies.map(({copy}) => copy),
+    project_id, left, temps, placed,
     copying: (of, copy) => add({copy, of}),
     done: index => tryAdd({done: index}),
-    cleared: () => tryAdd({cleared: true}),
     drop: () => tryAdd({dropped: true}),
     remove: () => rmSync(file, {force: true}),
   };
 }
 
-// 写到一半没了的，那一行读不懂，就当没有
-function parse<T>(text: string): T[] {
+// 写到一半没了的、格式不对的，都当没有
+function parse<T>(shape: z.ZodType<T>, text: string): T | null {
   try {
-    return [JSON.parse(text)];
+    return shape.parse(JSON.parse(text));
   } catch {
-    return [];
+    return null;
   }
 }
 
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
 export type Unfinished = ReturnType<typeof openUnfinished>;
 
-export function openUnfinished(dataDir: string) {
+// note 写进日志
+export function openUnfinished(dataDir: string, note: (text: string) => void) {
   const folder = path.join(dataDir, 'importing');
 
   return {
@@ -87,20 +96,28 @@ export function openUnfinished(dataDir: string) {
       return openBatch(file, head, []);
     },
 
-    // 上次留下的，先开始的在前。现在读不出来的留着，下次再读
-    read(): Batch[] {
-      const attempt = <T>(work: () => T[]): T[] => {
-        try {
-          return patientlySync(work);
-        } catch {
-          return [];
-        }
-      };
-      return attempt(() => readdirSync(folder)).filter(name => name.endsWith('.jsonl')).sort().flatMap(name => {
-        const file = path.join(folder, name);
-        const [head = '', ...lines] = attempt(() => [readFileSync(file, 'utf8')]).join('').split('\n');
-        return parse<Head>(head).map(found => openBatch(file, found, lines.flatMap(line => parse<Line>(line))));
+    // 上次留下的，先开始的在前。现在读不出来的留着，下次再读；开头坏了的换个名字，以后不再读
+    async read(): Promise<Batch[]> {
+      let [unread, broken] = [0, 0];
+      const attempt = <T>(work: () => Promise<T>): Promise<T | null> => patiently(work).catch(error => {
+        if (!missing(error)) unread++;
+        return null;
       });
+      const names = (await attempt(() => readdir(folder)) ?? []).filter(name => name.endsWith('.jsonl')).sort();
+      const found = await Promise.all(names.map(async name => {
+        const file = path.join(folder, name);
+        const text = await attempt(() => readFile(file, 'utf8'));
+        if (text === null) return null;
+        const [head = '', ...lines] = text.split('\n');
+        const batch = parse(headShape, head);
+        if (batch) return openBatch(file, batch, lines.flatMap(line => parse(lineShape, line) ?? []));
+        broken++;
+        await patiently(() => rename(file, `${file}.坏了`)).catch(() => {}); // 换不了，下次再换
+        return null;
+      }));
+      if (unread) note(`有 ${unread} 份没导完的清单现在读不出来，下次打开再读`);
+      if (broken) note(`有 ${broken} 份没导完的清单坏了，读不懂，放在一边`);
+      return found.filter(batch => batch !== null);
     },
   };
 }
