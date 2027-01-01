@@ -1,0 +1,289 @@
+// 本机方法：第一次打开、导入、看资料、关应用
+import assert from 'node:assert/strict';
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {setTimeout as sleep} from 'node:timers/promises';
+import type {Extraction} from '../../src/local/extract/index.ts';
+import {openSettings} from '../../src/app/settings.ts';
+import {send, stillOpen} from '../helpers.ts';
+import {hash, readContent, until} from '../local/desk.ts';
+import {computer} from './computer.ts';
+
+test('第一次打开：写了名字、看过说明才能用别的；设置只记三样', async t => {
+  const pc = await computer(t, {ready: false});
+  const {project_id} = pc;
+  assert.deepEqual(await pc.local('getSettings'), {ready: false, name: '赵甲'}, '以前写过的名字先填上');
+  assert.equal((await pc.local('loginState')).status, '已登录');
+  for (const method of ['readState', 'folderState', 'chooseFiles', 'chooseFolder', 'saveSettings']) {
+    assert.match((await pc.refused('local', method, {project_id, name: '赵甲'}, 'blocked')).message, /先写下你的名字/);
+  }
+  await pc.refused('call', 'listProjects', {}, 'blocked');
+  assert.match((await pc.refused('local', 'setUp', {name: '赵甲', notice_seen: false}, 'invalid')).message, /先看过.*OpenAI/);
+  await pc.refused('local', 'setUp', {name: '赵甲'}, 'invalid');
+  await pc.refused('local', 'setUp', {name: '  ', notice_seen: true}, 'invalid');
+  assert.match((await pc.refused('local', 'setUp', {name: '赵'.repeat(41), notice_seen: true}, 'invalid')).message, /40 个字/);
+  assert.equal(existsSync(path.join(pc.dataDir, 'settings.json')), false);
+
+  const people = pc.service.listUsers().length;
+  await Promise.all([pc.local('setUp', {name: '赵甲', notice_seen: true}), pc.local('setUp', {name: '赵甲', notice_seen: true})]);
+  assert.deepEqual(await pc.local('getSettings'), {ready: true, name: '赵甲'});
+  assert.equal((await pc.call('listProjects')).length, 1, '设置丢了，还是原来的人，看得到原来的项目');
+  assert.equal(pc.service.listUsers().length, people);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(pc.dataDir, 'settings.json'), 'utf8')), {user_id: pc.users.owner, notice_seen: true, window: null});
+});
+
+test('改名字：还是同一个人；名字是空的不行', async t => {
+  const pc = await computer(t);
+  await pc.local('saveSettings', {name: '周宁'});
+  assert.deepEqual(await pc.local('getSettings'), {ready: true, name: '周宁'});
+  assert.deepEqual(pc.service.listUsers()[0], {id: pc.users.owner, name: '周宁'});
+  assert.ok(pc.told.some(({what}) => what === '项目'));
+  await pc.refused('local', 'saveSettings', {name: ' '}, 'invalid');
+  await pc.refused('local', 'saveSettings', {name: '周宁', user_id: pc.users.member}, 'invalid');
+});
+
+test('设置坏了当没有；存不进去时说明', async t => {
+  const pc = await computer(t);
+  const file = path.join(pc.dataDir, 'settings.json');
+  pc.settings.write({window: {width: 1000, height: 700}});
+  assert.deepEqual(openSettings(pc.dataDir).read(), {user_id: pc.users.owner, notice_seen: true, window: {width: 1000, height: 700}});
+  for (const bad of ['', '{', '[]', '{"user_id": 3, "notice_seen": true, "window": null}']) {
+    writeFileSync(file, bad);
+    assert.deepEqual(openSettings(pc.dataDir).read(), {user_id: null, notice_seen: false, window: null});
+  }
+  rmSync(file);
+  mkdirSync(file);
+  assert.throws(() => pc.settings.write({notice_seen: true}), /没有存下来/);
+  assert.ok(!readdirSync(pc.dataDir).some(name => name.endsWith('.tmp')));
+});
+
+test('导入：选文件、看核对表、再导入；同名的要先选；核对表旧了要重来', async t => {
+  const pc = await computer(t);
+  const {project_id, screen} = pc;
+  screen.files = [pc.source('说明.docx', '甲', '甲方'), pc.source('规划条件.pdf', '条件', '甲方')];
+  const {files: picked} = await pc.local('chooseFiles', {what: '文件'});
+  assert.deepEqual(picked.map((file: any) => file.name), ['说明.docx', '规划条件.pdf']);
+  const first = await pc.local('previewImport', {project_id, files: picked.map((file: any) => file.id)});
+  assert.deepEqual(first.files.map((file: any) => [file.name, file.kind, file.from, 'path' in file]),
+    [['说明.docx', '新的', '甲方', false], ['规划条件.pdf', '新的', '甲方', false]]);
+  const results = await pc.local('runImport', {project_id, files: first.files.map(({id}: any) => ({id}))});
+  assert.deepEqual(results, first.files.map(({id, name}: any) => ({id, name, result: '已导入', reason: null})));
+
+  // 拖进来的给的是位置
+  const second = await pc.local('previewImport', {project_id, files: [pc.source('说明.docx', '乙', '乙方')]});
+  const [{id, kind, other_name}] = second.files;
+  assert.equal(kind, '同名');
+  assert.deepEqual((await pc.refused('local', 'runImport', {project_id, files: [{id}]}, 'invalid')).details, {id});
+  assert.match((await pc.refused('local', 'runImport', {project_id, files: [{id: first.files[0].id}]}, 'changed')).message, /重新选/);
+  const [done] = await pc.local('runImport', {project_id, files: [{id, as: '另一份'}]});
+  assert.deepEqual([done.name, done.result], [other_name, '已导入']);
+  assert.deepEqual(pc.files(), ['规划条件.pdf', '说明.docx', '说明（乙方）.docx'].sort());
+});
+
+test('“已有”里有 repair 的能再导入：丢了的补回来，后缀写错的按新的再读', async t => {
+  const pc = await computer(t);
+  const {project_id} = pc;
+  const lost = pc.source('规划条件.pdf', '条件');
+  const wrong = pc.source('说明.dwg', '改过后缀的');
+  await pc.bring(lost, wrong);
+  await pc.allRead();
+  const {files: none} = await pc.local('previewImport', {project_id, files: [lost]});
+  assert.deepEqual([none[0].kind, none[0].repair], ['已有', null]);
+
+  rmSync(path.join(pc.materials, '规划条件.pdf'));
+  const {files} = await pc.local('previewImport', {project_id, files: [lost, pc.source('说明.pdf', '改过后缀的')]});
+  assert.deepEqual(files.map((file: any) => file.kind), ['已有', '已有']);
+  assert.match(files[0].repair, /补回来/);
+  assert.match(files[1].repair, /再读一次/);
+  const results = await pc.local('runImport', {project_id, files: [{id: files[0].id, as: '另一份'}, {id: files[1].id}]});
+  assert.deepEqual(results.map((item: any) => item.result), ['已有', '已有']);
+  assert.ok(existsSync(path.join(pc.materials, '规划条件.pdf')));
+  const state = await pc.allRead();
+  assert.deepEqual(state.files.map((file: any) => file.state.state), ['已读', '已读']);
+});
+
+test('项目文件夹不在：说明原因，不能导入，不建新文件夹；接上以后没读的接着读', async t => {
+  const pc = await computer(t);
+  const {project_id, folder} = pc;
+  const file = pc.source('规划条件.pdf', '条件');
+  assert.deepEqual(await pc.local('folderState', {project_id}), {usable: true, reason: null});
+  const {files: [{id}]} = await pc.local('previewImport', {project_id, files: [file]});
+  const away = `${folder}-拔掉了`;
+  renameSync(folder, away);
+
+  const state = await pc.local('folderState', {project_id});
+  assert.equal(state.usable, false);
+  assert.match(state.reason, /移动硬盘/);
+  await pc.refused('local', 'previewImport', {project_id, files: [file]}, 'not_found');
+  await pc.refused('local', 'runImport', {project_id, files: [{id}]}, 'not_found');
+  await pc.refused('local', 'bindFolder', {project_id, folder}, 'not_found');
+  assert.equal(existsSync(folder), false);
+
+  // 别处已经登记、这台电脑还没读的一份
+  writeFileSync(path.join(away, '项目资料', '规划条件.pdf'), '条件');
+  await send(pc.owner, 'registerMaterial', {project_id, name: '规划条件.pdf', rel_path: '项目资料/规划条件.pdf', sha256: hash('条件'), size: 6});
+  renameSync(away, folder);
+  await pc.local('folderState', {project_id});
+  assert.equal((await pc.allRead()).files[0].state.state, '已读');
+});
+
+test('换项目文件夹：不在项目里的不行；换好以后没读的接着读', async t => {
+  const pc = await computer(t);
+  const made = await pc.write('createProject', {name: '第二个', module_id: 'k-test', type_id: null});
+  assert.match((await pc.local('folderState', {project_id: made.project_id})).reason, /还没有选/);
+  await pc.refused('local', 'bindFolder', {project_id: made.project_id, folder: pc.folder}, 'blocked');
+  const folder = path.join(pc.dir, '第二个项目');
+  mkdirSync(folder);
+  await pc.refused('local', 'bindFolder', {project_id: '没有的', folder}, 'not_found');
+  await pc.refused('local', 'folderState', {project_id: '没有的'}, 'not_found');
+  assert.deepEqual(readdirSync(folder), []);
+  await pc.local('bindFolder', {project_id: made.project_id, folder});
+  assert.deepEqual(await pc.local('folderState', {project_id: made.project_id}), {usable: true, reason: null});
+});
+
+test('读的进度、搜索和按页看：用资料编号和第几版，没搜到的说明原因', async t => {
+  const pc = await computer(t);
+  const {project_id, reader} = pc;
+  const hold = Promise.withResolvers<void>();
+  const slow = async (file: string, name: string): Promise<Extraction> => {
+    if (name === '慢的.txt') await hold.promise;
+    return readContent(file, name);
+  };
+  reader.extracting = slow;
+  await pc.bring(pc.source('规划条件.pdf', '用地面积\f公共停车不少于 300 个'), pc.source('照片.png', ''), pc.source('图.dwg', '停车'),
+    pc.source('慢的.txt', '停车费'));
+  await until(() => reader.read.includes('慢的.txt'));
+  const midway = await pc.local('readState', {project_id});
+  assert.deepEqual([midway.waiting, midway.current, midway.stopped], [1, '慢的.txt', null]);
+  assert.deepEqual(midway.files.map((file: any) => file.state?.state ?? null), ['已读', '扫描件', '未读', null]);
+
+  const found = await pc.local('searchPages', {project_id, query: '停车'});
+  const [{material_id, ...hit}] = found.hits;
+  assert.deepEqual(hit, {version: 1, name: '规划条件.pdf', page: 2, label: '第 2 页', snippet: '公共停车不少于 300 个', marks: [[2, 4]]});
+  assert.deepEqual(found.not_searched.map((file: any) => [file.name, file.reason]),
+    [['照片.png', '是图片，搜不到文字'], ['图.dwg', '应用不会读这种文件'], ['慢的.txt', '还没有读完']]);
+  hold.resolve();
+  await pc.allRead();
+  const again = await pc.local('searchPages', {project_id, query: '停车'});
+  assert.deepEqual(again.hits.map((item: any) => item.name), ['规划条件.pdf', '慢的.txt']);
+  assert.deepEqual((await pc.local('searchPages', {project_id, query: '停车', material_ids: [material_id]})).hits.length, 1);
+
+  const shown = await pc.local('readPages', {project_id, material_id, version: 1, from: 1, to: 5});
+  assert.deepEqual(shown, {material_id, version: 1, name: '规划条件.pdf', state: {state: '已读', unit: '页', count: 2, reason: null}, pages: [
+    {n: 1, label: '第 1 页', text: '用地面积', scanned: false, start: 1, end: 4, length: 4},
+    {n: 2, label: '第 2 页', text: '公共停车不少于 300 个', scanned: false, start: 1, end: 13, length: 13}]});
+  await pc.refused('local', 'readPages', {project_id, material_id, version: 2, from: 1, to: 1}, 'not_found');
+  await pc.refused('local', 'readPages', {project_id, material_id, version: 1, from: 0, to: 1}, 'invalid');
+});
+
+test('很长的一页：分几次给，接起来和原来一样', async t => {
+  const pc = await computer(t);
+  const {project_id} = pc;
+  const long = Array.from({length: 45_000}, (_, i) => `第${i}行\n`).join('');
+  await pc.bring(pc.source('大表.xlsx', `${long}\f后一页`));
+  const {files: [{material_id}]} = await pc.allRead();
+  let text = '';
+  const pages = new Set<number>();
+  for (let [from, start] = [1, 1]; ;) {
+    const given = await pc.local('readPages', {project_id, material_id, version: 1, from, to: 2, start});
+    assert.ok(JSON.stringify(given).length < 500_000);
+    for (const page of given.pages) {
+      pages.add(page.n);
+      text += page.text;
+    }
+    const last = given.pages.at(-1);
+    if (last.n === 2 && last.end === last.length) break;
+    [from, start] = last.end < last.length ? [last.n, last.end + 1] : [last.n + 1, 1];
+  }
+  assert.equal(text, `${long}后一页`);
+  assert.deepEqual([...pages], [1, 2]);
+});
+
+test('页面图和打开原文：先核对内容；可能会运行的文件不直接打开', async t => {
+  const pc = await computer(t);
+  const {project_id, screen, reader} = pc;
+  await pc.bring(pc.source('规划条件.pdf', '条件'), pc.source('规划条件.pdf.exe', '程序'), pc.source('说明.html', '网页'));
+  const {files} = await pc.allRead();
+  const [pdf, exe, html] = files.map(({material_id}: any) => ({project_id, material_id, version: 1}));
+  const {image, width} = await pc.local('pageImage', {...pdf, page: 3});
+  assert.equal(Buffer.from(image.replace('data:image/png;base64,', ''), 'base64').toString(), '规划条件.pdf 3');
+  assert.equal(width, 10);
+
+  const at = (name: string) => path.join(pc.materials, name);
+  assert.deepEqual(await pc.local('openOriginal', pdf), {opened: true});
+  assert.deepEqual([await pc.local('openOriginal', exe), await pc.local('openOriginal', html)], [{opened: false}, {opened: false}]);
+  assert.deepEqual([screen.opened, screen.shown], [[at('规划条件.pdf')], [at('规划条件.pdf.exe'), at('说明.html')]]);
+  screen.canOpen = false;
+  assert.match((await pc.refused('local', 'openOriginal', pdf, 'invalid')).message, /没有能打开它的程序/);
+
+  const render = reader.render;
+  reader.render = async (...input) => {
+    writeFileSync(at('规划条件.pdf'), '中途换掉了');
+    return render(...input);
+  };
+  await pc.refused('local', 'pageImage', {...pdf, page: 1}, 'changed');
+  await pc.refused('local', 'openOriginal', pdf, 'changed');
+  rmSync(at('规划条件.pdf'));
+  await pc.refused('local', 'openOriginal', pdf, 'not_found');
+  assert.equal(screen.opened.length, 1);
+});
+
+test('关应用：等正在做的导入和页面图，再按顺序关', async t => {
+  const order: string[] = [];
+  const pc = await computer(t);
+  const {project_id, reader, account} = pc;
+  await pc.bring(pc.source('规划条件.pdf', '条件'));
+  const {files: [{material_id}]} = await pc.allRead();
+  const hold = Promise.withResolvers<void>();
+  const render = reader.render;
+  reader.render = async (...input) => {
+    await hold.promise;
+    order.push('页面图好了');
+    return render(...input);
+  };
+  const open = () => stillOpen(pc.dataDir).some(file => file.includes('text.db'));
+  reader.close = async () => { order.push(open() ? '文字库还开着' : '读文件的程序'); };
+  account.close = async () => { order.push(pc.db.isOpen && serviceOpen() ? '项目服务还开着' : '登录'); };
+  const serviceOpen = () => {
+    try {
+      pc.service.listUsers();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const image = pc.ask('local', 'pageImage', {project_id, material_id, version: 1, page: 1});
+  const gpt = pc.host.track(hold.promise.then(() => { order.push('GPT 读完了'); }));
+  const closing = pc.host.close();
+  await sleep(50);
+  assert.deepEqual(order, []);
+  hold.resolve();
+  await closing;
+  assert.equal((await image).ok, true);
+  await gpt;
+  assert.deepEqual(order.slice(0, 2).sort(), ['GPT 读完了', '页面图好了']);
+  assert.deepEqual(order.slice(2), ['读文件的程序', '登录']);
+});
+
+test('关应用：登录和选文件的窗口不等；太久的不等；有一步出错也接着关', async t => {
+  const pc = await computer(t, {waitMs: 100});
+  const closed: string[] = [];
+  pc.account.login = () => new Promise(() => {});
+  void pc.ask('local', 'login');
+  const started = Date.now();
+  pc.reader.close = async () => {
+    closed.push('读文件的程序');
+    throw new Error('关不掉');
+  };
+  pc.account.close = () => {
+    closed.push('登录');
+    return new Promise(() => {}); // 一直没有好
+  };
+  void pc.host.track(new Promise(() => {}));
+  await pc.host.close();
+  assert.ok(Date.now() - started < 2000);
+  assert.deepEqual(closed, ['读文件的程序', '登录']);
+  assert.throws(() => pc.service.listUsers());
+  assert.ok(pc.logged.some(line => line.startsWith('关读文件的程序时出错')));
+});

@@ -1,10 +1,36 @@
 // 用 Playwright 开真的窗口来测
 import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
+import type {AddressInfo} from 'node:net';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {tempDir} from '../helpers.ts';
-import {openApp} from './window.ts';
+import type {Page} from 'playwright';
+import type {Ki} from '../../src/app/channel.ts';
+import {openSettings} from '../../src/app/settings.ts';
+import {fixtures, tempDir} from '../helpers.ts';
+import {ARGS, ELECTRON, envFor, openApp, usedBefore} from './window.ts';
+
+declare const window: {ki: Ki} & Record<string, any>;
+type Ask = [kind: 'call' | 'local', method: any, input?: any];
+const ask = (page: Page, ...[kind, method, input = {}]: Ask): Promise<any> =>
+  page.evaluate(([kind, method, input]) => window.ki[kind as 'local'](method, input), [kind, method, input] as const);
+async function done(page: Page, ...asked: Ask): Promise<any> {
+  const reply = await ask(page, ...asked);
+  return reply.ok ? reply.value : assert.fail(`${asked[1]} 没做成：${JSON.stringify(reply.error)}`);
+}
+async function eventually<T>(read: () => Promise<T>, good: (value: T) => boolean): Promise<T> {
+  for (const deadline = Date.now() + 20_000; ; await sleep(50)) {
+    const value = await read();
+    if (good(value)) return value;
+    assert.ok(Date.now() < deadline, `一直没有等到，现在是 ${JSON.stringify(value)}`);
+  }
+}
+const words = (page: Page) => page.locator('body').innerText();
 
 test('窗口里没有 require 和 process；打不开新窗口，跳不到别的网址', async t => {
   const {app, page} = await openApp(t, path.join(tempDir(t).dir, '数据'));
@@ -31,8 +57,11 @@ test('窗口里没有 require 和 process；打不开新窗口，跳不到别的
 test('内容安全策略：只能用应用自己的文件，连不上网，也不能临时写代码来运行', async t => {
   const {page} = await openApp(t, path.join(tempDir(t).dir, '数据'));
   const tried = await page.evaluate(async () => {
-    const blocked: string[] = [];
-    document.addEventListener('securitypolicyviolation', event => blocked.push(event.effectiveDirective));
+    // 内嵌的网页被拦下时也会报“载入了”，所以看有没有报违反策略；它可能比“载入了”晚一点到
+    const frameBlocked = new Promise<boolean>(resolve => {
+      document.addEventListener('securitypolicyviolation', event => { if (event.effectiveDirective === 'frame-src') resolve(true); });
+      setTimeout(() => resolve(false), 10_000);
+    });
     // 隔一下再做：测试工具直接叫的那一下，不受这个策略管
     const fails = (run: () => unknown) => new Promise(resolve => setTimeout(resolve, 50)).then(run).then(() => false, () => true);
     const load = (tag: 'img' | 'script' | 'iframe', props: object) => new Promise<string>(resolve => {
@@ -49,11 +78,260 @@ test('内容安全策略：只能用应用自己的文件，连不上网，也�
       script: await load('script', {src: 'https://example.com/a.js'}),
       image: await load('img', {src: 'https://example.com/a.png'}),
       drawn: await load('img', {src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=='}), // 页面图就是这样显示的
-      frame: await load('iframe', {src: 'https://example.com/'}).then(() => blocked.includes('frame-src')),
+      frame: await load('iframe', {src: 'https://example.com/'}).then(() => frameBlocked),
       outside: (await fetch('app://ki/../main.js').catch(() => null))?.status ?? null,
       camera: await fails(() => navigator.mediaDevices.getUserMedia({video: true})),
     };
   });
   assert.deepEqual(tried, {fetch: true, eval: true, inline: false, script: '没载入', image: '没载入', drawn: '载入了', frame: true,
     outside: null, camera: true});
+});
+
+test('没有登录时，应用自己不连任何地方', async t => {
+  const asked: string[] = [];
+  const proxy = createServer().on('connect', (request, socket) => {
+    asked.push(request.url!);
+    socket.destroy();
+  }).on('request', (request, response) => {
+    asked.push(request.url!);
+    response.destroy();
+  }).listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  t.after(() => proxy.close());
+  const {dataDir} = await usedBefore(t);
+  const {page} = await openApp(t, dataDir, [`--proxy-server=http://127.0.0.1:${(proxy.address() as AddressInfo).port}`]);
+  await page.getByText('周宁，你好').waitFor();
+  await sleep(5000);
+  assert.deepEqual(asked, []);
+});
+
+test('第一次打开：问名字，看过“资料会发给 OpenAI”的说明后才能进', async t => {
+  const dataDir = path.join(tempDir(t).dir, '数据');
+  const {page, close} = await openApp(t, dataDir);
+  const go = page.getByRole('button', {name: '开始使用'});
+  await go.waitFor();
+  assert.match(await words(page), /OpenAI/);
+  assert.match(await words(page), /不给 GPT 看/);
+  assert.equal(await go.isDisabled(), true);
+  await page.getByLabel('你的名字').fill('周宁');
+  assert.equal(await go.isDisabled(), true, '还没看说明');
+  await page.getByLabel('我知道了').check();
+  await page.getByLabel('你的名字').fill('  ');
+  assert.equal(await go.isDisabled(), true, '名字是空的');
+  // 绕过界面直接叫，主进程也不让
+  assert.equal((await ask(page, 'call', 'listProjects')).error.code, 'blocked');
+  assert.equal((await ask(page, 'local', 'setUp', {name: '周宁', notice_seen: false})).error.code, 'invalid');
+
+  await page.getByLabel('你的名字').fill('周宁');
+  await go.click();
+  await page.getByText('周宁，你好').waitFor();
+  assert.deepEqual(await done(page, 'call', 'listProjects'), []);
+  await close();
+  assert.equal(openSettings(dataDir).read().notice_seen, true);
+});
+
+test('再开一次：不再问；第二个窗口不出现，原窗口到前面', async t => {
+  const {dataDir} = await usedBefore(t);
+  const {app, page} = await openApp(t, dataDir);
+  await page.getByText('周宁，你好').waitFor();
+  assert.equal(await page.getByRole('button').count(), 0);
+
+  await app.evaluate(({BrowserWindow}) => {
+    const [own] = BrowserWindow.getAllWindows();
+    const focus = own!.focus.bind(own);
+    own!.focus = () => {
+      (globalThis as any).focused = true;
+      focus();
+    };
+    own!.hide();
+  });
+  const second = spawn(ELECTRON, ARGS, {env: envFor(dataDir), stdio: 'ignore'});
+  const [code] = await once(second, 'exit');
+  assert.equal(code, 0);
+  const state = () => app.evaluate(({BrowserWindow}) => ({windows: BrowserWindow.getAllWindows().length,
+    shown: BrowserWindow.getAllWindows()[0]!.isVisible(), focused: (globalThis as any).focused === true}));
+  assert.deepEqual(await eventually(state, ({shown}) => shown), {windows: 1, shown: true, focused: true});
+});
+
+test('数据在指定的目录里，路径含中文和空格也行；只收一次尾', async t => {
+  const {dir, dataDir} = await usedBefore(t);
+  const first = await openApp(t, dataDir);
+  await first.page.getByText('周宁，你好').waitFor();
+  const paths = await first.app.evaluate(({app}) => (['userData', 'sessionData', 'crashDumps'] as const).map(name => app.getPath(name)));
+  for (const place of paths) assert.ok(place.startsWith(dataDir + path.sep), place);
+  await first.close();
+  for (const name of ['project.db', 'text.db', 'settings.json', 'folders.json', 'logs', 'electron']) assert.ok(existsSync(path.join(dataDir, name)), name);
+  assert.deepEqual(readdirSync(dir).sort(), ['应用 数据', '沿河 步道'].sort());
+  const [log] = readdirSync(path.join(dataDir, 'logs'));
+  assert.equal(readFileSync(path.join(dataDir, 'logs', log!), 'utf8').match(/ 关了$/gm)?.length, 1);
+});
+
+test('窗口大小记得住', async t => {
+  const {dataDir} = await usedBefore(t);
+  const first = await openApp(t, dataDir);
+  await first.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]!.setSize(1000, 650)); // Windows 自动检查的屏幕只有 1024×768
+  await first.close();
+  const again = await openApp(t, dataDir);
+  assert.deepEqual(await again.app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]!.getSize()), [1000, 650]);
+});
+
+test('项目库版本过新、损坏：显示说明，不写入', async t => {
+  for (const [spoil, says] of [
+    [(file: string) => {
+      const db = new DatabaseSync(file);
+      db.exec('PRAGMA journal_mode = DELETE; PRAGMA user_version = 99');
+      db.close();
+    }, /更新的应用建的.*没有打开，也没有改动它/],
+    [(file: string) => writeFileSync(file, '这不是项目库'.repeat(1000)), /没有打开，也没有改动它/],
+  ] as const) {
+    const {dataDir} = await usedBefore(t);
+    const file = path.join(dataDir, 'project.db');
+    spoil(file);
+    const [before, {mtimeMs}] = [readFileSync(file), statSync(file)];
+    const {page, close} = await openApp(t, dataDir);
+    await page.getByText(says).waitFor();
+    assert.doesNotMatch(await words(page), /你的名字|user_version|Error/);
+    for (const asked of [['call', 'listProjects'], ['local', 'setUp', {name: '周宁', notice_seen: true}]] as Ask[]) {
+      assert.match((await ask(page, ...asked)).error.message, says);
+    }
+    await close();
+    assert.deepEqual(readFileSync(file), before);
+    assert.equal(statSync(file).mtimeMs, mtimeMs);
+    assert.deepEqual(readdirSync(dataDir).filter(name => name.startsWith('project')), ['project.db']);
+  }
+});
+
+test('项目文件夹不在：folderState 说明原因，不建新文件夹', async t => {
+  const {dataDir, folder, project_id} = await usedBefore(t);
+  renameSync(folder, `${folder} 拔掉了`);
+  const {page} = await openApp(t, dataDir);
+  assert.equal((await done(page, 'call', 'getProject', {project_id})).name, '沿河步道', '项目照样能打开看');
+  const state = await done(page, 'local', 'folderState', {project_id});
+  assert.equal(state.usable, false);
+  assert.match(state.reason, /移动硬盘/);
+  assert.equal(existsSync(folder), false);
+  renameSync(`${folder} 拔掉了`, folder);
+  assert.deepEqual(await done(page, 'local', 'folderState', {project_id}), {usable: true, reason: null});
+});
+
+test('窗口里只有 window.ki 的四样；别的窗口叫它，不理', async t => {
+  const {dataDir} = await usedBefore(t);
+  const {app, page} = await openApp(t, dataDir);
+  assert.deepEqual(await page.evaluate(() => Object.keys(window.ki).sort()), ['call', 'local', 'onChange', 'pathOf']);
+  assert.equal((await ask(page, 'call', 'openRunToken', {run_id: 'x'})).error.code, 'forbidden');
+
+  const opening = app.waitForEvent('window');
+  await app.evaluate(({app: own, BrowserWindow}) => {
+    const other = new BrowserWindow({show: false, webPreferences: {preload: `${own.getAppPath()}/dist/preload.cjs`, sandbox: true}});
+    void other.loadURL('app://ki/');
+  });
+  const other = await opening;
+  await other.waitForFunction(() => 'ki' in window);
+  for (const asked of [['call', 'listProjects'], ['local', 'getSettings'], ['local', 'setUp', {name: '别人', notice_seen: true}]] as Ask[]) {
+    assert.equal((await ask(other, ...asked)).error.code, 'forbidden');
+  }
+});
+
+test('拖进来的文件：核对、导入、在单独的进程里读完、搜到、看到那一页；关掉重开还在', async t => {
+  const {dir, dataDir, folder, project_id} = await usedBefore(t);
+  const outside = path.join(dir, '来 件');
+  mkdirSync(outside);
+  const files = ['规划条件.pdf', '设计说明.docx', '指标表.xlsx', '扫描件.pdf', '现场照片.jpg'].map(name => {
+    copyFileSync(path.join(fixtures, 'files', name), path.join(outside, name));
+    return path.join(outside, name);
+  });
+  const first = await openApp(t, dataDir);
+  const {page} = first;
+  await page.evaluate(() => {
+    window.changes = [];
+    window.stop = window.ki.onChange(change => window.changes.push(change));
+    document.body.append(Object.assign(document.createElement('input'), {type: 'file', multiple: true, id: 'drop'}));
+  });
+  await page.locator('#drop').setInputFiles(files);
+  const places = await page.evaluate(() => [...(document.querySelector('#drop') as HTMLInputElement).files!].map(file => window.ki.pathOf(file)));
+  assert.deepEqual(places, files);
+
+  const preview = await done(page, 'local', 'previewImport', {project_id, files: places});
+  assert.ok(!JSON.stringify(preview).includes(JSON.stringify(dir).slice(1, -1)));
+  const results = await done(page, 'local', 'runImport', {project_id, files: preview.files.map(({id}: any) => ({id}))});
+  assert.deepEqual(results.map((item: any) => item.result), files.map(() => '已导入'));
+  const read = await eventually(() => done(page, 'local', 'readState', {project_id}), state => state.waiting === 0);
+  assert.deepEqual([read.stopped, read.files.map((file: any) => file.state.state)], [null, ['已读', '已读', '已读', '扫描件', '扫描件']]);
+  assert.ok(await page.evaluate(() => window.changes.some((change: any) => change.what === '资料')));
+  await page.evaluate(() => { window.stop(); });
+
+  const {hits: [hit]} = await done(page, 'local', 'searchPages', {project_id, query: '容积率'});
+  assert.equal(hit.name, '规划条件.pdf');
+  const {material_id, version, page: number} = hit;
+  for (const shown of [{material_id, version, page: number}, {material_id: read.files[4].material_id, version: 1, page: 1}]) {
+    const {image, width, height} = await done(page, 'local', 'pageImage', {project_id, ...shown});
+    const size = await page.evaluate(async src => {
+      const picture = Object.assign(new Image(), {src});
+      await picture.decode();
+      return [picture.naturalWidth, picture.naturalHeight];
+    }, image);
+    assert.deepEqual(size, [width, height]);
+  }
+  await first.close();
+  assert.deepEqual(readdirSync(path.join(folder, '项目资料')).sort(), files.map(file => path.basename(file)).sort());
+  const logs = readdirSync(path.join(dataDir, 'logs')).map(name => readFileSync(path.join(dataDir, 'logs', name), 'utf8')).join('');
+  for (const bad of [dir, '来 件', '规划条件', '容积率']) assert.ok(!logs.includes(bad), `日志里有 ${bad}`);
+
+  const again = await openApp(t, dataDir);
+  assert.equal((await done(again.page, 'local', 'searchPages', {project_id, query: '容积率'})).hits.length > 0, true);
+});
+
+test('导入到一半关应用：等这一批导完再退，关的时候不留没写完的文件', async t => {
+  const {dir, dataDir, folder, project_id} = await usedBefore(t);
+  const outside = path.join(dir, '来件');
+  mkdirSync(outside);
+  const names = Array.from({length: 40}, (_, i) => `第 ${i} 份.txt`);
+  for (const name of names) writeFileSync(path.join(outside, name), `${name} ${'字'.repeat(200_000)}`);
+  const {page, close} = await openApp(t, dataDir);
+  const {files} = await done(page, 'local', 'previewImport', {project_id, files: [outside]});
+  void ask(page, 'local', 'runImport', {project_id, files: files.map(({id}: any) => ({id}))}).catch(() => {}); // 窗口先关了，回答收不到
+  const before = await eventually(async () => readdirSync(path.join(folder, '项目资料')).length, count => count > 0);
+  assert.ok(before < names.length, '要在导入到一半时关');
+  await close();
+  assert.deepEqual(readdirSync(path.join(folder, '项目资料')).sort(), [...names].sort());
+
+  // 没读完的，重开接着读，不用再导入，也不重复登记
+  const again = await openApp(t, dataDir);
+  const state = await eventually(() => done(again.page, 'local', 'readState', {project_id}), ({waiting}) => waiting === 0);
+  assert.deepEqual(state.files.map((file: any) => file.state.state), names.map(() => '已读'));
+});
+
+test('正在关的时候又双击了图标：关好以后自己再打开', async t => {
+  const {dir, dataDir} = await usedBefore(t);
+  const {app, close} = await openApp(t, dataDir);
+  const mark = path.join(dir, '再打开');
+  await app.evaluate(({app: own}, file) => {
+    own.relaunch = () => process.getBuiltinModule('fs').writeFileSync(file, ''); // 只看有没有叫它，不真的再开一份
+    setTimeout(() => {
+      own.quit();
+      own.emit('second-instance');
+    }, 100);
+  }, mark);
+  await once(app.process(), 'exit');
+  await close();
+  assert.ok(existsSync(mark));
+});
+
+test('登录信息：真的用系统的加密来存，关掉重开还解得开；连不上时说明，不带出令牌', async t => {
+  const {dataDir} = await usedBefore(t);
+  const first = await openApp(t, dataDir);
+  assert.deepEqual(await done(first.page, 'local', 'loginState'), {status: '没登录', models: [], message: null});
+  const saved = {accessToken: 'access-made-up', refreshToken: 'refresh-made-up', expiresAt: Date.now() + 3_600_000, clientId: 'client-made-up', hostId: 'urn:uuid:made-up'};
+  const data = await first.app.evaluate(async ({safeStorage}, text) =>
+    await safeStorage.isAsyncEncryptionAvailable() ? (await safeStorage.encryptStringAsync(text)).toString('base64') : null, JSON.stringify(saved));
+  assert.ok(data !== null, '这台电脑不能加密');
+  await first.close();
+  writeFileSync(path.join(dataDir, 'login.bin'), Buffer.from(data, 'base64'));
+  assert.ok(!readFileSync(path.join(dataDir, 'login.bin')).includes('made-up'));
+
+  const {page} = await openApp(t, dataDir, ['--proxy-server=http://127.0.0.1:9']); // 连不出去
+  const state = await eventually(() => done(page, 'local', 'loginState'), ({status}) => status !== '已登录');
+  assert.deepEqual([state.status, state.models], ['连不上', []]);
+  assert.match(state.message, /连接 OpenAI 失败/);
+  assert.ok(!JSON.stringify(state).includes('made-up'));
 });
