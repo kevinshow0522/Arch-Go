@@ -1,6 +1,6 @@
 // 停车楼轴测。所有尺寸单位是米。
 const C=Math.cos(Math.PI/6), S=.5;
-export function axon(kind,t,{w=640,h=400,scale=4.1,cx=0.5,cy=0.62,context=true}={}){
+export function axon(kind,t,{w=640,h=400,scale=4.1,cx=0.5,cy=0.62,context=true,base=false}={}){
  let o='';const f=n=>n.toFixed(1);let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
  const P=(x,y,z=0)=>[w*cx+(x-y)*C*scale,h*cy+(x+y)*S*scale-z*scale];
  const poly=(pts,fill,stroke=t.line,sw=.7,extra='')=>{o+=`<polygon points="${pts.map(p=>P(...p).map(f).join()).join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${extra}/>`};
@@ -39,8 +39,14 @@ export function axon(kind,t,{w=640,h=400,scale=4.1,cx=0.5,cy=0.62,context=true}=
    const p=pts(R),q=pts(R*.42);poly(p,t.deck,'none');poly([...p.slice(0,17),...p.slice(0,17).reverse().map(([x,y,v])=>[x,y,v+1])],t.left,t.line,.6);poly([...p.slice(16),...p.slice(16).reverse().map(([x,y,v])=>[x,y,v+1])],'none',t.line,.4);line(q,.5)}
    const e=n=>Array.from({length:33},(_,i)=>{const a=i*Math.PI/16;return[X+Math.cos(a)*n,Y+Math.sin(a)*n,z1]});poly(e(R),t.top);poly(e(R*.42),t.deep)};
  // 场地
- if(context===true){for(const[x,y,a,b,c]of[[-70,-52,26,20,14],[-36,-56,22,18,20],[-6,-56,30,18,11],[-76,-22,18,30,9],[48,-46,20,26,16]])box(x,y,0,a,b,c,t.ctx,t.ctx,t.ctx,.5,t.ctxLine);}
- if(context){poly([[-50,32,0],[48,32,0],[48,42,0],[-50,42,0]],t.road,'none');line([[-50,37,0],[48,37,0]],.6,t.ctxLine,'stroke-dasharray="6 5"');}
+ if(base){const[x0,y0,x1,y1,d]=[-50,-38,48,46,5.5],e=(pts,fill,sw=7)=>poly(pts,fill,fill,sw,'stroke-linejoin="round"');
+  const g=(id,c0,c1,v)=>`<linearGradient id="${id}" ${v}><stop offset="0" stop-color="${c0}"/><stop offset="1" stop-color="${c1}"/></linearGradient>`,V='x1="0" y1="0" x2="1" y2="1"',D='x1="0" y1="0" x2="0" y2="1"';
+  o+=`<defs>${g('bT'+kind+w,'#ffffff','#f7f4ee',V)}${g('bL'+kind+w,'#e3dcd1','#d5ccbe',D)}${g('bR'+kind+w,'#d3cabc','#c3b8a7',D)}${g('bG'+kind+w,'#ddd5c9','#ebe5dc',D)}</defs>`;
+  const sh=(k,b,op)=>{o+=`<g style="filter:blur(${b}px)" opacity="${op}">`;poly([[x0+k,y0+k,-d],[x1+k,y0+k,-d],[x1+k,y1+k,-d],[x0+k,y1+k,-d]],'#8a7256','none');o+='</g>'};sh(9,20,.34);sh(3,7,.30);
+  e([[x0,y1,-d],[x1,y1,-d],[x1,y1,0],[x0,y1,0]],`url(#bL${kind}${w})`);e([[x1,y0,-d],[x1,y1,-d],[x1,y1,0],[x1,y0,0]],`url(#bR${kind}${w})`);e([[x0,y0,0],[x1,y0,0],[x1,y1,0],[x0,y1,0]],`url(#bT${kind}${w})`);
+  poly([[x0+1,32,0],[x1-1,32,0],[x1-1,42,0],[x0+1,42,0]],`url(#bG${kind}${w})`,'none');line([[x0+1,32,0],[x1-1,32,0]],1.6,'rgba(120,98,74,.34)');line([[x0+1,42,0],[x1-1,42,0]],1.4,'#fff');line([[x0+4,37,0],[x1-4,37,0]],.7,'#b9ad9c','stroke-dasharray="7 6"');}
+ if(context===true&&!base){for(const[x,y,a,b,c]of[[-70,-52,26,20,14],[-36,-56,22,18,20],[-6,-56,30,18,11],[-76,-22,18,30,9],[48,-46,20,26,16]])box(x,y,0,a,b,c,t.ctx,t.ctx,t.ctx,.5,t.ctxLine);}
+ if(context&&!base){poly([[-50,32,0],[48,32,0],[48,42,0],[-50,42,0]],t.road,'none');line([[-50,37,0],[48,37,0]],.6,t.ctxLine,'stroke-dasharray="6 5"');}
  poly([[-42,-30,0],[40,-30,0],[40,28,0],[-42,28,0]],t.site,t.line,.8,'stroke-dasharray="7 3 1.5 3"');
  for(const[x,y]of[[-38,-26],[-26,-27],[-12,-27],[4,-27]])tree(x,y,2.3);
  if(kind==='A'){const z=deck(-30,-20,52,32,5,8);stripes(-30,-20,52,32,z);spiral(30,-8,8,z);}
