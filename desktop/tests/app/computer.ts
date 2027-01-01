@@ -13,6 +13,7 @@ import type {Desktop} from '../../src/app/local-method.ts';
 import type {Account} from '../../src/app/login.ts';
 import {openSettings} from '../../src/app/settings.ts';
 import type {Json} from '../../src/core/errors.ts';
+import type {Service} from '../../src/core/service.ts';
 import {openWorkspace} from '../../src/local/workspace.ts';
 import {bench} from '../helpers.ts';
 import {fakeReader} from '../local/desk.ts';
@@ -30,11 +31,6 @@ export async function computer(t: TestContext, {ready = true, ...options}: {read
   if (ready) settings.write({user_id: f.users.owner, notice_seen: true});
 
   const tokens: string[] = []; // 发出过的凭证，用来查有没有带给窗口
-  const service = {...f.service, issueUserCredential(userId: string) {
-    const token = f.service.issueUserCredential(userId);
-    tokens.push(token);
-    return token;
-  }};
   const screen = {folder: null as string | null, files: [] as string[], opened: [] as string[], shown: [] as string[], canOpen: true};
   const desktop: Desktop = {
     chooseFolder: async () => screen.folder,
@@ -52,14 +48,23 @@ export async function computer(t: TestContext, {ready = true, ...options}: {read
   const told: Change[] = [];
   const changes = gatherChanges(change => { told.push(change); });
   const log = {note: (text: string) => { logged.push(text); }, error: (what: string, error: unknown) => { logged.push(`${what} ${error}`); }};
-  const host = openHost({dataDir, service, settings, account, reader, desktop, log, changed: changes.add, ...options});
-  f.closers.push({close: () => host.close()});
-  host.start();
-  const channel = openChannel({host: () => host, changed: changes.add, log});
+  // 打开应用。可以关了再打开
+  function boot(opened: Service, more: Partial<HostOptions>) {
+    const service = {...opened, issueUserCredential(userId: string) {
+      const token = opened.issueUserCredential(userId);
+      tokens.push(token);
+      return token;
+    }};
+    const host = openHost({dataDir, service, settings, account, reader, desktop, log, changed: changes.add, ...more});
+    f.closers.push({close: () => host.close()});
+    host.start();
+    return {host, channel: openChannel({host: () => host, changed: changes.add, log})};
+  }
+  const running = boot(f.service, options);
 
   const answers: string[] = []; // 窗口收到的每一个回答，原样
   async function ask(kind: 'call' | 'local', method: string, input: Json = {}): Promise<Reply<any>> {
-    const reply = await channel.answer(true, kind, method, input);
+    const reply = await running.channel.answer(true, kind, method, input);
     answers.push(JSON.stringify(reply));
     assert.deepEqual(JSON.parse(answers.at(-1)!), reply, '只能是普通数据');
     return reply;
@@ -70,7 +75,13 @@ export async function computer(t: TestContext, {ready = true, ...options}: {read
   }
   const project_id = f.projectId;
   return {
-    ...f, project_id, dataDir, folder, outside, settings, host, channel, reader, account, screen, tokens, logged, told, answers, ask,
+    ...f, project_id, dataDir, folder, outside, settings, reader, account, screen, tokens, logged, told, answers, ask,
+    get host() { return running.host; },
+    get channel() { return running.channel; },
+    async restart(more: Partial<HostOptions> = {}) {
+      await running.host.close();
+      Object.assign(running, boot(f.open(), more));
+    },
     materials: path.join(folder, '项目资料'),
     files: () => existsSync(path.join(folder, '项目资料')) ? readdirSync(path.join(folder, '项目资料')).sort() : null,
     call: (method: string, input?: Fields) => done('call', method, input),

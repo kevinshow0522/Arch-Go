@@ -86,6 +86,8 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   await ask('previewImport', {project_id, files: [...files, pc.folder, path.join(pc.outside, '没有的.pdf'), pc.outside]});
   await ask('previewImport', {project_id, files: ['不是位置']});
   await ask('runImport', {project_id, files: [{id: '没有的'}]});
+  await ask('unfinishedImports');
+  await ask('resumeImport', {project_id, go_on: true});
   await pc.allRead();
   const {files: [{material_id}]}: any = (await ask('readState', {project_id}) as any).value;
   const one = {project_id, material_id, version: 1};
@@ -117,7 +119,7 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   await ask('openOriginal', one);
   await ask('previewImport', {project_id, files});
   const LOCAL = ['getSettings', 'setUp', 'saveSettings', 'chooseFolder', 'bindFolder', 'folderState', 'chooseFiles', 'previewImport', 'runImport',
-    'readState', 'searchPages', 'readPages', 'pageImage', 'openOriginal', 'loginState', 'login', 'logout'];
+    'unfinishedImports', 'resumeImport', 'readState', 'searchPages', 'readPages', 'pageImage', 'openOriginal', 'loginState', 'login', 'logout'];
   assert.deepEqual(LOCAL.filter(method => !done.has(method)), ['chooseFolder']);
 
   const shown = pc.answers.join('\n');

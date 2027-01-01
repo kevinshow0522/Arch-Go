@@ -10,6 +10,7 @@ import {openImporter} from '../local/import.ts';
 import {openLibrary} from '../local/library.ts';
 import type {Library} from '../local/library.ts';
 import type {Reader} from '../local/reader-process.ts';
+import {openUnfinished} from '../local/unfinished.ts';
 import {openWorkspace} from '../local/workspace.ts';
 import type {Change} from './channel.ts';
 import {importMethods} from './importing.ts';
@@ -28,7 +29,7 @@ export type HostOptions = {dataDir: string; service: Service; settings: Settings
 const personName = z.string().trim().max(40, '名字太长，请写在 40 个字以内。');
 
 export type LocalMethod = 'getSettings' | 'setUp' | 'saveSettings' | 'chooseFolder' | 'bindFolder' | 'folderState' | 'chooseFiles'
-  | 'previewImport' | 'runImport' | 'readState' | 'searchPages' | 'readPages' | 'pageImage' | 'openOriginal' | 'loginState' | 'login' | 'logout';
+  | 'previewImport' | 'runImport' | 'unfinishedImports' | 'resumeImport' | 'readState' | 'searchPages' | 'readPages' | 'pageImage' | 'openOriginal' | 'loginState' | 'login' | 'logout';
 
 export type Host = {
   start(): void; // 上次已经写过名字、看过说明的，接着用
@@ -58,20 +59,32 @@ export function openHost(options: HostOptions): Host {
         log.note('读资料停下了');
         changed({project_id: null, what: '资料'});
       }});
-    desk = {userId, client, library, importer: openImporter({workspace, client, library})};
+    const importer = openImporter({workspace, client, library, unfinished: openUnfinished(options.dataDir)});
+    desk = {userId, client, library, importer};
+    noteLeft('上次');
+    catchUp(desk);
+  }
+
+  // 接着读没读完的；导入到一半留下的半份清掉。剩下的要不要接着导，由用户说
+  function catchUp({library, importer}: Desk): void {
     library.resume();
+    void track(importer.tidyUp());
+  }
+
+  function noteLeft(when: string): void {
+    const left = desk?.importer.left();
+    if (left) log.note(`${when}还有 ${left} 份没有导完`);
   }
 
   // 第一个用户就是第一次打开时写名字的人。设置丢了也要找回这个编号，不然他的项目就都看不到了
   const owner = () => service.listUsers().find(user => user.id === (desk?.userId ?? settings.read().user_id)) ?? service.listUsers()[0];
 
-  // 上次看时不能用、或者这次打开后第一次看到能用的，再去读一遍没读的：硬盘可能刚插上
+  // 上次看时不能用、或者这次打开后第一次看到能用的，再接着做没做完的：硬盘可能刚插上
   const usable = new Map<string, boolean>();
   async function folderState(project_id: string): Promise<{usable: boolean; reason: string | null}> {
-    const {client, library} = current();
-    await client.call('getProject', {project_id}); // 不在这个项目里的，不告诉
+    await current().client.call('getProject', {project_id}); // 不在这个项目里的，不告诉
     const reason = await workspace.check(project_id).then(() => null, (error: ApiError) => error.message);
-    if (reason === null && !usable.get(project_id)) library.resume();
+    if (reason === null && !usable.get(project_id)) catchUp(current());
     usable.set(project_id, reason === null);
     return {usable: reason === null, reason};
   }
@@ -149,7 +162,9 @@ export function openHost(options: HostOptions): Host {
     // 哪一步出错、太久，都接着关下一个
     async close() {
       const steps: [string, () => unknown][] = [
+        ['停下导入', () => desk?.importer.stop()], // 做完手上那份就停，没做的下次问用户
         ['等正在做的', () => atMost(Promise.allSettled(running))],
+        ['记下没导完的', () => noteLeft('关应用时')],
         ['关文字库', () => atMost(desk?.library.close() ?? Promise.resolve())],
         ['关读文件的程序', () => atMost(reader.close())],
         ['关项目服务', () => service.close()],

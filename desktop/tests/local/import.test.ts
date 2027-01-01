@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -10,13 +10,16 @@ import type {Client} from '../../src/core/service.ts';
 import {EXTRACT_VERSION} from '../../src/local/extract/index.ts';
 import {decide, openImporter} from '../../src/local/import.ts';
 import type {ImportItem, Preview} from '../../src/local/import.ts';
+import type {Library} from '../../src/local/library.ts';
+import {openUnfinished} from '../../src/local/unfinished.ts';
+import type {Workspace} from '../../src/local/workspace.ts';
 import {rejects} from '../helpers.ts';
-import {desk, until} from './desk.ts';
+import {desk, hash, until} from './desk.ts';
 
 async function stage(t: TestContext) {
   const d = await desk(t);
   const library = d.open();
-  const importer = (client: Client = d.member) => openImporter({workspace: d.workspace, client, library});
+  const importer = (client: Client = d.member) => openImporter({workspace: d.workspace, client, library, unfinished: openUnfinished(d.data)});
   const {previewImport, runImport} = importer();
   // 像用户那样：先核对，再定下每一份怎么导
   const check = async (paths: string[], choice?: '新版' | '另一份'): Promise<ImportItem[]> =>
@@ -115,7 +118,7 @@ test('不知道原来从哪个文件夹来的（文字库重建过）：算同�
   library.close();
   rmSync(d.textDb);
   writeFileSync(plan, '第二稿');
-  const again = openImporter({workspace: d.workspace, client: d.member, library: d.open()});
+  const again = openImporter({workspace: d.workspace, client: d.member, library: d.open(), unfinished: openUnfinished(d.data)});
   const [file] = (await again.previewImport(d.project_id, [plan])).files;
   assert.deepEqual([file!.kind, file!.existing_from], ['同名', null]);
 });
@@ -223,7 +226,7 @@ test('导入很多份时，隔一会儿交一批去读，不等全部导完', as
     return d.member.call(method, input);
   }};
   const spied = {...library, enqueue: () => { order.push('去读'); }};
-  const {runImport} = openImporter({workspace: d.workspace, client, library: spied});
+  const {runImport} = openImporter({workspace: d.workspace, client, library: spied, unfinished: openUnfinished(d.data)});
   const some = (...names: string[]) => check(names.map(name => d.source(name, name)));
   await runImport(d.project_id, await some('a.pdf', 'b.pdf', 'c.pdf'));
   assert.deepEqual(order.splice(0), ['登记', '登记', '登记', '去读', '去读', '去读']);
@@ -489,4 +492,159 @@ test('核对时打不开的文件照样列出来，导入时再说原因', async
     return open(file, ...rest);
   });
   assert.deepEqual(brief((await preview(locked)).files), [['b.pdf', '甲', '新的', null]]);
+});
+
+// ── 没导完的 ─────────────────────────────────────────
+
+const never = new Promise<never>(() => {});
+const rest = '应用正在关闭，这份还没有导入。';
+
+test('关应用时做完手上这份就停；重开后不自己接着导，说接着才导；一份都不重复登记', async t => {
+  const {d, importer, check, versions} = await stage(t);
+  const items = await check(Array.from({length: 6}, (_, i) => d.source(`${i + 1}.pdf`, `内容 ${i + 1}`)));
+  let registered = 0;
+  const closing = importer({call: async (method, input) => {
+    const value = await d.member.call(method, input);
+    if (method === 'registerMaterial' && ++registered === 2) closing.stop();
+    return value;
+  }});
+  const queued = [closing.runImport(d.project_id, items), closing.runImport(d.project_id, await check([d.source('后一批.pdf', '后一批')]))];
+  const [first, second] = await Promise.all(queued);
+  assert.deepEqual(first!.map(item => item.reason), [null, null, rest, rest, rest, rest]);
+  assert.deepEqual(second, [{name: '后一批.pdf', result: '没导入', reason: rest}]);
+  assert.deepEqual([d.files(), closing.left()], [['1.pdf', '2.pdf'], 5]);
+
+  const again = importer();
+  await again.tidyUp();
+  assert.deepEqual(again.unfinishedImports(), [{project_id: d.project_id, files: 5, names: ['3.pdf', '4.pdf', '5.pdf']}]);
+  assert.deepEqual(d.files(), ['1.pdf', '2.pdf'], '没说接着，就不动');
+  // 连点两下，也只导一遍
+  const [results, none] = await Promise.all([again.resumeImport(d.project_id, true), again.resumeImport(d.project_id, true)]);
+  assert.deepEqual([results.length, results.every(item => item.result === '已导入'), none], [5, true, []]);
+  assert.deepEqual(await versions(), Object.fromEntries([...items.map((_, i) => `${i + 1}.pdf`), '后一批.pdf'].map(name => [name, 1])));
+  assert.deepEqual([again.unfinishedImports(), again.left(), importer().left()], [[], 0, 0]);
+});
+
+test('应用在中途没了：放进去还没登记的那份清掉；登记了还没记下的那份留着，接着导时算“已有”', async t => {
+  for (const [dies, files, resumed] of [
+    ['登记以前', ['1.pdf'], ['已导入', '已导入']],
+    ['登记以后', ['1.pdf', '2.pdf'], ['已有', '已导入']],
+  ] as const) {
+    const {d, importer, check, versions} = await stage(t);
+    const items = await check(['1', '2', '3'].map(name => d.source(`${name}.pdf`, `内容 ${name}`)));
+    let calls = 0;
+    const stuck = Promise.withResolvers<void>();
+    // 第二份登记时，进程没了：后面的都不会再发生
+    const dying = importer({call: async (method, input) => {
+      if (method !== 'registerMaterial' || ++calls < 2) return d.member.call(method, input);
+      if (dies === '登记以后') await d.member.call(method, input);
+      stuck.resolve();
+      return never;
+    }});
+    void dying.runImport(d.project_id, items);
+    await stuck.promise;
+    assert.deepEqual(d.files(), ['1.pdf', '2.pdf']);
+
+    const again = importer();
+    await again.tidyUp();
+    assert.deepEqual(d.files(), files, dies);
+    assert.deepEqual(again.unfinishedImports(), [{project_id: d.project_id, files: 2, names: ['2.pdf', '3.pdf']}]);
+    assert.deepEqual((await again.resumeImport(d.project_id, true)).map(item => item.result), resumed);
+    assert.deepEqual([d.files(), await versions()], [['1.pdf', '2.pdf', '3.pdf'], {'1.pdf': 1, '2.pdf': 1, '3.pdf': 1}]);
+  }
+});
+
+test('补回丢了的那份时，复制到一半应用没了：半份也清掉', async t => {
+  const {d, importer, run, check} = await stage(t);
+  const file = d.source('a.pdf', '停车');
+  await run(file);
+  rmSync(path.join(d.materials, 'a.pdf'));
+  const items = await check([file]);
+  const noted = new Set<string>();
+  const workspace: Workspace = {...d.workspace, restore: (project, source, rel_path, sha256, copying) =>
+    d.workspace.restore(project, source, rel_path, sha256, copy => {
+      noted.add(copy.rel_path);
+      copying!(copy);
+    })};
+  const stuck = Promise.withResolvers<void>();
+  const library: Library = {...d.open(), enqueue: () => {}, setOrigin: () => {}};
+  // 补回去以后卡住，当作应用没了；半份由测试放回去
+  const dying = openImporter({workspace: {...workspace, async locate(...input) {
+    const found = await workspace.locate(...input);
+    if (found.state !== '正常') return found;
+    stuck.resolve();
+    return never;
+  }}, client: d.member, library, unfinished: openUnfinished(d.data)});
+  void dying.runImport(d.project_id, items);
+  await stuck.promise;
+  const half = [...noted].find(name => name.endsWith('.tmp'))!;
+  writeFileSync(path.join(d.folder, ...half.split('/')), '停');
+  await importer().tidyUp();
+  assert.deepEqual(d.files(), ['a.pdf'], '补好的那份登记过，留着');
+});
+
+test('应用在复制到一半时没了：半份清掉；清过以后，用户自己放进去的同一份不动；内容变了的也不动', async t => {
+  const {d, importer, check} = await stage(t);
+  const items = await check([d.source('a.pdf', '停车'), d.source('b.pdf', '车库')]);
+  const half = '导入中-1-00000000-0000-0000-0000-000000000000.tmp';
+  const crash = () => {
+    const batch = openUnfinished(d.data).start(d.project_id, items);
+    for (const [i, name] of [[0, half], [0, 'a.pdf'], [1, 'b.pdf']] as const) {
+      batch.copying(i, {rel_path: `项目资料/${name}`, sha256: hash(i ? '车库' : '停车')});
+    }
+  };
+  const put = (name: string, content: string) => writeFileSync(path.join(d.materials, name), content);
+  crash();
+  put(half, '停');
+  put('a.pdf', '停车');
+  put('b.pdf', '车库，用户后来改过');
+  const again = importer();
+  await again.tidyUp();
+  assert.deepEqual(d.files(), ['b.pdf']);
+  put('a.pdf', '停车');
+  await importer().tidyUp();
+  assert.deepEqual(d.files(), ['a.pdf', 'b.pdf']);
+});
+
+test('不接着导：清单扔掉；接着导时原来的文件不见了、改过了：说明是哪一份、为什么', async t => {
+  const {d, importer, check} = await stage(t);
+  const files = ['1', '2', '3'].map(name => d.source(`${name}.pdf`, `内容 ${name}`));
+  const leave = async () => {
+    const closing = importer();
+    closing.stop();
+    await closing.runImport(d.project_id, await check(files));
+  };
+  await leave();
+  const thrown = importer();
+  assert.deepEqual(await thrown.resumeImport(d.project_id, false), []);
+  assert.deepEqual([thrown.unfinishedImports(), importer().unfinishedImports(), d.files()], [[], [], []]);
+
+  await leave();
+  rmSync(files[0]!);
+  writeFileSync(files[1]!, '改过了');
+  const again = importer();
+  assert.deepEqual(await again.resumeImport('别的项目', true), []);
+  assert.deepEqual(await again.resumeImport(d.project_id, true), [
+    {name: '1.pdf', result: '没导入', reason: '没有导入：找不到这个文件。'},
+    {name: '2.pdf', result: '没导入', reason: '核对以后这份文件又改过。请重新选一次。'},
+    {name: '3.pdf', result: '已导入', reason: null}]);
+  assert.deepEqual([again.unfinishedImports(), d.files()], [[], ['3.pdf']], '说过原因了，不再问');
+});
+
+test('清单存不进去：这一批不开始；清单坏了：不影响别的', async t => {
+  const {d, importer, check} = await stage(t);
+  const items = await check([d.source('a.pdf', '停车')]);
+  const folder = path.join(d.data, 'importing');
+  rmSync(folder, {recursive: true, force: true});
+  writeFileSync(folder, '占着这个名字');
+  assert.match((await rejects(importer().runImport(d.project_id, items), 'invalid')).message, /磁盘/);
+  assert.deepEqual(d.files(), []);
+  rmSync(folder);
+  const kept = openUnfinished(d.data).start(d.project_id, items);
+  kept.done(0);
+  for (const [name, text] of [['坏的.jsonl', '{"project_id"'], ['空的.jsonl', ''], ['别的.txt', '']]) writeFileSync(path.join(folder, name!), text!);
+  openUnfinished(d.data).start(d.project_id, items);
+  const [cut] = readdirSync(folder).filter(name => name.length > 20 && !readFileSync(path.join(folder, name), 'utf8').includes('done'));
+  appendFileSync(path.join(folder, cut!), '\n{"done":'); // 这一行写到一半
+  assert.deepEqual(importer().unfinishedImports(), [{project_id: d.project_id, files: 1, names: ['a.pdf']}]);
 });

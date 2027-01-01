@@ -1,11 +1,12 @@
 // 本机方法：第一次打开、导入、看资料、关应用
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import type {Extraction} from '../../src/local/extract/index.ts';
 import {openSettings} from '../../src/app/settings.ts';
+import {openUnfinished} from '../../src/local/unfinished.ts';
 import {send, stillOpen} from '../helpers.ts';
 import {hash, readContent, until} from '../local/desk.ts';
 import {computer} from './computer.ts';
@@ -280,6 +281,55 @@ test('关应用：等正在做的导入和页面图，再按顺序关', async t 
   await gpt;
   assert.deepEqual(order.slice(0, 2).sort(), ['GPT 读完了', '页面图好了']);
   assert.deepEqual(order.slice(2), ['读文件的程序', '登录']);
+});
+
+test('手上那份太大，过了时限还没导完：照样关掉；重开后放到一半的清掉，接着导，一份不少也不重复', async t => {
+  const pc = await computer(t, {waitMs: 5});
+  const {project_id} = pc;
+  const names = ['很大的.txt', '第二份.txt', '第三份.txt'];
+  const {files} = await pc.local('previewImport', {project_id, files: names.map((name, i) => pc.source(name, i ? name : '字'.repeat(20_000_000)))});
+  const cut = pc.ask('local', 'runImport', {project_id, files: files.map(({id}: any) => ({id}))});
+  await pc.host.close();
+  assert.ok(pc.logged.some(line => /还有 3 份没有导完/.test(line)), pc.logged.join('\n'));
+  const reply = await cut; // 真的应用这时已经退出了，这里等它停下来
+  assert.ok(reply.ok && reply.value.every((item: any) => item.result === '没导入'));
+
+  await pc.restart();
+  assert.deepEqual(await pc.local('unfinishedImports'), [{project_id, files: 3, names}]);
+  await until(() => pc.files()!.length === 0);
+  assert.deepEqual(await pc.call('listMaterials', {project_id}), []);
+  const results = await pc.local('resumeImport', {project_id, go_on: true});
+  assert.deepEqual(results, names.map(name => ({name, result: '已导入', reason: null})));
+  assert.deepEqual(pc.files(), [...names].sort());
+  assert.deepEqual((await pc.call('listMaterials', {project_id})).map((item: any) => item.version), [1, 1, 1]);
+  assert.deepEqual(await pc.local('unfinishedImports'), []);
+  assert.ok(pc.told.some(change => change.project_id === project_id && change.what === '资料'));
+});
+
+test('上次没导完，这次项目文件夹不在：接着导时说明原因，清单还在；插上以后先清掉放到一半的；也可以不导了', async t => {
+  const pc = await computer(t);
+  const {project_id, folder, dataDir} = pc;
+  const source = pc.source('规划条件.pdf', '条件');
+  const {size, mtimeMs: modified} = statSync(source);
+  const leave = () => openUnfinished(dataDir).start(project_id, [{path: source, size, modified, existing: null, as: '新的'}]);
+  leave().copying(0, {rel_path: '项目资料/规划条件.pdf', sha256: hash('条件')});
+  writeFileSync(path.join(pc.materials, '规划条件.pdf'), '条件');
+  const away = `${folder}-拔掉了`;
+  renameSync(folder, away);
+  await pc.restart();
+  const list = [{project_id, files: 1, names: ['规划条件.pdf']}];
+  assert.match((await pc.refused('local', 'resumeImport', {project_id, go_on: true}, 'not_found')).message, /移动硬盘/);
+  assert.deepEqual(await pc.local('unfinishedImports'), list);
+  renameSync(away, folder);
+  await pc.local('folderState', {project_id});
+  await until(() => pc.files()!.length === 0);
+  assert.deepEqual(await pc.local('unfinishedImports'), list);
+
+  renameSync(folder, away);
+  assert.deepEqual(await pc.local('resumeImport', {project_id, go_on: false}), []);
+  renameSync(away, folder);
+  await pc.restart();
+  assert.deepEqual([await pc.local('unfinishedImports'), pc.files()], [[], []]);
 });
 
 test('关应用：登录和选文件的窗口不等；太久的不等；有一步出错也接着关', async t => {

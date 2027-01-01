@@ -23,8 +23,8 @@ async function done(page: Page, ...asked: Ask): Promise<any> {
   const reply = await ask(page, ...asked);
   return reply.ok ? reply.value : assert.fail(`${asked[1]} 没做成：${JSON.stringify(reply.error)}`);
 }
-async function eventually<T>(read: () => Promise<T>, good: (value: T) => boolean): Promise<T> {
-  for (const deadline = Date.now() + 20_000; ; await sleep(50)) {
+async function eventually<T>(read: () => Promise<T>, good: (value: T) => boolean, every = 50): Promise<T> {
+  for (const deadline = Date.now() + 20_000; ; await sleep(every)) {
     const value = await read();
     if (good(value)) return value;
     assert.ok(Date.now() < deadline, `一直没有等到，现在是 ${JSON.stringify(value)}`);
@@ -281,24 +281,52 @@ test('拖进来的文件：核对、导入、在单独的进程里读完、搜�
   assert.equal((await done(again.page, 'local', 'searchPages', {project_id, query: '容积率'})).hits.length > 0, true);
 });
 
-test('导入到一半关应用：等这一批导完再退，关的时候不留没写完的文件', async t => {
+test('导入到一半关应用，接着导到一半又被强行结束：重开后不自己接着导；说接着才导，一份不少也不重复', async t => {
   const {dir, dataDir, folder, project_id} = await usedBefore(t);
   const outside = path.join(dir, '来件');
   mkdirSync(outside);
-  const names = Array.from({length: 40}, (_, i) => `第 ${i} 份.txt`);
+  const names = Array.from({length: 60}, (_, i) => `第 ${i} 份.txt`);
   for (const name of names) writeFileSync(path.join(outside, name), `${name} ${'字'.repeat(200_000)}`);
-  const {page, close} = await openApp(t, dataDir);
-  const {files} = await done(page, 'local', 'previewImport', {project_id, files: [outside]});
-  void ask(page, 'local', 'runImport', {project_id, files: files.map(({id}: any) => ({id}))}).catch(() => {}); // 窗口先关了，回答收不到
-  const before = await eventually(async () => readdirSync(path.join(folder, '项目资料')).length, count => count > 0);
-  assert.ok(before < names.length, '要在导入到一半时关');
-  await close();
-  assert.deepEqual(readdirSync(path.join(folder, '项目资料')).sort(), [...names].sort());
+  const inside = () => readdirSync(path.join(folder, '项目资料'));
+  const more = (count: number) => eventually(async () => inside().length, length => length > count + 2, 2);
+  const unfinished = async (page: Page) => {
+    const [item, ...others] = await done(page, 'local', 'unfinishedImports');
+    assert.deepEqual([item.project_id, others], [project_id, []]);
+    const {length} = await done(page, 'call', 'listMaterials', {project_id});
+    await eventually(async () => inside().length, count => count === length); // 放到一半的清掉了
+    assert.ok([0, 1].includes(length + item.files - names.length), '刚登记、还没来得及记下的，最多一份');
+    return item.files;
+  };
 
-  // 没读完的，重开接着读，不用再导入，也不重复登记
-  const again = await openApp(t, dataDir);
-  const state = await eventually(() => done(again.page, 'local', 'readState', {project_id}), ({waiting}) => waiting === 0);
-  assert.deepEqual(state.files.map((file: any) => file.state.state), names.map(() => '已读'));
+  const first = await openApp(t, dataDir);
+  const {files} = await done(first.page, 'local', 'previewImport', {project_id, files: [outside]});
+  void ask(first.page, 'local', 'runImport', {project_id, files: files.map(({id}: any) => ({id}))}).catch(() => {}); // 窗口先关了，回答收不到
+  await more(0);
+  await first.close();
+
+  const second = await openApp(t, dataDir);
+  const left = await unfinished(second.page);
+  assert.ok(left > 0 && left < names.length, `要在导入到一半时关，还有 ${left} 份`);
+  const before = inside().length;
+  await sleep(500);
+  assert.equal(inside().length, before, '没说接着，就不动');
+  void ask(second.page, 'local', 'resumeImport', {project_id, go_on: true}).catch(() => {});
+  await more(before);
+  const exited = once(second.app.process(), 'exit');
+  second.app.process().kill('SIGKILL');
+  await exited;
+
+  const third = await openApp(t, dataDir);
+  const last = await unfinished(third.page);
+  assert.ok(last > 0 && last < left, `要在接着导到一半时结束，还有 ${last} 份`);
+  const results = await done(third.page, 'local', 'resumeImport', {project_id, go_on: true});
+  assert.equal(results.filter((item: any) => item.result !== '没导入').length, last);
+  assert.deepEqual(await done(third.page, 'local', 'unfinishedImports'), []);
+  const materials = await done(third.page, 'call', 'listMaterials', {project_id});
+  assert.deepEqual(materials.map((item: any) => [item.name, item.version]).sort(), names.map(name => [name, 1]).sort());
+  assert.deepEqual(inside().sort(), [...names].sort());
+  const state = await eventually(() => done(third.page, 'local', 'readState', {project_id}), ({waiting}) => waiting === 0);
+  assert.ok(state.files.every((file: any) => file.state.state === '已读'));
 });
 
 test('正在关的时候又双击了图标：关好以后自己再打开', async t => {

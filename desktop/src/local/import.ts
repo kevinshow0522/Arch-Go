@@ -6,6 +6,7 @@ import {ApiError} from '../core/errors.ts';
 import {sameName} from '../core/names.ts';
 import type {Client} from '../core/service.ts';
 import type {Item, Library} from './library.ts';
+import type {Batch, Copy, Unfinished} from './unfinished.ts';
 import {guard, hashFile, isLeftover} from './workspace.ts';
 import type {Workspace} from './workspace.ts';
 
@@ -140,7 +141,8 @@ async function sameContent(file: Picked, known: Known[]): Promise<Known | null> 
 
 export type Importer = ReturnType<typeof openImporter>;
 
-export function openImporter({workspace, client, library}: {workspace: Workspace; client: Client; library: Library}) {
+export function openImporter({workspace, client, library, unfinished}:
+  {workspace: Workspace; client: Client; library: Library; unfinished: Unfinished}) {
   async function registered(projectId: string): Promise<Known[]> {
     const materials = await client.call('listMaterials', {project_id: projectId}) as any[];
     return materials.map(({material_id, name, version, sha256, rel_path, versions}) => ({name, key: sameName(name), sha256, size: versions.at(-1).size,
@@ -177,10 +179,10 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
 
   // 登记过的内容不再登记。项目里的那份坏了或丢了，就补一份回去。
   // 选的可能就是用户在“项目资料”里挪走或改了名字的那份，它留在原处不动
-  async function already(projectId: string, file: Picked, same: Known, toRead: ToRead[]): Promise<ImportResult> {
+  async function already(projectId: string, file: Picked, same: Known, toRead: ToRead[], copying: (copy: Copy) => void): Promise<ImportResult> {
     const {material_id, version, rel_path} = same.registered!;
     if (!await isIntact(projectId, same)) {
-      await workspace.restore(projectId, file.path, rel_path, same.sha256!).catch((error: ApiError) => {
+      await workspace.restore(projectId, file.path, rel_path, same.sha256!, copying).catch((error: ApiError) => {
         if (['not_found', 'changed'].includes(error.code)) throw error; // 文件夹或原文不在了，再试一次就行，不是这个位置的问题
       });
       if (!await isIntact(projectId, same)) {
@@ -206,16 +208,16 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
     throw new ApiError('changed', `核对以后，项目里又有了同名的“${now.name}”。请重新选这份文件，再定它是新版还是另一份。`);
   }
 
-  async function importOne(projectId: string, item: ImportItem, known: Known[], toRead: ToRead[]): Promise<ImportResult> {
+  async function importOne(projectId: string, item: ImportItem, known: Known[], toRead: ToRead[], copying: (copy: Copy) => void): Promise<ImportResult> {
     const {path: source, size, modified} = item;
     const {files: [file], skipped: [skipped]} = await findFiles([source], true);
     if (!file || file.path !== path.resolve(source)) throw new ApiError('invalid', `没有导入：${skipped?.reason ?? '不是文件'}。`);
     if (file.size !== size || file.modified !== modified) throw new ApiError('changed', '核对以后这份文件又改过。请重新选一次。');
     const same = await sameContent(file, known);
-    if (same) return already(projectId, file, same, toRead);
+    if (same) return already(projectId, file, same, toRead, copying);
 
     const name = nameOf(file, item, known);
-    const copied = await workspace.importFile(projectId, file.path, name);
+    const copied = await workspace.importFile(projectId, file.path, name, copying);
     const {material_id, version, duplicate} = await client.call('registerMaterial',
       {request_id: randomUUID(), project_id: projectId, ...copied}) as {material_id: string; version: number; duplicate: boolean};
     library.setOrigin(projectId, material_id, file.folder);
@@ -229,7 +231,34 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
     return {name, result: duplicate ? '已有' : '已导入', reason: null};
   }
 
-  async function runNow(projectId: string, items: ImportItem[]): Promise<ImportResult[]> {
+  const batches = new Set(unfinished.read()); // 上次留下的，和这次还没有结果的
+  const running = new Set<Batch>();
+  let stopped = false;
+
+  // 放进去却没有登记的那份：是自己放的，又确定没有登记，才删
+  async function clear(batch: Batch): Promise<void> {
+    if (!batch.copies().length) return;
+    const materials = await client.call('listMaterials', {project_id: batch.project_id}) as any[];
+    const kept = new Set(materials.flatMap(({versions}) => versions.map(({sha256}: {sha256: string}) => sha256)));
+    for (const copy of batch.copies()) {
+      if (isLeftover(path.posix.basename(copy.rel_path)) || !kept.has(copy.sha256)) await workspace.discard(batch.project_id, copy);
+    }
+    batch.cleared();
+  }
+
+  // 有结果了，清单不用留。清不掉的（例如移动硬盘拔了）下次再清
+  async function finish(batch: Batch): Promise<void> {
+    try {
+      await clear(batch);
+      batch.remove();
+      batches.delete(batch);
+    } catch {
+      batch.drop();
+    }
+  }
+
+  async function runNow(batch: Batch): Promise<ImportResult[]> {
+    const {project_id: projectId, left} = batch;
     const known = await registered(projectId);
     const projects = await client.call('listProjects', {}) as {project_id: string; role: string}[];
     // 先查，不然文件复制进去了却登记不上
@@ -240,9 +269,18 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
     const toRead: ToRead[] = [];
     const handOver = () => { for (const {item, name} of toRead.splice(0)) library.enqueue(item, name); };
     let at = Date.now();
-    for (const item of items) {
-      results.push(await guard(() => importOne(projectId, item, known, toRead))
-        .catch((error: ApiError) => ({name: path.basename(item.path), result: '没导入', reason: error.message})));
+    for (const [index, item] of [...left]) {
+      const failed = (reason: string) => results.push({name: path.basename(item.path), result: '没导入', reason});
+      if (stopped) {
+        failed('应用正在关闭，这份还没有导入。');
+        continue;
+      }
+      try {
+        results.push(await guard(() => importOne(projectId, item, known, toRead, copy => batch.copying(index, copy))));
+        batch.done(index);
+      } catch (error) {
+        failed((error as ApiError).message);
+      }
       if (Date.now() - at < HAND_OVER_MS) continue;
       handOver();
       at = Date.now();
@@ -251,13 +289,76 @@ export function openImporter({workspace, client, library}: {workspace: Workspace
     return results;
   }
 
+  // 关应用时没做完的、没做成的都留着：窗口已经关了，结果没有人看到
+  async function run(batch: Batch): Promise<ImportResult[]> {
+    running.add(batch);
+    try {
+      const results = await runNow(batch);
+      if (!stopped || !batch.left.size) await finish(batch);
+      return results;
+    } finally {
+      running.delete(batch);
+    }
+  }
+
   // 几批排队做，后一批才知道前一批用了哪些名字
   let last: Promise<unknown> = Promise.resolve();
-  function runImport(projectId: string, items: ImportItem[]): Promise<ImportResult[]> {
-    const result = last.then(() => runNow(projectId, items));
+  function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const result = last.then(work);
     last = result.catch(() => {});
     return result;
   }
 
-  return {previewImport, runImport};
+  async function runImport(projectId: string, items: ImportItem[]): Promise<ImportResult[]> {
+    const batch = unfinished.start(projectId, items);
+    batches.add(batch);
+    running.add(batch);
+    return inTurn(() => run(batch).catch(async error => {
+      batch.drop(); // 整批都没有开始，已经说了原因
+      await finish(batch);
+      throw error;
+    }));
+  }
+
+  const waiting = () => [...batches].filter(batch => !running.has(batch));
+
+  return {
+    previewImport, runImport,
+
+    // 上次没导完的，一个项目一条。names 是前几份的名字
+    unfinishedImports(): {project_id: string; files: number; names: string[]}[] {
+      const projects = Map.groupBy(waiting().filter(({left}) => left.size), batch => batch.project_id);
+      return [...projects].map(([project_id, found]) => {
+        const items = found.flatMap(({left}) => [...left.values()]);
+        return {project_id, files: items.length, names: items.slice(0, 3).map(item => path.basename(item.path))};
+      });
+    },
+
+    // 接着导，或者扔掉清单
+    resumeImport: (projectId: string, goOn: boolean): Promise<ImportResult[]> => inTurn(async () => {
+      const results: ImportResult[] = [];
+      for (const batch of waiting().filter(({project_id, left}) => project_id === projectId && left.size)) {
+        if (goOn) results.push(...await run(batch));
+        else {
+          batch.drop();
+          await finish(batch);
+        }
+      }
+      return results;
+    }),
+
+    // 应用上次中途没了，放进去还没登记的清掉。排在导入前面，免得把正要登记的删了
+    tidyUp: (): Promise<void> => inTurn(async () => {
+      for (const batch of waiting()) {
+        if (batch.left.size) await clear(batch).catch(() => {}); // 清不掉的，下次再清
+        else await finish(batch);
+      }
+    }),
+
+    // 关应用：做完手上这份就停
+    stop(): void {
+      stopped = true;
+    },
+    left: () => [...batches].reduce((sum, {left}) => sum + left.size, 0),
+  };
 }

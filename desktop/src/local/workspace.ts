@@ -8,18 +8,23 @@ import path from 'node:path';
 import {safeRecordFile} from '../../../workflow/kigaga-workflow-v0.3/src/workflow-records.mjs';
 import {ApiError} from '../core/errors.ts';
 import {sameName} from '../core/names.ts';
+import type {Copy} from './unfinished.ts';
 
 const MATERIALS = '项目资料';
 const OUTPUTS = ['工作文件', '成果输出'];
 const AREAS = [MATERIALS, ...OUTPUTS];
 
+type Copying = (copy: Copy) => void;
+
 export type Workspace = {
   bind(projectId: string, folder: string): Promise<void>;
   check(projectId: string): Promise<void>; // 项目文件夹现在能不能用，不能用就报错说明原因。只看，不建
-  // name 是另起的名字，不写就用原来的
-  importFile(projectId: string, source: string, name?: string): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
+  // name 是另起的名字，不写就用原来的。copying：往“项目资料”里放以前叫一声，说要放在哪里
+  importFile(projectId: string, source: string, name?: string, copying?: Copying): Promise<{name: string; rel_path: string; sha256: string; size: number}>;
+  // 删掉自己放进“项目资料”、没有登记的那份。内容不一样了就不是那份，不动
+  discard(projectId: string, copy: Copy): Promise<void>;
   // 把登记过、现在找不到或被改过的那份放回原来的位置。那里有别的内容就放在旁边，不盖掉
-  restore(projectId: string, source: string, relPath: string, sha256: string): Promise<void>;
+  restore(projectId: string, source: string, relPath: string, sha256: string, copying?: Copying): Promise<void>;
   // stop 是中途不要了：马上放手，不等整份核对完
   locate(projectId: string, relPath: string, sha256: string, stop?: AbortSignal): Promise<{state: '正常' | '找不到' | '内容变了'; path: string | null}>;
   // 是不是这个项目自己的“工作文件”或“成果输出”，里面不是资料
@@ -146,7 +151,7 @@ function folderIn(area: string, names: string[]): string {
 }
 
 // 资料区里同名（含“名字 (2)”这种）且内容一样的文件直接用；否则复制一份，起一个没人用的名字
-async function copyIn(area: string, source: string, name: string, sha256: string, size: number): Promise<string> {
+async function copyIn(area: string, source: string, name: string, sha256: string, size: number, copying = (_name: string) => {}): Promise<string> {
   const {name: stem, ext} = path.parse(name);
   const numbered = (n: number) => n === 1 ? name : `${stem} (${n})${ext}`;
   const isVariant = (other: string) => {
@@ -161,6 +166,7 @@ async function copyIn(area: string, source: string, name: string, sha256: string
   }
   const taken = new Set(existing.map(sameName));
   const temp = path.join(area, tempName());
+  copying(path.basename(temp));
   try {
     await fs.copyFile(source, temp, constants.COPYFILE_EXCL);
     if ((await hashFile(temp)).sha256 !== sha256) {
@@ -168,7 +174,9 @@ async function copyIn(area: string, source: string, name: string, sha256: string
     }
     for (let n = 1; ; n++) {
       const target = numbered(n);
-      if (!taken.has(sameName(target)) && await place(temp, path.join(area, target))) return target;
+      if (taken.has(sameName(target))) continue;
+      copying(target);
+      if (await place(temp, path.join(area, target))) return target;
     }
   } finally {
     removeQuietly(temp);
@@ -286,7 +294,7 @@ export function openWorkspace(dataDir: string): Workspace {
 
     check: projectId => guard(async () => { materialsOf(projectId); }),
 
-    importFile: (projectId, source, name = path.basename(source)) => guard(() => inTurn(async () => {
+    importFile: (projectId, source, name = path.basename(source), copying = () => {}) => guard(() => inTurn(async () => {
       folderOf(projectId);
       const stat = statOrNull(source);
       if (!stat) throw new ApiError('not_found', '找不到要导入的文件。');
@@ -305,13 +313,19 @@ export function openWorkspace(dataDir: string): Workspace {
       const inPlace = inside(realArea, realSource);
       const rel = inPlace
         ? path.relative(realArea, realSource).split(path.sep).join('/')
-        : await copyIn(area, source, name, sha256, size);
+        : await copyIn(area, source, name, sha256, size, file => copying({rel_path: `${MATERIALS}/${file}`, sha256}));
       const rel_path = `${MATERIALS}/${rel}`;
       if (!safeRecordFile(rel_path)) throw new ApiError('invalid', '文件所在的文件夹名字里有不能用的字符，请改名后再导入。');
       return {name, rel_path, sha256, size};
     })),
 
-    restore: (projectId, source, relPath, sha256) => guard(() => inTurn(async () => {
+    discard: (projectId, {rel_path, sha256}) => guard(() => inTurn(async () => {
+      const root = folderOf(projectId);
+      const file = path.join(root, ...rel_path.split('/'));
+      if (isLeftover(path.basename(file)) || await stateOf(root, file, sha256) === '正常') await fs.rm(file, {force: true});
+    })),
+
+    restore: (projectId, source, relPath, sha256, copying = () => {}) => guard(() => inTurn(async () => {
       const [top, ...names] = relPath.split(/[\/\\]/);
       const name = names.pop();
       if (!safeRecordFile(relPath) || top !== MATERIALS || !name) throw new ApiError('invalid', '文件位置不对，只能放进“项目资料”。');
@@ -320,7 +334,7 @@ export function openWorkspace(dataDir: string): Workspace {
       if (found.sha256 !== sha256) throw new ApiError('changed', '选的文件和登记的不一样，没有放回去。请再试一次。');
       const folder = folderIn(area, names);
       await clearLeftovers(folder);
-      await copyIn(folder, source, name, sha256, found.size);
+      await copyIn(folder, source, name, sha256, found.size, file => copying({rel_path: [top, ...names, file].join('/'), sha256}));
     })),
 
     isOutput(projectId, folder) {

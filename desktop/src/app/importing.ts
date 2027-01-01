@@ -50,5 +50,16 @@ export function importMethods({current, workspace, desktop, changed}:
         changed({project_id, what: '资料'});
         return results.map((result, i) => ({id: files[i]!.id, ...result}));
       }, {holds: true}),
+
+    // 上次关应用或者应用中途没了，没导完的。应用不自己接着导，要问用户
+    unfinishedImports: method({}, () => current().importer.unfinishedImports()),
+
+    // go_on 是 false：不导了，清单扔掉
+    resumeImport: method({...project, go_on: z.boolean()}, async ({project_id, go_on}) => {
+      if (go_on) await workspace.check(project_id);
+      const results = await current().importer.resumeImport(project_id, go_on);
+      changed({project_id, what: '资料'});
+      return results;
+    }, {holds: true}),
   };
 }
