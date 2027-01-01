@@ -17,6 +17,7 @@ import type {Desktop} from './local-method.ts';
 import {openLog} from './log.ts';
 import {openAccount} from './login.ts';
 import {openSettings} from './settings.ts';
+import type {Settings} from './settings.ts';
 
 const DIST = import.meta.dirname;
 const PAGE = 'app://ki/';
@@ -50,14 +51,16 @@ function servePage(): void {
   });
 }
 
-// 不开新窗口，不跳到别的网址，不给摄像头之类的权限
+// 不开新窗口，不跳到别的网址，不下载，不给摄像头之类的权限；页面也拦不住关窗口
 function lockDown(): void {
   app.on('web-contents-created', (_, contents) => {
     contents.setWindowOpenHandler(() => ({action: 'deny'}));
     contents.on('will-navigate', event => event.preventDefault());
     contents.on('will-redirect', event => event.preventDefault());
     contents.on('will-attach-webview', event => event.preventDefault());
+    contents.on('will-prevent-unload', event => event.preventDefault());
   });
+  session.defaultSession.on('will-download', event => event.preventDefault());
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setSpellCheckerLanguages([]); // 不用拼写检查；不写这句，一打开就去谷歌下载词典
@@ -134,8 +137,16 @@ function openHostHere(): Host {
   return openHost({dataDir, service, settings, account, reader, desktop, log, changed: changes.add});
 }
 
+function lastSize(): Settings['window'] {
+  try {
+    return settings.read().window;
+  } catch {
+    return null; // 读不出来的原因，窗口里会说
+  }
+}
+
 function openWindow(): BrowserWindow {
-  const opened = new BrowserWindow({...SIZE, ...settings.read().window, ...SMALLEST, show: false, title: 'KI Arch',
+  const opened = new BrowserWindow({...SIZE, ...lastSize(), ...SMALLEST, show: false, title: 'KI Arch',
     webPreferences: {preload: path.join(DIST, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false,
       spellcheck: false, devTools: !app.isPackaged}});
   opened.once('ready-to-show', () => opened.show());
@@ -160,8 +171,18 @@ function openApp(): void {
   Menu.setApplicationMenu(null);
   lockDown();
   servePage();
+  takeCalls();
+  openProjects();
+  window = openWindow();
+}
+
+function takeCalls(): void {
   ipcMain.handle('ki', (event, kind, method, input) => channel.answer(fromMainWindow(event), kind, method, input));
   ipcMain.on('ki-drop', (event, id, file) => { if (fromMainWindow(event)) host?.dropped(id, file); });
+}
+
+// 打不开的，窗口照样开，在里面说明原因
+function openProjects(): void {
   try {
     host = openHostHere();
     host.start();
@@ -169,7 +190,13 @@ function openApp(): void {
     log.error('没有打开成功', error);
     trouble = error instanceof ApiError ? error : new ApiError('invalid', '应用没有打开成功。请关掉再打开一次；还不行，请检查磁盘是不是满了。');
   }
-  window = openWindow();
+}
+
+// 不退出的话，看不见的进程占着单实例锁，再双击也打不开
+function giveUp(error: unknown): void {
+  log.error('窗口没有打开', error);
+  dialog.showErrorBox('KI Arch 打不开', '应用的文件可能不全，请重新解压或者重新安装一次。项目和资料都还在。');
+  app.quit();
 }
 
 async function closeApp(): Promise<void> {
@@ -198,7 +225,7 @@ if (app.requestSingleInstanceLock()) {
     closing = true;
     void closeApp();
   });
-  void app.whenReady().then(openApp);
+  void app.whenReady().then(openApp).catch(giveUp);
 } else {
   app.exit();
 }

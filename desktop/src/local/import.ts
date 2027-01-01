@@ -314,8 +314,10 @@ export function openImporter({workspace, client, library, unfinished}:
     batches.add(batch);
     running.add(batch);
     return inTurn(() => run(batch).catch(async error => {
-      batch.drop(); // 整批都没有开始，已经说了原因
-      await finish(batch);
+      if (!stopped) { // 整批都没有开始，已经说了原因
+        batch.drop();
+        await finish(batch);
+      }
       throw error;
     }));
   }

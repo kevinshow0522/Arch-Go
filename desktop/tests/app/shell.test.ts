@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import path from 'node:path';
@@ -12,8 +12,8 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import type {Page} from 'playwright';
 import type {Ki} from '../../src/app/channel.ts';
 import {openSettings} from '../../src/app/settings.ts';
-import {fixtures, tempDir} from '../helpers.ts';
-import {ARGS, ELECTRON, envFor, openApp, usedBefore} from './window.ts';
+import {closersOf, fixtures, tempDir} from '../helpers.ts';
+import {ARGS, DESKTOP, ELECTRON, envFor, openApp, usedBefore} from './window.ts';
 
 declare const window: {ki: Ki} & Record<string, any>;
 type Ask = [kind: 'call' | 'local', method: any, input?: any];
@@ -62,6 +62,50 @@ test('窗口里没有 require 和 process；打不开新窗口，跳不到别的
   await sleep(300);
   assert.equal(page.url(), 'app://ki/');
   assert.equal(app.windows().length, 1);
+});
+
+test('不下载；页面不让关也照样关', async t => {
+  const {dir, dataDir} = await usedBefore(t);
+  const {app, page} = await openApp(t, dataDir);
+  await app.evaluate(({session}, folder) => {
+    (globalThis as any).downloads = [];
+    session.defaultSession.on('will-download', (event: Electron.Event, item: Electron.DownloadItem) => {
+      item.setSavePath(`${folder}/下载的`); // 真的下载时不弹窗口
+      (globalThis as any).downloads.push(event.defaultPrevented);
+    });
+  }, dir);
+  await page.evaluate(() => {
+    const link = Object.assign(document.createElement('a'), {href: 'data:application/octet-stream,abc', download: '甲.bin'});
+    document.body.append(link);
+    link.click();
+    addEventListener('beforeunload', event => event.preventDefault());
+  });
+  const tried = await eventually(() => app.evaluate(() => (globalThis as any).downloads), list => list.length > 0);
+  assert.deepEqual(tried, [true]);
+  await page.locator('body').click(); // 点过页面以后，页面才拦得住关窗口
+  const exited = once(app.process(), 'exit');
+  await app.evaluate(({BrowserWindow}) => { setTimeout(() => BrowserWindow.getAllWindows()[0]!.close(), 50); });
+  assert.equal(await Promise.race([exited.then(() => '关了'), sleep(10_000).then(() => '关不掉')]), '关了');
+  assert.ok(!existsSync(path.join(dir, '下载的')));
+});
+
+test('界面的文件不全，开不了窗口：说一声就退出，不留一个看不见的进程占着', async t => {
+  const {dir, dataDir} = await usedBefore(t);
+  const broken = path.join(dir, '不全的应用');
+  mkdirSync(path.join(broken, 'dist'), {recursive: true});
+  for (const name of ['main.js', 'preload.cjs']) copyFileSync(path.join(DESKTOP, 'dist', name), path.join(broken, 'dist', name));
+  writeFileSync(path.join(broken, 'package.json'), '{"name": "ki", "type": "module", "main": "start.js"}');
+  // 系统的提示窗口要人点，换成写进文件
+  writeFileSync(path.join(broken, 'start.js'), `import {writeFileSync} from 'node:fs';
+    import {dialog} from 'electron';
+    dialog.showErrorBox = (...said) => writeFileSync(process.env.SAID, said.join('：'));
+    await import('./dist/main.js');`);
+  const said = path.join(dir, '说的话');
+  const child = spawn(ELECTRON, [...ARGS.slice(0, -1), broken], {env: {...envFor(dataDir), SAID: said}, stdio: 'ignore'});
+  closersOf(t).push({close: () => { child.kill('SIGKILL'); }});
+  const exited = once(child, 'exit').then(() => '退出了');
+  assert.equal(await Promise.race([exited, sleep(10_000).then(() => '还在')]), '退出了');
+  assert.match(readFileSync(said, 'utf8'), /^KI Arch 打不开：应用的文件可能不全/);
 });
 
 test('内容安全策略：只能用应用自己的文件，连不上网，也不能临时写代码来运行', async t => {
@@ -209,6 +253,23 @@ test('项目库版本过新、损坏：显示说明，不写入', async t => {
     assert.equal(statSync(file).mtimeMs, mtimeMs);
     assert.deepEqual(readdirSync(dataDir).filter(name => name.startsWith('project')), ['project.db']);
   }
+});
+
+test('设置一时读不出来：说明原因，不当成第一次打开；能读了还是原来的', async t => {
+  const {dir, dataDir, user_id} = await usedBefore(t);
+  const file = path.join(dataDir, 'settings.json');
+  renameSync(file, path.join(dir, '挪开的'));
+  mkdirSync(file); // 用文件夹占着这个名字，代替被别的程序锁住
+  const first = await openApp(t, dataDir);
+  await first.page.getByText(/应用的设置现在读不出来/).waitFor();
+  assert.equal(await first.page.getByRole('button').count(), 0);
+  await first.close();
+  rmdirSync(file);
+  renameSync(path.join(dir, '挪开的'), file);
+  const again = await openApp(t, dataDir);
+  await again.page.getByText('周宁，你好').waitFor();
+  await again.close();
+  assert.equal(openSettings(dataDir).read().user_id, user_id);
 });
 
 test('项目文件夹不在：folderState 说明原因，不建新文件夹', async t => {

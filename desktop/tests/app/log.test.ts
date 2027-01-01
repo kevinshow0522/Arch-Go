@@ -4,6 +4,7 @@ import {mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {clean, openLog} from '../../src/app/log.ts';
+import {ApiError} from '../../src/core/errors.ts';
 import {tempDir} from '../helpers.ts';
 
 test('写之前去掉路径、令牌和资料内容', t => {
@@ -23,6 +24,16 @@ test('写之前去掉路径、令牌和资料内容', t => {
   const lines = text.trimEnd().split('\n');
   assert.equal(lines.length, 5);
   assert.match(lines[0]!, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} pageImage 出了意外的错：TypeError ENOENT log\.test\.ts:\d+/);
+});
+
+test('自己写的说明照写，位置还是去掉', t => {
+  const folder = path.join(tempDir(t).dir, 'logs');
+  const log = openLog(folder);
+  log.error('没有打开成功', new ApiError('invalid', '项目库是更新的应用建的。'));
+  log.error('没有打开成功', new ApiError('invalid', `打不开 ${folder}`));
+  const text = readFileSync(path.join(folder, readdirSync(folder)[0]!), 'utf8');
+  assert.match(text, /没有打开成功：invalid 项目库是更新的应用建的。\n/);
+  assert.match(text, /没有打开成功：invalid 打不开 \[位置\]\n/);
 });
 
 test('Windows、网络盘和网址写法的位置也去掉', () => {

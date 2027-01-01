@@ -1,13 +1,15 @@
 // 本机方法：第一次打开、导入、看资料、关应用
 import assert from 'node:assert/strict';
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import type {Extraction} from '../../src/local/extract/index.ts';
 import {openSettings} from '../../src/app/settings.ts';
 import {openUnfinished} from '../../src/local/unfinished.ts';
-import {send, stillOpen} from '../helpers.ts';
+import {send, stillOpen, tempDir, throws} from '../helpers.ts';
 import {hash, readContent, until} from '../local/desk.ts';
 import {computer} from './computer.ts';
 
@@ -44,19 +46,48 @@ test('改名字：还是同一个人；名字是空的不行', async t => {
   await pc.refused('local', 'saveSettings', {name: '周宁', user_id: pc.users.member}, 'invalid');
 });
 
-test('设置坏了当没有；存不进去时说明', async t => {
-  const pc = await computer(t);
-  const file = path.join(pc.dataDir, 'settings.json');
-  pc.settings.write({window: {width: 1000, height: 700}});
-  assert.deepEqual(openSettings(pc.dataDir).read(), {user_id: pc.users.owner, notice_seen: true, window: {width: 1000, height: 700}});
+test('设置没有、坏了才当没有；一时读不出来的，不当没有，也不拿空的盖掉', async t => {
+  const {dir} = tempDir(t);
+  const file = path.join(dir, 'settings.json');
+  const EMPTY = {user_id: null, notice_seen: false, window: null};
+  const saved = {user_id: '甲', notice_seen: true, window: {width: 1000, height: 700}};
+  assert.deepEqual(openSettings(dir).read(), EMPTY);
   for (const bad of ['', '{', '[]', '{"user_id": 3, "notice_seen": true, "window": null}']) {
     writeFileSync(file, bad);
-    assert.deepEqual(openSettings(pc.dataDir).read(), {user_id: null, notice_seen: false, window: null});
+    assert.deepEqual(openSettings(dir).read(), EMPTY);
   }
-  rmSync(file);
-  mkdirSync(file);
-  assert.throws(() => pc.settings.write({notice_seen: true}), /没有存下来/);
-  assert.ok(!readdirSync(pc.dataDir).some(name => name.endsWith('.tmp')));
+  const settings = openSettings(dir);
+  settings.write(saved);
+  assert.deepEqual(openSettings(dir).read(), saved);
+
+  // 一直读不出来：用文件夹占着这个名字来代替
+  const aside = path.join(dir, '挪开的');
+  const block = () => {
+    renameSync(file, aside);
+    mkdirSync(file);
+  };
+  const free = () => {
+    rmdirSync(file);
+    renameSync(aside, file);
+  };
+  block();
+  const locked = openSettings(dir);
+  assert.match(throws(() => locked.read(), 'invalid').message, /设置现在读不出来/);
+  throws(() => locked.write({window: null}), 'invalid');
+  assert.match(throws(() => settings.write({notice_seen: false}), 'invalid').message, /没有存下来/);
+  assert.deepEqual(settings.read(), saved, '以前读到的还能用，没存下的不算');
+  assert.ok(!readdirSync(dir).some(name => name.endsWith('.tmp')));
+  free();
+  locked.write({window: {width: 1200, height: 800}});
+  assert.deepEqual(openSettings(dir).read(), {...saved, window: {width: 1200, height: 800}});
+
+  // 过一会儿就好了：等得到
+  block();
+  const later = spawn(process.execPath, ['-e', `setTimeout(() => {fs.rmdirSync(${JSON.stringify(file)}); fs.renameSync(${JSON.stringify(aside)}, ${JSON.stringify(file)})}, 50)`]);
+  const gone = once(later, 'exit');
+  await once(later, 'spawn');
+  assert.equal(openSettings(dir).read().user_id, '甲');
+  await gone;
 });
 
 test('导入：选文件、看核对表、再导入；同名的要先选；核对表旧了要重来', async t => {
@@ -310,25 +341,30 @@ test('关应用：等正在做的导入和页面图，再按顺序关', async t 
   assert.deepEqual(order.slice(2), ['读文件的程序', '登录']);
 });
 
-test('手上那份太大，过了时限还没导完：照样关掉；重开后放到一半的清掉，接着导，一份不少也不重复', async t => {
-  const pc = await computer(t, {waitMs: 5});
+test('手上那份太大，过了时限还没导完，后面还排着一批：照样关掉；重开后放到一半的清掉，接着导，一份不少也不重复', async t => {
+  const pc = await computer(t, {waitMs: 1});
   const {project_id} = pc;
   const names = ['很大的.txt', '第二份.txt', '第三份.txt'];
   const {files} = await pc.local('previewImport', {project_id, files: pc.drop(...names.map((name, i) => pc.source(name, i ? name : '字'.repeat(20_000_000))))});
   const cut = pc.ask('local', 'runImport', {project_id, files: files.map(({id}: any) => ({id}))});
+  const {files: later} = await pc.local('previewImport', {project_id, files: pc.drop(pc.source('后一批.txt', '后一批'))});
+  const queued = pc.ask('local', 'runImport', {project_id, files: later.map(({id}: any) => ({id}))});
+  await until(() => pc.files()!.length > 0);
   await pc.host.close();
-  assert.ok(pc.logged.some(line => /还有 3 份没有导完/.test(line)), pc.logged.join('\n'));
+  assert.ok(pc.logged.some(line => /还有 4 份没有导完/.test(line)), pc.logged.join('\n'));
+  await queued;
   const reply = await cut; // 真的应用这时已经退出了，这里等它停下来
   assert.ok(reply.ok && reply.value.every((item: any) => item.result === '没导入'));
+  assert.deepEqual(pc.files(), ['很大的.txt'], '放进去了，没有来得及登记');
 
   await pc.restart();
-  assert.deepEqual(await pc.local('unfinishedImports'), [{project_id, files: 3, names}]);
+  assert.deepEqual(await pc.local('unfinishedImports'), [{project_id, files: 4, names}]);
   await until(() => pc.files()!.length === 0);
   assert.deepEqual(await pc.call('listMaterials', {project_id}), []);
   const results = await pc.local('resumeImport', {project_id, go_on: true});
-  assert.deepEqual(results, names.map(name => ({name, result: '已导入', reason: null})));
-  assert.deepEqual(pc.files(), [...names].sort());
-  assert.deepEqual((await pc.call('listMaterials', {project_id})).map((item: any) => item.version), [1, 1, 1]);
+  assert.deepEqual(results, [...names, '后一批.txt'].map(name => ({name, result: '已导入', reason: null})));
+  assert.deepEqual(pc.files(), [...names, '后一批.txt'].sort());
+  assert.deepEqual((await pc.call('listMaterials', {project_id})).map((item: any) => item.version), [1, 1, 1, 1]);
   assert.deepEqual(await pc.local('unfinishedImports'), []);
   assert.ok(pc.told.some(change => change.project_id === project_id && change.what === '资料'));
 });

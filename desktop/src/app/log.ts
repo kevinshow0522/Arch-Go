@@ -1,6 +1,7 @@
 // 日志：一天一个文件，留 7 天。报错的原文可能带着资料内容，不写；只写是哪一种错、出在代码的哪里
 import {appendFileSync, mkdirSync, readdirSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {ApiError} from '../core/errors.ts';
 
 const KEEP_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
@@ -12,8 +13,9 @@ const PLACE = /(?:file:\/\/|[A-Za-z]:[\\/]|\\\\|(?<![\w.])\/(?=[^\s/]))[^\n"'“
 const SECRET = /[\w+/=~.-]{24,}/g;
 export const clean = (text: string) => text.replace(PLACE, '[位置]').replace(SECRET, '[略]');
 
-// 哪一种错，加上它经过的几处代码。代码的位置只留文件名和行号
+// 自己写的说明照写；别的只写哪一种错，加上它经过的几处代码。代码的位置只留文件名和行号
 function traceOf(error: unknown): string {
+  if (error instanceof ApiError) return `${error.code} ${error.message}`;
   const {name, code, stack} = (error ?? {}) as {name?: unknown; code?: unknown; stack?: unknown};
   const lines = String(stack ?? '').split('\n').flatMap(line => /^\s+at .*?([\w.-]+:\d+):\d+\)?$/.exec(line)?.[1] ?? []);
   return [name ?? typeof error, code, lines.slice(0, 8).join(' < ')].filter(Boolean).join(' ');
