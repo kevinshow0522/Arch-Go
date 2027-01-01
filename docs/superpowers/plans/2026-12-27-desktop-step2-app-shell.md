@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 做出能在 Windows 上双击打开的应用：登录、建项目、导入资料、搜到并翻到原文那一页，项目页三栏能看。
+**Goal:** 做出能在 Windows 上双击打开的应用：登录、建项目、导入资料、搜到并翻到原文那一页，项目页能看。
 
 **Architecture:** Electron 主进程里跑第 1 步的项目服务，凭证只留在主进程；界面是没有 Node 权限的 React 页面，只能通过一个窄通道调用。资料的文字存在本机单独的 `text.db`，不进项目库；GPT 要读资料时，先由项目服务决定能不能读，再由本机取内容。读文件放在单独的进程里，坏文件只影响它自己。
 
@@ -23,7 +23,7 @@
 
 - 第 1 步经用户验收。
 - 不用等第 0 步的真机结果：外壳、资料和界面与引擎无关。登录两种做法都要用，但要到用户验收时才第一次连真实账号。
-- 任务 1 的样稿要用户看过，才做任务 8、9。任务 2–7 可以先做。
+- 任务 1 的样稿已由用户定稿（2027-01-01），任务 8、9 照它做。
 
 ## 已经试过的（2026-12-27，Linux）
 
@@ -64,7 +64,7 @@ Windows 上都还没试，任务 6 先在自动检查里跑。
 
 | 文件 | 负责什么 |
 | --- | --- |
-| `desktop/design/step2.html` | 界面样稿，只给用户看，不进应用 |
+| `desktop/design/src/` | 定稿的界面样稿：`style.css` 是样式，`icons.mjs` 是图标，`pages.mjs` 是 26 页的内容，`app.js` 是切换和动效，`build.mjs` 生成网页 |
 | `desktop/src/core/methods/history.ts` | 给人看的记录：问答、步骤经过、现在的授权、项目动态 |
 | `desktop/src/core/methods/reading.ts` | 登记页数、GPT 的三个读取工具 |
 | `desktop/src/core/upgrade.ts` | 数据库升级 |
@@ -80,31 +80,17 @@ Windows 上都还没试，任务 6 先在自动检查里跑。
 
 ---
 
-### Task 1: 界面样稿
+### Task 1: 界面样稿（已定稿）
 
 **Files:**
-- Create: `desktop/design/step2.html`
+- `desktop/design/src/{style.css,icons.mjs,axon.mjs,pages.mjs,app.js,build.mjs}`
 
 **Interfaces:**
-- Produces: 用户看过的样稿；定下的颜色、字号和间距写在文件开头的 `:root` 里，任务 8 原样用。
+- Produces: 颜色、圆角和影子在 `style.css` 开头的 `:root` 里，任务 8、9 原样用；每页的结构和用词在 `pages.mjs`；设计文档第 10 节写明分栏和质感的规则。
 
-- [ ] **Step 1: 读** `workflow/skills/ki-aesthetics/SKILL.md` 和 `references/ui.md`、设计第 10 节、框架第 7 节。
-- [ ] **Step 2: 写一个能直接打开的网页**，不联网、不引外部字体。用同一份虚构项目“城南停车楼”画这些画面，左上角可以切换：
-
-| 画面 | 要看到的 |
-| --- | --- |
-| 项目列表 | 左边“项目”和“单独做一件事”两组，没接入的模块标“还没接入” |
-| 新建向导 | 选类型、起名字、选文件夹，三步 |
-| 项目页：正常 | 三栏；中栏写着正在读哪份资料第几页 |
-| 项目页：等你 | 右栏一个问题、一张确认卡，卡上有跳过的前提和复核意见 |
-| 项目页：需要重看 | 指出哪份资料有了新版、影响哪一处 |
-| 导入前核对 | 新的、新版、已有、同名不同文件夹四种 |
-| 资料和原文 | 左边资料列表，右边原文那一页，搜索词标出来；一份扫描件，一份读不了 |
-| 设置 | ChatGPT 账号、数据放在哪、发给 OpenAI 的说明 |
-| 出错 | 项目文件夹不在；数据库版本过新 |
-
-- [ ] **Step 3: 自查**。1280×720 和 1920×1080 各截图看一遍；正文对比度不低于 4.5:1；只用键盘能走到每个按钮；没有英文代号；不用 `✔ ● ◐ ○` 表示进度。
-- [ ] **Step 4: 提交**：`git commit -m "桌面应用：第 2 步界面样稿"`，截图和网页发给用户。**等用户看过再做任务 8、9。** 用户要改的，改完再发一次。
+- [x] 26 页都能点，项目、数字和文件都是虚构的。
+- [x] 每页在 1440×900 检查过没有文字超出或重叠，另抽查了 1180×820 到 2560×1300。
+- [x] 用户定稿（2027-01-01）。
 
 ---
 
@@ -378,51 +364,78 @@ test('模型列表里没有 gpt-5.5', …)
 
 ---
 
-### Task 8: 项目列表、新建向导、设置，和示例项目
+### Task 8: 试用模块、示例项目，和项目列表、新建、设置
+
+分两段做，每段单独复查：8A 没有界面，8B 是界面。
 
 **Files:**
-- Create: `desktop/modules/k-try/module.json`、`desktop/src/app/sample.ts`、`desktop/src/ui/{app,sidebar,projects,wizard,settings}.tsx`、`desktop/src/ui/{style.css,client.ts,words.ts}`、`desktop/src/app/catalog.ts`
-- Test: `desktop/tests/app/{sample,projects-ui}.test.ts`
+- 8A Create: `desktop/modules/k-try/module.json`、`desktop/src/app/{sample,catalog}.ts`；Test: `desktop/tests/app/sample.test.ts`
+- 8B Create: `desktop/src/ui/{app,sidebar,projects,wizard,settings,first,icons,parts}.tsx`、`desktop/src/ui/{style.css,client.ts,words.ts}`；Test: `desktop/tests/app/projects-ui.test.ts`
 
 **Interfaces:**
-- Consumes: `window.ki`、任务 1 定下的样式
-- Produces: `client.ts` 的 `useKi(method, input)`（读，收到 `onChange` 自动重读）和 `act(method, input)`（写，自动带 `request_id`，网络重试用同一个编号）；`words.ts` 是代号到大白话的唯一对照表
+- Consumes: `window.ki`、任务 1 的 `desktop/design/src/`
+- Produces: `client.ts` 的 `useKi(method, input)`（读，收到 `onChange` 自动重读）和 `act(method, input)`（写，自动带 `request_id`，网络重试用同一个编号）；`words.ts` 是代号到大白话的唯一对照表；`icons.tsx` 和 `parts.tsx` 是图标、按钮、条板、浅池、切换排等共用零件，任务 9 直接用
+
+**8A**
 
 - [ ] **Step 1: 写试用模块**。一章“试用”，两步：`整理资料`（表 `资料清单`：名称、说明什么、可信度）、`写结论`（结论 `试用.1`，确认点一个）。能被 `loadModules` 载入。
-- [ ] **Step 2: 写示例项目**。`openSample` 用真实方法（`createProject`、`authorizeWork`、`startRun`、`gpt.` 方法、`requestConfirmation`）造出一个虚构项目：四份小资料（含一份扫描件）、一份有出处的成果、一个等回答的问题、一张确认卡、一处需要重看。只能有一个；名字写明“示例”。
-- [ ] **Step 3: 写失败的界面测试**
+- [ ] **Step 2: 章节加可选的 `board`**，只能写六个板块之一，不写就是 `项目`；`module-definition.ts`、它的测试和 `desktop/README.md` 的字段表一起改。板块只管显示在哪里，不影响先后和能不能开工。`catalog.ts` 写六个板块（项目、城市、研究、设计、表达、校审）和两条流程，按框架第 1 节；接入与否由有没有 `module.json` 决定。
+- [ ] **Step 3: 写示例项目**。`openSample` 用真实方法（`createProject`、`authorizeWork`、`startRun`、`gpt.` 方法、`requestConfirmation`）造出一个虚构项目：四份小资料（含一份扫描件）、一份有出处的成果、一个等回答的问题、一张确认卡、一处需要重看。只能有一个；名字写明“示例”。
+- [ ] **Step 4: 测试先行，运行通过，提交**：`git commit -m "桌面应用：试用模块、示例项目和六个板块"`
+
+**8B**
+
+- [ ] **Step 5: 写失败的界面测试**
 
 ```ts
+test('第一次打开：写名字、看过发给 OpenAI 的说明，才能开始；不登录也能开始', …)
 test('没有项目时：两个按钮，“新建项目”和“打开示例”', …)
 test('向导：不选类型、不写名字、不选文件夹，都不能继续，并说明缺什么', …)
 test('选的文件夹已经给别的项目用了：当场说明，不建项目', …)
 test('建好后重开应用还在；连点两下“建好”只有一个项目', …)
-test('没接入的模块看得到、点不动，读屏软件也读得出“还没接入”', …)
-test('下级项目缩进显示在上级下面', …)
-test('设置里能登录、退出、看数据放在哪；数据位置只能打开看，不能改', …)
+test('没接入的板块和类型看得到、点不动，读屏软件也读得出“还没接入”', …)
+test('下级项目在左边缩进显示在上级下面，列表里写明属于哪一个', …)
+test('设置里能改名字、登录、退出、看数据放在哪；数据位置只能打开看，不能改', …)
+test('点过一项再按任意键：没有圈；用 Tab 走动：走到的那项有柔光；每个按钮都走得到', …)
+test('窗口 1120×700、1440×900、2560×1300：没有文字超出、重叠和横向滚动条', …)
+test('断网打开：字体照样是 MiSans 和 Inter', …)
 ```
 
-- [ ] **Step 4: 运行，确认失败；实现；再运行，确认通过**。`catalog.ts` 写六个板块（项目、城市、研究、设计、表达、校审）和两条流程，按框架第 1 节；接入与否由有没有 `module.json` 决定。模块定义的章节加可选的 `board`，只能写六个板块之一，不写就是 `项目`；`module-definition.ts`、它的测试和 `desktop/README.md` 的字段表一起改。板块只管显示在哪里，不影响先后和能不能开工。
-- [ ] **Step 5: 和样稿逐个画面对照截图**，提交：`git commit -m "桌面应用：项目列表、新建和设置"`
+- [ ] **Step 6: 实现**。
+
+| 事 | 定法 |
+| --- | --- |
+| 样式 | 从 `design/src/style.css` 搬过来，颜色、影子、圆角和动效的数值不改；没用到的页面样式不搬。样稿里不合理的地方写进报告，不自己换样式 |
+| 窗口大小 | 1440×900 时和样稿一样。更大的窗口按比例放大，最多 1.5 倍，多出来的宽度给中间。最小 1120×700；小窗口不缩字，先收窄空白，左栏的文件夹自己滚动 |
+| 窗口按钮 | 用 Windows 自己的最小化、最大化、关闭（`titleBarOverlay`），底色和样稿一致；上边空着的地方能拖动窗口 |
+| 字体 | `@luzixu/mi-sans` 0.1.2 和 `@fontsource-variable/inter` 6.0.2，构建时原样复制进应用，连同两份许可文件；仓库里不放字体文件。设置页底下写“字体用了 MiSans 和 Inter” |
+| 动效 | 图标碰到或选中时动一次；系统设了减少动画就不动 |
+| 总览里的模型 | 示例项目用样稿的停车楼。真实项目在有体量之前只放一块空底座，不画假的建筑 |
+
+- [ ] **Step 7: 和样稿逐页对照截图**（项目列表、还没有项目、新建三步、设置、第一次打开、数据版本过新），两张并排看，差别写进报告。提交：`git commit -m "桌面应用：项目列表、新建和设置"`
 
 ---
 
-### Task 9: 项目页三栏、资料和原文
+### Task 9: 项目页、资料和原文
 
 **Files:**
-- Create: `desktop/src/ui/{project,progress,timeline,results,materials,viewer,import}.tsx`
+- Create: `desktop/src/ui/{project,overview,results,history,todo,recheck,board,chat,materials,viewer,import}.tsx`
 - Test: `desktop/tests/app/project-ui.test.ts`
 
 **Interfaces:**
 - Consumes: 示例项目、`getProgress`、`readResult`、`getStepHistory`、`listQuestions`、`listConfirmations`、`getMainline`、任务 5 的本机方法
 
-本步的项目页**只看不改流程**：能导入、隐藏、搜索、翻原文、看成果和卡片；回答、确认、退回、修改成果、开工在第 3 步接上，这些按钮显示为不能点，并写“第 3 步接入”。
+本步的项目页**只看不改流程**：能导入、隐藏、搜索、翻原文、看成果和卡片；回答、确认、退回、修改成果、开工在第 3 步接上，这些按钮照样稿画好但不能点，同一页只写一次“第 3 步接入”。
+
+页面和样稿的对应：总览 `home`、成果 `results`、记录 `log`、等你处理 `ask` 和 `confirm`、需要重看 `recheck`、资料和原文 `search`、导入前核对 `import`、读不了的资料 `locked` `cad` `scan`、找不到文件夹 `nofolder`。点研究、设计等板块，看这个项目在这个板块里的步骤；没有就写“还没接入”，不照样稿画以后的内容。右边的 GPT 一栏在本步只显示这一步的经过，输入框不能用。
 
 - [ ] **Step 1: 写失败的界面测试**
 
 ```ts
-test('左栏状态和 getProgress 一致，七种说法都有样子', …)
-test('中栏按时间显示这一步的经过；换步骤就换内容', …)
+test('总览的进度槽和 getProgress 一致，七种说法都有样子', …)
+test('右边一栏按时间显示这一步的经过；换步骤就换内容', …)
+test('需要重看：两版的那一页并排，文字不同的地方标出来；扫描件写“比不了，请看原文”', …)
+test('记录：全部、你做的、GPT 做的，三种都对', …)
 test('点成果里的一条事实：打开那份资料的那一页，标出是第几版', …)
 test('引用的是旧版：写明“这是第 1 版，现在有第 2 版”，两版都能看', …)
 test('引用没有页码、资料是扫描件、资料找不到了：各有说明，不是空白', …)
@@ -437,7 +450,7 @@ test('500 份资料、成果表格 300 行：滚动和切换不卡（操作到�
 
 - [ ] **Step 2: 运行，确认失败**。
 - [ ] **Step 3: 实现**。原文查看：PDF 和图片显示页面图，其余显示分段文字；PDF 可以切到文字。页面图用 `pageImage` 按需取，前后各预取一页，最多留 20 张。“用本机程序打开原文件”走 `openOriginal`，打开前核对内容。
-- [ ] **Step 4: 运行，确认通过；和样稿逐个画面对照截图**，提交：`git commit -m "桌面应用：项目页、资料和原文"`
+- [ ] **Step 4: 运行，确认通过；和样稿逐页对照截图**，两张并排看，差别写进报告。提交：`git commit -m "桌面应用：项目页、资料和原文"`
 
 ---
 
@@ -450,7 +463,7 @@ test('500 份资料、成果表格 300 行：滚动和切换不卡（操作到�
 - [ ] **Step 1: 写全流程界面测试**，在打好的包上跑：第一次打开 → 建试用项目 → 导入 6 种文件 → 等读完 → 搜到一句 → 翻到那一页 → 关掉重开还在。Ubuntu 和 Windows 都跑。再查一遍：项目库里搜不到本机路径，`text.db` 之外没有资料全文，日志里没有资料内容。
 - [ ] **Step 2: 写打包脚本**。用 `@electron/packager` 出 Windows x64 文件夹，压成 `KI-Arch-试用.zip`。自动检查在 `claude/` 分支推送时把它存为可下载的文件，保留 14 天。包里没有源码仓库路径、测试资料和开发依赖。记录解压后的大小。
 - [ ] **Step 3: 写试用说明**，一页：从哪里下载、怎么解压、弹出“未知发布者”怎么办、试哪几件事、数据在哪、怎么删。说明第 2 步的数据只供试用，不要放唯一的一份资料。
-- [ ] **Step 4: 改设计文档**：第 3 节补上“已经试过的”，限制子代理和处理 `$名字` 改为第 3 步；第 5 节写明资料文字存在本机 `text.db`、项目服务只管许可；第 6 节工具表；第 9 节 Word 按段不按页；第 7 节写全需要重看的六种情况；第 10 节对齐样稿。
+- [ ] **Step 4: 改设计文档**：第 3 节补上“已经试过的”，限制子代理和处理 `$名字` 改为第 3 步；第 5 节写明资料文字存在本机 `text.db`、项目服务只管许可；第 6 节工具表；第 9 节 Word 按段不按页；第 7 节写全需要重看的六种情况；第 10 节已经对齐样稿，只核对。
 - [ ] **Step 5: 运行全部检查**：`desktop` 里 `npm run typecheck && npm test`；仓库根目录 `sha256sum -c SHA256SUMS.txt` 和 `node workflow/scripts/verify-source.mjs`。预期全部通过，`git diff --stat origin/main -- workflow` 没有输出。
 - [ ] **Step 6: 提交并推送**，确认自动检查全绿、包能下载，把下载链接和试用说明给用户。
 - [ ] **Step 7: 用户验收**（用户在自己的 Windows 电脑上做）：
@@ -461,7 +474,7 @@ test('500 份资料、成果表格 300 行：滚动和切换不卡（操作到�
 | 导入一批真实资料，含 PDF、Word、Excel、扫描件 | 每份都写明读到了还是没读到、为什么 |
 | 想 5 句资料里确实有的话去搜 | 都能搜到，点开就是那一页 |
 | 看项目文件夹里的原文件 | 没有被改动或移动 |
-| 打开示例项目，看三栏 | 看得懂哪些做完了、哪些在等你 |
+| 打开示例项目，看总览、成果和记录 | 看得懂哪些做完了、哪些在等你 |
 
 ## 我替你定的几处
 
