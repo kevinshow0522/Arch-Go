@@ -9,7 +9,7 @@ const ifs=()=>$$('[data-if]',app).forEach(e=>{const k=e.dataset.if;e.hidden=k[0]
 const picked=()=>{$$('[data-hero]',app).forEach(x=>x.toggleAttribute('hidden',x.dataset.hero!==state.pick));const t=$('.hero [data-pick]',app);if(t)t.textContent=state.pick;
   if(!state.picked)return;
   $$('.it .call',app).forEach(c=>{if(c.parentElement.dataset.go==='ask')c.textContent=2});
-  const pg=$$('.pegs>div:not(.bar)',app);if(pg.length){pg[4].className='d';$('.peg',pg[4]).className='peg key';$('.peg',pg[4]).innerHTML=TICK;pg[5].className='n';$('.peg',pg[5]).innerHTML='<u class="led"></u>';$('.pegs .bar s',app).style.width='71.5%'}};
+  const pg=$$('.pegs .peg',app).map(x=>x.parentElement);if(pg.length){pg[4].className='d';$('.peg',pg[4]).className='peg key';$('.peg',pg[4]).innerHTML=TICK;pg[5].className='n';$('.peg',pg[5]).className='peg key';$('.peg',pg[5]).innerHTML='<u class="led"></u>'}};
 const fresh=n=>{n.classList?.add('fresh');return n};
 const go=(id,quiet)=>{
   const p=PAGES.find(x=>x.id===id);if(!p)return;const before=now;now=p;
@@ -48,8 +48,9 @@ app.addEventListener('pointerover',e=>{const b=e.target.closest('button');if(b&&
 $('#icons').addEventListener('pointerover',e=>{const b=e.target.closest('button');if(b&&!b.contains(e.relatedTarget))play(b)});
 $('#icons').addEventListener('click',e=>play(e.target.closest('button')));
 $('#all').addEventListener('click',()=>$$('#icons button').forEach((b,i)=>setTimeout(()=>play(b),i*55)));
-const fit=()=>{const f=$('#fit'),z=Math.max(.56,Math.min(1,f.clientWidth/1440)),b=app.parentElement;app.style.transform=`scale(${z})`;b.style.width=1440*z+'px';b.style.height=900*z+'px'};
-new ResizeObserver(fit).observe($('#fit'));fit();
+// 界面铺满窗口：按高矮定大小，多出来的宽度给中间那张纸
+const fit=()=>{const w=document.documentElement.clientWidth,h=innerHeight,z=Math.max(.56,Math.min(1.5,w/1440,h/900)),W=Math.max(1440,w/z),H=w/z<1440?900:Math.min(1100,Math.max(900,h/z)),b=app.parentElement;app.style.cssText=`transform:scale(${z});width:${W}px;height:${H}px`;b.style.cssText=`width:${W*z}px;height:${H*z}px`};
+addEventListener('resize',fit);fit();
 addEventListener('hashchange',()=>go(location.hash.slice(1)||'home',1));
 go(PAGES.some(p=>'#'+p.id===location.hash)?location.hash.slice(1):'home',1);
 }
