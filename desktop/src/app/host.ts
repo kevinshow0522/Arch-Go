@@ -1,17 +1,20 @@
 // 把项目服务、项目文件夹、文字库、读文件的程序和登录合在一起，给窗口用；关应用时按顺序关。
-// 本机方法里，导入在 importing.ts，看资料在 viewing.ts，第一次打开、设置、项目文件夹和登录在这里
+// 本机方法里，导入在 importing.ts，看资料在 viewing.ts，单独做一件事在 things.ts；第一次打开、设置、项目文件夹和登录在这里
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {z} from 'zod';
 import {ApiError} from '../core/errors.ts';
 import type {Json} from '../core/errors.ts';
 import type {Client, Service} from '../core/service.ts';
+import type {Calculator} from '../local/calculator.ts';
 import {openImporter} from '../local/import.ts';
 import {openLibrary} from '../local/library.ts';
 import type {Library} from '../local/library.ts';
 import type {Reader} from '../local/reader-process.ts';
 import {openUnfinished} from '../local/unfinished.ts';
 import {openWorkspace} from '../local/workspace.ts';
+import {THINGS} from '../things/index.ts';
+import type {Thing} from '../things/thing.ts';
 import type {Change} from './channel.ts';
 import {importMethods} from './importing.ts';
 import {method, project, readInput, text} from './local-method.ts';
@@ -19,17 +22,19 @@ import type {Def, Desk, Desktop} from './local-method.ts';
 import type {Log} from './log.ts';
 import type {Account} from './login.ts';
 import type {SettingsFile} from './settings.ts';
+import {thingMethods} from './things.ts';
 import {viewMethods} from './viewing.ts';
 
 const WAIT_MS = 10_000; // 关应用时，正在做的最多等这么久
 
-export type HostOptions = {dataDir: string; service: Service; settings: SettingsFile; account: Account; reader: Reader; desktop: Desktop;
-  log: Log; changed(change: Change): void; waitMs?: number};
+export type HostOptions = {dataDir: string; service: Service; settings: SettingsFile; account: Account; reader: Reader; calculator: Calculator;
+  things?: Thing<any, any>[]; desktop: Desktop; log: Log; changed(change: Change): void; waitMs?: number};
 
 const personName = z.string().trim().max(40, '名字太长，请写在 40 个字以内。');
 
 export type LocalMethod = 'getSettings' | 'setUp' | 'saveSettings' | 'chooseFolder' | 'bindFolder' | 'folderState' | 'chooseFiles'
-  | 'previewImport' | 'runImport' | 'unfinishedImports' | 'resumeImport' | 'readState' | 'searchPages' | 'readPages' | 'pageImage' | 'openOriginal' | 'loginState' | 'login' | 'logout';
+  | 'previewImport' | 'runImport' | 'unfinishedImports' | 'resumeImport' | 'readState' | 'searchPages' | 'readPages' | 'pageImage' | 'openOriginal'
+  | 'listThings' | 'openThing' | 'setThing' | 'runThing' | 'stopThing' | 'readThing' | 'exportThing' | 'loginState' | 'login' | 'logout';
 
 export type Host = {
   start(): void; // 上次已经写过名字、看过说明的，接着用
@@ -43,7 +48,7 @@ export type Host = {
 };
 
 export function openHost(options: HostOptions): Host {
-  const {service, settings, account, reader, desktop, log, changed, waitMs = WAIT_MS} = options;
+  const {service, settings, account, reader, calculator, things = THINGS, desktop, log, changed, waitMs = WAIT_MS} = options;
   const workspace = openWorkspace(options.dataDir);
   let desk: Desk | null = null;
 
@@ -132,6 +137,7 @@ export function openHost(options: HostOptions): Host {
 
     ...importing.methods,
     ...viewMethods({current, workspace, reader, desktop}),
+    ...thingMethods({dataDir: options.dataDir, current, workspace, calculator, things, desktop, changed}),
 
     loginState: method({}, () => account.state(), {early: true}),
     login: method({}, () => account.login().then(() => null), {early: true}),
@@ -173,6 +179,7 @@ export function openHost(options: HostOptions): Host {
     async close() {
       const steps: [string, () => unknown][] = [
         ['停下导入', () => desk?.importer.stop()], // 做完手上那份就停，没做的下次问用户
+        ['停下计算', () => atMost(calculator.close())], // 算到一半的不存，下次再算
         ['等正在做的', () => atMost(Promise.allSettled(running))],
         ['记下没导完的', () => noteLeft('关应用时')],
         ['关文字库', () => atMost(desk?.library.close() ?? Promise.resolve())],

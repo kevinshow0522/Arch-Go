@@ -8,21 +8,24 @@ type Setup = {约数: '算' | '不算'};
 type Found = {count: number; about: number};
 
 const places = (files: Files) => files.数!.map(file => file.path).join('、');
-// 文件里写着这些词，就照着出事
-const TROUBLE: Record<string, (files: Files) => unknown> = {
+type Trouble = Record<string, (files: Files) => unknown>;
+// 文件里写着这些词，就照着出事：上面的认的时候就出，下面的算的时候才出
+const ON_LOOK: Trouble = {
   慢: () => sleep(60_000),
+  看不懂: () => { throw new ApiError('invalid', '第 1 行看不懂，请改好再放进来。'); },
+};
+const ON_RUN: Trouble = {
   卡住: () => { for (;;); },
   没了: () => process.exit(1),
-  看不懂: () => { throw new ApiError('invalid', '第 1 行看不懂，请改好再放进来。'); },
   报错: files => { throw Object.assign(new Error(`打不开 ${places(files)}`), {code: 'EIO'}); },
   报错带位置: files => { throw new ApiError('invalid', `打不开 ${places(files)}。`); },
   带位置: files => places(files),
 };
 
-async function read(files: Files) {
+async function read(files: Files, trouble: Trouble) {
   const lines = (await Promise.all(files.数!.map(async file =>
     (await readFile(file.path, 'utf8')).split('\n').filter(Boolean).map(line => ({line, file}))))).flat();
-  const place = await TROUBLE[lines[0]?.line ?? '']?.(files);
+  const place = await trouble[lines[0]?.line ?? '']?.(files);
   const numbers = lines.map(({line, file}) => ({value: Number(line.replace('约', '')), about: line.startsWith('约'), file}));
   return {place, numbers};
 }
@@ -35,13 +38,13 @@ export const double: Thing<Setup, Found> = {
     {id: '备注', title: '备注', hint: '没有也行', extensions: ['.txt', '.md'], required: false},
   ],
   async look(files) {
-    const {numbers} = await read(files);
+    const {numbers} = await read(files, ON_LOOK);
     const about = numbers.filter(item => item.about).length;
     return {found: {count: numbers.length, about}, asks: about ? [{id: '约数', question: '写着“约”的算不算？', why: `有 ${about} 个数写着“约”。`,
       options: [{value: '算', label: '照算'}, {value: '不算', label: '跳过', hint: '结果里不列'}], suggested: '算'}] : []};
   },
   async run(files, {约数}) {
-    const {place, numbers} = await read(files);
+    const {place, numbers} = await read(files, ON_RUN);
     const used = numbers.filter(item => !item.about || 约数 === '算');
     const total = used.reduce((sum, item) => sum + item.value * 2, 0);
     return {

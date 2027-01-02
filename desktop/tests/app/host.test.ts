@@ -100,7 +100,8 @@ test('导入：选文件、看核对表、再导入；同名的要先选；核�
   assert.deepEqual(first.files.map((file: any) => [file.name, file.kind, file.from, 'path' in file]),
     [['说明.docx', '新的', '甲方', false], ['规划条件.pdf', '新的', '甲方', false]]);
   const results = await pc.local('runImport', {project_id, files: first.files.map(({id}: any) => ({id}))});
-  assert.deepEqual(results, first.files.map(({id, name}: any) => ({id, name, result: '已导入', reason: null})));
+  const materials = (await pc.call('listMaterials', {project_id})).map(({material_id, version}: any) => ({material_id, version}));
+  assert.deepEqual(results, first.files.map(({id, name}: any, i: number) => ({id, name, result: '已导入', reason: null, material: materials[i]})));
 
   const second = await pc.local('previewImport', {project_id, files: pc.drop(pc.source('说明.docx', '乙', '乙方'))});
   const [{id, kind, other_name}] = second.files;
@@ -362,7 +363,8 @@ test('手上那份太大，过了时限还没导完，后面还排着一批：�
   await until(() => pc.logged.some(line => /有 1 份放进了“项目资料”，还没有登记/.test(line)));
   assert.deepEqual([pc.files(), await pc.call('listMaterials', {project_id})], [['很大的.txt'], []]);
   const results = await pc.local('resumeImport', {project_id, go_on: true});
-  assert.deepEqual(results, [...names, '后一批.txt'].map(name => ({name, result: '已导入', reason: null})));
+  assert.deepEqual(results.map(({material, ...item}: any) => ({...item, version: material.version})),
+    [...names, '后一批.txt'].map(name => ({name, result: '已导入', reason: null, version: 1})));
   assert.deepEqual(pc.files(), [...names, '后一批.txt'].sort());
   assert.deepEqual((await pc.call('listMaterials', {project_id})).map((item: any) => item.version), [1, 1, 1, 1]);
   assert.deepEqual(await pc.local('unfinishedImports'), []);

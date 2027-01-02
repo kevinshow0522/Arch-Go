@@ -14,13 +14,14 @@ export type Desktop = {
   chooseFiles(what: '文件' | '文件夹'): Promise<string[]>;
   open(file: string): Promise<boolean>; // 用本机程序打开，返回打开了没有
   showInFolder(file: string): void;
+  saveFile(name: string): Promise<string | null>; // 问存在哪里，name 是建议的名字。返回选的位置，取消了是 null
 };
 
 export const text = z.string().trim().min(1);
 export const project = {project_id: text};
 
 export type Def = {input: z.ZodType; early: boolean; holds: boolean; run(input: any): Promise<unknown> | unknown};
-// early：还没写名字也能用。holds：做的时候开着用户的原文，关应用要等它
+// early：还没写名字也能用。holds：做的时候开着用户的原文，或者正在写东西，关应用要等它
 export const method = <T extends z.ZodRawShape>(shape: T, run: (input: z.infer<z.ZodObject<T, z.core.$strict>>) => Promise<unknown> | unknown,
   {early = false, holds = false} = {}): Def => ({input: z.strictObject(shape), run, early, holds});
 

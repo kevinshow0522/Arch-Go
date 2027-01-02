@@ -11,6 +11,7 @@ import type {Change} from '../../src/app/channel.ts';
 import {LoginError} from '../../src/app/openai-auth.ts';
 import {ApiError} from '../../src/core/errors.ts';
 import {METHODS} from '../../src/core/service.ts';
+import {aloneModules} from '../helpers.ts';
 import {computer} from './computer.ts';
 
 // 用户方法里，窗口特意用不了的
@@ -66,7 +67,7 @@ test('每个用户方法都定过窗口能不能用；能写的，做成以后�
 });
 
 test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径（选文件夹的结果除外）', async t => {
-  const pc = await computer(t);
+  const pc = await computer(t, {modules: aloneModules});
   const {project_id, screen, reader} = pc;
   // 每个本机方法都叫到，有做成的，也有做不成的
   const done = new Set<string>();
@@ -105,6 +106,24 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   await ask('bindFolder', {project_id, folder: '不完整'});
   await ask('folderState', {project_id});
 
+  // 单独做一件事，从开始到导出
+  const thing: any = (await ask('openThing', {module_id: 'k-double'}) as any).value;
+  const own = {project_id: thing.project_id};
+  const put: any = await ask('previewImport', {...own, files: pc.drop(pc.source('数.txt', '3\n约4'), pc.source('坏数.txt', '报错带位置'))});
+  const [good, bad]: any = (await ask('runImport', {...own, files: put.value.files.map(({id}: any) => ({id}))}) as any).value.map((item: any) => item.material);
+  await ask('listThings');
+  await ask('setThing', {...own, slots: {数: [bad]}});
+  await ask('runThing', own);
+  await ask('setThing', {...own, slots: {数: [good]}, answers: {约数: '算'}});
+  assert.deepEqual((await ask('runThing', own) as any).value, {version: 1});
+  await ask('stopThing', own);
+  await ask('readThing', own);
+  screen.saveTo = path.join(pc.dir, '没有的文件夹', '导出.xlsx');
+  await ask('exportThing', {...own, version: 1});
+  screen.saveTo = path.join(pc.outside, '导出.xlsx');
+  assert.deepEqual((await ask('exportThing', {...own, version: 1}) as any).value, {name: '导出.xlsx'});
+  for (const method of ['listAlone', 'readComputed', 'readResult', 'getStepHistory']) await pc.ask('call', method, {...own, step_id: 'D1', version: 1});
+
   // 意外的错：原文里有位置、令牌和资料内容
   const strange = () => Object.assign(new TypeError(`读 ${pc.folder}/规划条件.pdf 出错 access-secret 报错里的原文`), {path: pc.folder});
   reader.render = async () => { throw strange(); };
@@ -122,7 +141,8 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   await ask('openOriginal', one);
   await ask('previewImport', {project_id, files: pc.drop(...files)});
   const LOCAL = ['getSettings', 'setUp', 'saveSettings', 'chooseFolder', 'bindFolder', 'folderState', 'chooseFiles', 'previewImport', 'runImport',
-    'unfinishedImports', 'resumeImport', 'readState', 'searchPages', 'readPages', 'pageImage', 'openOriginal', 'loginState', 'login', 'logout'];
+    'unfinishedImports', 'resumeImport', 'readState', 'searchPages', 'readPages', 'pageImage', 'openOriginal', 'loginState', 'login', 'logout',
+    'listThings', 'openThing', 'setThing', 'runThing', 'stopThing', 'readThing', 'exportThing'];
   assert.deepEqual(LOCAL.filter(method => !done.has(method)), ['chooseFolder']);
 
   const shown = pc.answers.join('\n');

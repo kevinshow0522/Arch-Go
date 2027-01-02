@@ -13,15 +13,18 @@ import type {Desktop} from '../../src/app/local-method.ts';
 import type {Account} from '../../src/app/login.ts';
 import {openSettings} from '../../src/app/settings.ts';
 import type {Json} from '../../src/core/errors.ts';
+import type {ModuleSet} from '../../src/core/module-definition.ts';
 import type {Service} from '../../src/core/service.ts';
+import {startCalculator} from '../../src/local/calculator.ts';
 import {openWorkspace} from '../../src/local/workspace.ts';
-import {bench} from '../helpers.ts';
+import {double} from '../fixtures/things/double.ts';
+import {bench, fixtures} from '../helpers.ts';
 import {fakeReader} from '../local/desk.ts';
 
 type Fields = {[key: string]: Json};
 
-export async function computer(t: TestContext, {ready = true, ...options}: {ready?: boolean} & Partial<HostOptions> = {}) {
-  const f = await bench(t);
+export async function computer(t: TestContext, {ready = true, modules, ...options}: {ready?: boolean; modules?: ModuleSet} & Partial<HostOptions> = {}) {
+  const f = await bench(t, {modules});
   const dataDir = path.join(f.dir, '应用 数据');
   const folder = path.join(f.dir, '项目 甲');
   const outside = path.join(f.dir, '下载');
@@ -31,12 +34,14 @@ export async function computer(t: TestContext, {ready = true, ...options}: {read
   if (ready) settings.write({user_id: f.users.owner, notice_seen: true});
 
   const tokens: string[] = []; // 发出过的凭证，用来查有没有带给窗口
-  const screen = {folder: null as string | null, files: [] as string[], opened: [] as string[], shown: [] as string[], canOpen: true};
+  const screen = {folder: null as string | null, files: [] as string[], opened: [] as string[], shown: [] as string[], canOpen: true,
+    saveTo: null as string | null, suggested: [] as string[]}; // saveTo 是另存为时选的位置，null 是取消；suggested 是建议过的名字
   const desktop: Desktop = {
     chooseFolder: async () => screen.folder,
     chooseFiles: async () => screen.files,
     open: async file => screen.canOpen && screen.opened.push(file) > 0,
     showInFolder: file => { screen.shown.push(file); },
+    saveFile: async name => screen.suggested.push(name) ? screen.saveTo : null,
   };
   const account: Account = {
     state: async () => ({status: '已登录', models: [{slug: 'gpt-a', name: '甲模型'}], message: null}),
@@ -55,7 +60,9 @@ export async function computer(t: TestContext, {ready = true, ...options}: {read
       tokens.push(token);
       return token;
     }};
-    const host = openHost({dataDir, service, settings, account, reader, desktop, log, changed: changes.add, ...more});
+    // 会算的只有一件假的：翻一倍
+    const calculator = startCalculator({script: path.join(fixtures, 'things', 'child.ts'), onTrouble: trouble => log.error('没有算成', trouble)});
+    const host = openHost({dataDir, service, settings, account, reader, calculator, things: [double], desktop, log, changed: changes.add, ...more});
     f.closers.push({close: () => host.close()});
     host.start();
     return {host, channel: openChannel({host: () => host, changed: changes.add, log})};

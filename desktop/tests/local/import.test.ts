@@ -10,7 +10,7 @@ import {ApiError} from '../../src/core/errors.ts';
 import type {Client} from '../../src/core/service.ts';
 import {EXTRACT_VERSION} from '../../src/local/extract/index.ts';
 import {decide, openImporter} from '../../src/local/import.ts';
-import type {ImportItem} from '../../src/local/import.ts';
+import type {ImportItem, ImportResult} from '../../src/local/import.ts';
 import type {Preview} from '../../src/local/import-check.ts';
 import type {Library} from '../../src/local/library.ts';
 import {openUnfinished} from '../../src/local/unfinished.ts';
@@ -38,6 +38,25 @@ async function stage(t: TestContext) {
     settled: () => until(() => library.status().waiting === 0),
   };
 }
+
+// 只看说给人听的：叫什么、结果、原因
+const told = (results: ImportResult[]) => results.map(({material: _, ...item}) => item);
+
+test('说明导成了哪份资料的第几版；内容一样的说原来那份，没导入的没有', async t => {
+  const {d, run, runApart, runItems, check} = await stage(t);
+  const named = async (name: string) => (await d.list()).find(item => item.name === name)!.material_id;
+  const at = async (work: Promise<ImportResult[]>) => (await work).map(({material}) => material);
+  const first = d.source('说明.docx', '甲');
+  assert.deepEqual(await at(run(first)), [{material_id: await named('说明.docx'), version: 1}]);
+  assert.deepEqual(await at(run(d.source('说明.docx', '乙', '第二次'))), [{material_id: await named('说明.docx'), version: 2}]);
+  assert.deepEqual(await at(run(d.source('换了名字.docx', '乙'))), [{material_id: await named('说明.docx'), version: 2}]);
+  const [apart] = await runApart(d.source('说明.docx', '丙', '第三次'));
+  assert.deepEqual(apart!.material, {material_id: await named(apart!.name), version: 1});
+  const gone = d.source('没了.docx', '丁');
+  const items = await check([gone]);
+  rmSync(gone);
+  assert.deepEqual(await at(runItems(items)), [null]);
+});
 
 const brief = (files: Preview[]) => files.map(({name, from, kind, existing}) => [name, from, kind, existing]);
 
@@ -132,8 +151,8 @@ test('两个文件夹里各有一份不同的“说明.docx”：标“同名”
   const {d, preview, run, runApart, versions} = await stage(t);
   const [bid, contract] = [d.source('说明.docx', '招标说明', '招标'), d.source('说明.docx', '合同说明', '合同')];
   assert.deepEqual(brief((await preview(bid, contract)).files), [['说明.docx', '招标', '新的', null], ['说明.docx', '合同', '同名', '说明.docx']]);
-  assert.deepEqual(await run(bid), [{name: '说明.docx', result: '已导入', reason: null}]);
-  assert.deepEqual(await runApart(contract), [{name: '说明（合同）.docx', result: '已导入', reason: null}]);
+  assert.deepEqual(told(await run(bid)), [{name: '说明.docx', result: '已导入', reason: null}]);
+  assert.deepEqual(told(await runApart(contract)), [{name: '说明（合同）.docx', result: '已导入', reason: null}]);
   assert.deepEqual(d.files(), ['说明.docx', '说明（合同）.docx'].sort());
   assert.deepEqual(await versions(), {'说明.docx': 1, '说明（合同）.docx': 1});
 
@@ -166,7 +185,7 @@ test('核对以后，项目里又有了同名的：不自己当成新版，说�
   const [first, second] = [await check([ours]), await check([theirs])];
   assert.deepEqual([first[0]!.as, second[0]!.as], ['新的', '新的']);
   await runItems(first);
-  assert.deepEqual(await runItems(second), [{name: '说明.docx', result: '没导入',
+  assert.deepEqual(told(await runItems(second)), [{name: '说明.docx', result: '没导入',
     reason: '核对以后，项目里又有了同名的“说明.docx”。请重新选这份文件，再定它是新版还是另一份。'}]);
   assert.deepEqual([d.files(), await versions()], [['说明.docx'], {'说明.docx': 1}]);
   assert.deepEqual(brief((await preview(theirs)).files), [['说明.docx', '乙方', '同名', '说明.docx']]);
@@ -187,10 +206,10 @@ test('核对以后文件又改过：不导入，说明要再选一次', async t 
   const items = await check([file]);
   writeFileSync(file, '第二稿，长一些');
   const changed = {name: '说明.docx', result: '没导入', reason: '核对以后这份文件又改过。请重新选一次。'};
-  assert.deepEqual(await runItems(items), [changed]);
+  assert.deepEqual(told(await runItems(items)), [changed]);
   const again = await check([file]);
   utimesSync(file, new Date(), new Date(Date.now() + 5000)); // 大小没变，也看得出来
-  assert.deepEqual(await runItems(again), [changed]);
+  assert.deepEqual(told(await runItems(again)), [changed]);
   assert.deepEqual([d.files(), (await run(file))[0]!.result], [[], '已导入']);
 });
 
@@ -207,7 +226,7 @@ test('一次选了几份内容一样的：只导入一份', async t => {
   const {d, preview, run} = await stage(t);
   const same = [d.source('a.pdf', '停车', '甲'), d.source('a.pdf', '停车', '乙'), d.source('b.pdf', '停车', '甲')];
   assert.deepEqual((await preview(...same)).files.map(file => file.kind), ['新的', '已有', '已有']);
-  assert.deepEqual(await run(...same), [{name: 'a.pdf', result: '已导入', reason: null}, {name: 'a.pdf', result: '已有', reason: null},
+  assert.deepEqual(told(await run(...same)), [{name: 'a.pdf', result: '已导入', reason: null}, {name: 'a.pdf', result: '已有', reason: null},
     {name: 'b.pdf', result: '已有', reason: '内容和“a.pdf”一样'}]);
   assert.deepEqual([d.files(), d.count('material_versions')], [['a.pdf'], 1]);
 });
@@ -251,7 +270,7 @@ test('导入 20 个，第 7 个被别的程序占用：其余照常，列出这�
     return open(file, ...rest);
   });
   const results = await run(...files);
-  assert.deepEqual(results.filter(item => item.result !== '已导入'), [{name: '7.pdf', result: '没导入',
+  assert.deepEqual(told(results.filter(item => item.result !== '已导入')), [{name: '7.pdf', result: '没导入',
     reason: '文件没有处理成。请关掉正在使用它的程序，检查能不能读写，再试一次。'}]);
   assert.equal((await d.list()).length, 19);
   assert.equal(d.files()!.length, 19);
@@ -348,8 +367,8 @@ test('放不回登记的位置：算没导入，说明要放到哪里', async t 
   rmSync(folder, {recursive: true});
   writeFileSync(folder, '现在是一个文件');
   const [result] = await run(d.source('a.pdf', '停车'));
-  assert.deepEqual(result, {name: 'a.pdf', result: '没导入',
-    reason: '这份资料登记过，项目里的那份不见了或被改过，又放不回去。请自己把它放回项目文件夹的“项目资料/来函”里，名字用“a.pdf”。'});
+  assert.deepEqual(told([result!]), [{name: 'a.pdf', result: '没导入',
+    reason: '这份资料登记过，项目里的那份不见了或被改过，又放不回去。请自己把它放回项目文件夹的“项目资料/来函”里，名字用“a.pdf”。'}]);
   assert.deepEqual([d.files(), readFileSync(folder, 'utf8')], [['来函'], '现在是一个文件']);
 });
 
@@ -407,7 +426,7 @@ test('名字和文件夹名字都很长：“另一份”的名字缩短到能�
   const [{other_name}] = (await preview(other)).files as [Preview];
   assert.match(other_name, /^长+…长{12}（乙{8}）\.docx$/);
   assert.ok(Buffer.byteLength(other_name) <= 240);
-  assert.deepEqual(await runApart(other), [{name: other_name, result: '已导入', reason: null}]);
+  assert.deepEqual(told(await runApart(other)), [{name: other_name, result: '已导入', reason: null}]);
   assert.deepEqual(await versions(), {[long]: 1, [other_name]: 1});
   // 名字里省掉了字，认不准是不是同一份，再来就问用户
   writeFileSync(other, '二改过');
@@ -450,7 +469,7 @@ test('后缀写错、没读出来的：改对后缀再导入就按新的后缀�
   const right = d.source('规划条件.pdf', '停车位 300 个');
   const [file] = (await preview(right)).files;
   assert.deepEqual([file!.kind, file!.repair], ['已有', '原来的后缀读不出来，会按“.pdf”再读一次']);
-  assert.deepEqual(await run(right), [{name: '规划条件.pdf', result: '已有', reason: '内容和“规划条件.dwg”一样'}]);
+  assert.deepEqual(told(await run(right)), [{name: '规划条件.pdf', result: '已有', reason: '内容和“规划条件.dwg”一样'}]);
   await settled();
   const [after] = await d.list();
   assert.deepEqual([after.material_id, after.name, after.version, after.versions.length], [before.material_id, '规划条件.dwg', 1, 1]);
@@ -516,7 +535,7 @@ test('关应用时做完手上这份就停；重开后不自己接着导，说�
   const queued = [closing.runImport(d.project_id, items), closing.runImport(d.project_id, await check([d.source('后一批.pdf', '后一批')]))];
   const [first, second] = await Promise.all(queued);
   assert.deepEqual(first!.map(item => item.reason), [null, null, rest, rest, rest, rest]);
-  assert.deepEqual(second, [{name: '后一批.pdf', result: '没导入', reason: rest}]);
+  assert.deepEqual(told(second), [{name: '后一批.pdf', result: '没导入', reason: rest}]);
   assert.deepEqual([d.files(), await closing.left()], [['1.pdf', '2.pdf'], 5]);
 
   const again = importer();
@@ -570,7 +589,7 @@ test('放进去以后应用没了，用户看到项目资料里有，就把原�
   const again = importer();
   await again.tidyUp();
   assert.deepEqual(d.files(), ['说明.docx']);
-  assert.deepEqual(await again.resumeImport(d.project_id, true), [{name: '说明.docx', result: '已导入', reason: null}]);
+  assert.deepEqual(told(await again.resumeImport(d.project_id, true)), [{name: '说明.docx', result: '已导入', reason: null}]);
   const [{name, version, rel_path, sha256, material_id}] = await d.list();
   assert.deepEqual([name, version, rel_path, sha256], ['说明.docx', 1, '项目资料/说明.docx', hash('停车')]);
   assert.equal(library.origin(d.project_id, material_id), path.dirname(file), '还记得是从哪个文件夹来的');
@@ -589,7 +608,7 @@ test('放进去以前应用没了，用户自己把原来的挪进项目资料�
     assert.deepEqual(d.files(), ['a.pdf']);
     notes.length = 0;
     const results = await again.resumeImport(d.project_id, goOn);
-    assert.deepEqual(results, goOn ? [{name: 'a.pdf', result: '已导入', reason: null}] : []);
+    assert.deepEqual(told(results), goOn ? [{name: 'a.pdf', result: '已导入', reason: null}] : []);
     assert.deepEqual([d.files(), await versions()], [['a.pdf'], goOn ? {'a.pdf': 1} : {}]);
     assert.equal(readFileSync(path.join(d.materials, 'a.pdf'), 'utf8'), '停车');
     assert.deepEqual(notes, goOn ? [] : ['有 1 份放进了“项目资料”，还没有登记']);
@@ -642,7 +661,7 @@ test('放进去以后应用没了，用户又导入了更新的一版：接着�
     const files = d.files()!;
     writeFileSync(plan, '第三稿');
     await run(plan);
-    assert.deepEqual(await importer().resumeImport(d.project_id, true), [{name: '计划.docx', result: '没导入', reason: NEWER}]);
+    assert.deepEqual(told(await importer().resumeImport(d.project_id, true)), [{name: '计划.docx', result: '没导入', reason: NEWER}]);
     assert.deepEqual(await history(d, ...texts), first ? ['第一稿', '第三稿'] : ['第三稿']);
     assert.ok(files.every(name => d.files()!.includes(name)));
     assert.deepEqual(notes, ['有 1 份放进了“项目资料”，还没有登记']);
@@ -659,7 +678,7 @@ test('登记以后、记下以前应用没了，用户又导入了更新的一�
   await dieAt(s, await check([plan]), 1, true);
   writeFileSync(plan, '第三稿');
   await run(plan);
-  assert.deepEqual(await importer().resumeImport(d.project_id, true), [{name: '计划.docx', result: '已有', reason: null}]);
+  assert.deepEqual(told(await importer().resumeImport(d.project_id, true)), [{name: '计划.docx', result: '已有', reason: null}]);
   assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿'), ['第一稿', '第二稿', '第三稿']);
 
   // 另存的那份也一样，不会再另存一份
@@ -695,7 +714,7 @@ test('放进去以后应用没了，用户又导入了名字像是另存的那�
   const {d, importer, check, run, versions} = s;
   await dieAt(s, await check([d.source('计划.docx', '计划', '甲方')]), 1);
   await run(d.source('计划（甲方）.docx', '别的事', '甲方'));
-  assert.deepEqual(await importer().resumeImport(d.project_id, true), [{name: '计划.docx', result: '已导入', reason: null}]);
+  assert.deepEqual(told(await importer().resumeImport(d.project_id, true)), [{name: '计划.docx', result: '已导入', reason: null}]);
   assert.deepEqual(await versions(), {'计划（甲方）.docx': 1, '计划.docx': 1});
 });
 
@@ -717,7 +736,7 @@ test('还没轮到的新版，关应用以后用户从别的文件夹导入了�
       await stuck.promise;
     } else await dieAt(s, [...other, ...plan], 1);
     await run(d.source('计划.docx', '第三稿', '下载'));
-    assert.deepEqual(await importer().resumeImport(d.project_id, true),
+    assert.deepEqual(told(await importer().resumeImport(d.project_id, true)),
       [{name: '别的.pdf', result: '已导入', reason: null}, {name: '计划.docx', result: '没导入', reason: NEWER}]);
     assert.deepEqual(await history(d, '第一稿', '第二稿', '第三稿'), ['第一稿', '第三稿']);
   }
@@ -860,7 +879,7 @@ test('不接着导：清单扔掉；接着导时原来的文件不见了、改�
   writeFileSync(files[1]!, '改过了');
   const again = importer();
   assert.deepEqual(await again.resumeImport('别的项目', true), []);
-  assert.deepEqual(await again.resumeImport(d.project_id, true), [
+  assert.deepEqual(told(await again.resumeImport(d.project_id, true)), [
     {name: '1.pdf', result: '没导入', reason: '没有导入：找不到这个文件。'},
     {name: '2.pdf', result: '没导入', reason: '核对以后这份文件又改过。请重新选一次。'},
     {name: '3.pdf', result: '已导入', reason: null}]);

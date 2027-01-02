@@ -7,6 +7,7 @@ import type {IpcMainEvent, IpcMainInvokeEvent, OpenDialogOptions} from 'electron
 import {ApiError} from '../core/errors.ts';
 import {loadModules} from '../core/module-definition.ts';
 import {openService} from '../core/service.ts';
+import {startCalculator} from '../local/calculator.ts';
 import {startReader} from '../local/reader-process.ts';
 import type {ReaderChild} from '../local/reader-process.ts';
 import {gatherChanges, openChannel} from './channel.ts';
@@ -66,15 +67,16 @@ function lockDown(): void {
   session.defaultSession.setSpellCheckerLanguages([]); // 不用拼写检查；不写这句，一打开就去谷歌下载词典
 }
 
-function startReaderChild(script: string): ReaderChild {
-  const child = utilityProcess.fork(script, [], {stdio: 'ignore', serviceName: 'KI Arch 读文件'});
+// serviceName 是任务管理器里显示的名字
+const startAs = (serviceName: string) => (script: string): ReaderChild => {
+  const child = utilityProcess.fork(script, [], {stdio: 'ignore', serviceName});
   return {
     send: message => child.postMessage(message),
     onMessage: listener => { child.on('message', listener); },
     onExit: listener => { child.once('exit', listener); },
     kill: () => { child.kill(); },
   };
-}
+};
 
 protocol.registerSchemesAsPrivileged([{scheme: 'app', privileges: {standard: true, secure: true}}]);
 
@@ -121,6 +123,10 @@ const desktop: Desktop = {
   chooseFiles: what => choose({title: `选要导入的${what}`, buttonLabel: '选好了', properties: [what === '文件' ? 'openFile' : 'openDirectory', 'multiSelections']}),
   open: async file => await shell.openPath(file) === '',
   showInFolder: file => shell.showItemInFolder(file),
+  async saveFile(name) {
+    const {canceled, filePath} = await dialog.showSaveDialog(window!, {title: '导出表格', defaultPath: name, filters: [{name: 'Excel 表格', extensions: ['xlsx']}]});
+    return canceled || !filePath ? null : filePath;
+  },
 };
 
 function openHostHere(): Host {
@@ -133,8 +139,10 @@ function openHostHere(): Host {
       encrypt: text => safeStorage.encryptStringAsync(text),
       decrypt: data => safeStorage.decryptStringAsync(Buffer.from(data)),
     }});
-  const reader = startReader({script: path.join(DIST, 'reader.js'), pdfData: path.join(DIST, 'pdf'), start: startReaderChild});
-  return openHost({dataDir, service, settings, account, reader, desktop, log, changed: changes.add});
+  const reader = startReader({script: path.join(DIST, 'reader.js'), pdfData: path.join(DIST, 'pdf'), start: startAs('KI Arch 读文件')});
+  const calculator = startCalculator({script: path.join(DIST, 'things.js'), start: startAs('KI Arch 计算'),
+    onTrouble: trouble => log.error('没有算成', trouble)});
+  return openHost({dataDir, service, settings, account, reader, calculator, desktop, log, changed: changes.add});
 }
 
 function lastSize(): Settings['window'] {

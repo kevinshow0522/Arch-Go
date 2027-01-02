@@ -81,6 +81,23 @@ test('打包好的计算进程在 Electron 里开得起来', async t => {
   assert.deepEqual(answers.map(({type, id}) => [type, id]), [['ready', undefined], ['failed', 7]]);
 });
 
+test('十个板块都在；还没接入的事开不了', async t => {
+  const {dataDir} = await usedBefore(t);
+  const {page} = await openApp(t, dataDir);
+  const boards = await done(page, 'local', 'listThings');
+  assert.deepEqual(boards.map((item: any) => item.name),
+    ['项目管理', '资料库', '甲方沟通', '前期研究', '城市更新', '建筑设计', '室内设计', '设计表达', '设计校审', '经营管理']);
+  const listed = boards.flatMap((item: any) => item.things);
+  const known = new Map((await done(page, 'call', 'listModules')).map((item: any) => [item.id, item.gives]));
+  for (const {module_id, gives} of listed.filter((item: any) => item.module_id)) assert.equal(gives, known.get(module_id), '模块打包时带上了');
+  for (const {module_id, ready} of listed) {
+    if (ready) continue;
+    const reply = await ask(page, 'local', 'openThing', {module_id: module_id ?? '没有'});
+    assert.equal(reply.error.code, 'blocked');
+  }
+  assert.deepEqual(await done(page, 'call', 'listAlone'), []);
+});
+
 test('不下载；页面不让关也照样关', async t => {
   const {dir, dataDir} = await usedBefore(t);
   const {app, page} = await openApp(t, dataDir);

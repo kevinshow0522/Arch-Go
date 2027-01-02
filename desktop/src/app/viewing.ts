@@ -6,6 +6,8 @@ import type {Reader} from '../local/reader-process.ts';
 import type {Workspace} from '../local/workspace.ts';
 import {method, project, text} from './local-method.ts';
 import type {Desk, Desktop} from './local-method.ts';
+import {originals} from './originals.ts';
+import type {File} from './originals.ts';
 
 const MAX_SIDE = 2048; // 页面图长边的像素
 const MAX_TEXT = 200_000; // 一次最多给窗口多少字：一张大工作表是一页，可能有几百万字
@@ -15,32 +17,18 @@ const OPENABLE = new Set(['.pdf', '.doc', '.docx', '.docm', '.xls', '.xlsx', '.x
   '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.psd', '.ai', '.dwg', '.dxf', '.dwf', '.skp', '.3dm', '.rvt',
   '.rfa', '.ifc', '.mp4', '.mov']);
 
-type File = {material_id: string; version: number; name: string; sha256: string; rel_path: string};
-
 const onePage = {...project, material_id: text, version: z.int().positive()};
 const plainly = ({material_id, version, name}: File) => ({material_id, version, name});
 const noStop = (message: string) => message.replace(/。$/, '');
 
 export function viewMethods({current, workspace, reader, desktop}:
   {current: () => Desk; workspace: Workspace; reader: Reader; desktop: Desktop}) {
-  async function filesIn(project_id: string): Promise<File[][]> {
-    const materials = await current().client.call('listMaterials', {project_id}) as any[];
-    return materials.map(({material_id, versions}) => versions.map(({version, name, sha256, rel_path}: File) =>
-      ({material_id, version, name, sha256, rel_path})));
-  }
+  const {filesIn, original} = originals({current, workspace});
 
   async function fileOf({project_id, material_id, version}: {project_id: string; material_id: string; version: number}): Promise<File> {
     const file = (await filesIn(project_id)).flat().find(item => item.material_id === material_id && item.version === version);
     if (!file) throw new ApiError('not_found', '这个项目里没有这份资料，或者没有这一版。');
     return file;
-  }
-
-  // 项目文件夹里的原文，核对过和登记的一样
-  async function original(project_id: string, {rel_path, sha256}: File): Promise<string> {
-    const found = await workspace.locate(project_id, rel_path, sha256);
-    if (found.path !== null) return found.path;
-    throw found.state === '找不到' ? new ApiError('not_found', '项目文件夹里找不到这份文件，请重新导入。')
-      : new ApiError('changed', '项目文件夹里的这份文件被改过，和登记的不一样，请重新导入原来的那份。');
   }
 
   function whyNotSearched(project_id: string, {sha256}: File): string {

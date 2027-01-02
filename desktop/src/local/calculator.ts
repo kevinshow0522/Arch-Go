@@ -10,7 +10,7 @@ import type {Ending, ReaderOptions} from './reader-process.ts';
 const WORK_MS = 5 * 60_000;
 
 type Choices = Record<string, Json>;
-// stop 是中途不要了，报的错带着 details.stopped
+// stop 是中途不要了，报的错是 stopped()
 export type Calculator = {
   look(module_id: string, files: Files, setup: Choices, stop?: AbortSignal): Promise<{found: any; asks: Ask[]}>;
   run(module_id: string, files: Files, setup: Choices, stop?: AbortSignal): Promise<Run>;
@@ -27,6 +27,8 @@ const WHY: Record<Ending, string> = {
   关了: '计算的程序已经关了。',
   停了: '已经停下，这次没有存结果。',
 };
+// 中途不要了，窗口看 details.stopped 就知道不用当成出错
+export const stopped = () => new ApiError('blocked', WHY.停了, {stopped: true});
 
 export function startCalculator({script, start = startChild, timeoutMs = WORK_MS, idleMs, onTrouble}: CalculatorOptions = {}): Calculator {
   const file = script ?? fileURLToPath(new URL('../things/child.ts', import.meta.url));
@@ -34,7 +36,7 @@ export function startCalculator({script, start = startChild, timeoutMs = WORK_MS
   let lastId = 0;
 
   const ask = (type: 'look' | 'run') => (module_id: string, files: Files, setup: Choices, stop?: AbortSignal) => new Promise<any>((resolve, reject) => {
-    const end = (why: Ending) => reject(new ApiError('blocked', WHY[why], why === '停了' ? {stopped: true} : null));
+    const end = (why: Ending) => reject(why === '停了' ? stopped() : new ApiError('blocked', WHY[why]));
     if (stop?.aborted) return end('停了');
     const cancel = lane.add({request: {type, id: ++lastId, module_id, files, setup} satisfies Request, timeoutMs, end,
       answer(message) {

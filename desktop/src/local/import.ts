@@ -15,7 +15,8 @@ const HAND_OVER_MS = 2000; // 导入时隔这么久交一批去读。一份一�
 
 // 看过核对表以后定下来的。existing 是核对时看到的那份，“新版”只能是它的新版
 export type ImportItem = Pick<Preview, 'path' | 'size' | 'modified' | 'existing'> & {as: '新的' | '新版' | '另一份'};
-export type ImportResult = {name: string; result: '已导入' | '已有' | '没导入'; reason: string | null};
+// material 是导成了哪份资料的第几版，没导入的是 null
+export type ImportResult = {name: string; result: '已导入' | '已有' | '没导入'; reason: string | null; material: {material_id: string; version: number} | null};
 
 // 用户没选的，照核对时标的：只有标了“新版”的才当新版
 export const decide = ({path, size, modified, existing, kind}: Preview, choice?: '新版' | '另一份'): ImportItem =>
@@ -49,7 +50,7 @@ export function openImporter({workspace, client, library, unfinished, note}:
       same.folder = file.folder;
     }
     toRead.push({item: {project_id: projectId, material_id, version}, name: file.name});
-    return {name: file.name, result: '已有', reason: same.key === sameName(file.name) ? null : `内容和“${same.name}”一样`};
+    return {name: file.name, result: '已有', reason: same.key === sameName(file.name) ? null : `内容和“${same.name}”一样`, material: {material_id, version}};
   }
 
   // 存进去叫什么。核对以后又有了同名的，是新版还是另一份要重新问，不替用户定
@@ -98,7 +99,8 @@ export function openImporter({workspace, client, library, unfinished, note}:
     const before = placed && named(known, placed.name);
     // 上次登记过了，只是没来得及记下，后来又有了更新的：已经做完，再登记一次就成了最新的
     if (before && before.registered!.version > placed.version + 1 && isAdded(before, placed)) {
-      return {name: path.basename(item.path), result: '已有', reason: null};
+      return {name: path.basename(item.path), result: '已有', reason: null,
+        material: {material_id: before.registered!.material_id, version: placed.version + 1}};
     }
 
     const file = await pickPlaced(projectId, item, placed) ?? await pick(item);
@@ -121,7 +123,7 @@ export function openImporter({workspace, client, library, unfinished, note}:
     const at = known.findIndex(item => item.registered!.material_id === material_id);
     if (at < 0) known.push(entry);
     else known[at] = entry;
-    return {name, result: duplicate ? '已有' : '已导入', reason: null};
+    return {name, result: duplicate ? '已有' : '已导入', reason: null, material: {material_id, version}};
   }
 
   const batches = new Set<Batch>(); // 上次留下的，和这次还没有结果的
@@ -165,7 +167,7 @@ export function openImporter({workspace, client, library, unfinished, note}:
     const handOver = () => { for (const {item, name} of toRead.splice(0)) library.enqueue(item, name); };
     let at = Date.now();
     for (const [index, {path: source}] of [...left]) {
-      const failed = (reason: string) => results.push({name: path.basename(source), result: '没导入', reason});
+      const failed = (reason: string) => results.push({name: path.basename(source), result: '没导入', reason, material: null});
       if (stopped) {
         failed('应用正在关闭，这份还没有导入。');
         continue;
