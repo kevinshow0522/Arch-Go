@@ -125,6 +125,38 @@ test('一时被占着，过一会儿就好了的，照样导出', async t => {
   assert.ok(existsSync(file));
 });
 
+test('没有原来那份、或者不是被占着的，不说 Excel 的事，说真的原因', async t => {
+  const {dir} = tempDir(t);
+  const [fresh, old] = [path.join(dir, '新的.xlsx'), path.join(dir, '原来的.xlsx')];
+  writeFileSync(old, '原来的');
+  for (const [file, code, message] of [[fresh, 'EPERM', /没有导出/], [old, 'EIO', /没有导出/], [old, 'ENOSPC', /硬盘满了/], [old, 'ENOENT', /没有导出/]] as const) {
+    const rename = t.mock.method(fs, 'rename', async () => { throw busy(code); });
+    await assert.rejects(writeXlsx(file, [sheet([])]), (error: ApiError) => {
+      assert.equal(error.code, 'blocked');
+      assert.match(error.message, message);
+      assert.doesNotMatch(error.message, /Excel|[a-z\\/]{3,}/i);
+      return true;
+    });
+    rename.mock.restore();
+  }
+  assert.deepEqual([readdirSync(dir), readFileSync(old, 'utf8')], [['原来的.xlsx'], '原来的']);
+});
+
+test('改名以前，内容先真的写进硬盘：刚换掉就断电，也不会两份都没了', async t => {
+  const steps: unknown[] = [];
+  const {writeFile, rename} = fs;
+  t.mock.method(fs, 'writeFile', (...args: Parameters<typeof writeFile>) => {
+    steps.push(args[2]);
+    return writeFile(...args);
+  });
+  t.mock.method(fs, 'rename', (...args: Parameters<typeof rename>) => {
+    steps.push('改名');
+    return rename(...args);
+  });
+  await writeXlsx(path.join(tempDir(t).dir, '导出.xlsx'), [sheet([])]);
+  assert.deepEqual(steps, [{flag: 'wx', flush: true}, '改名']);
+});
+
 test('文件夹不在了、不让写、硬盘满了：说明原因，不带路径', async t => {
   const {dir} = tempDir(t);
   for (const [code, message] of [['ENOENT', /文件夹/], ['EACCES', /文件夹/], ['ENOSPC', /满了/]] as const) {
@@ -140,7 +172,7 @@ test('文件夹不在了、不让写、硬盘满了：说明原因，不带路�
   assert.deepEqual(readdirSync(dir), []);
   const folder = path.join(dir, '占着名字的文件夹.xlsx');
   mkdirSync(path.join(folder, '里面'), {recursive: true});
-  await assert.rejects(writeXlsx(folder, [sheet([])]), {name: 'ApiError', code: 'blocked'});
+  await assert.rejects(writeXlsx(folder, [sheet([])]), {name: 'ApiError', code: 'blocked', message: /^没有导出/}); // 在 Windows 上报的是 EPERM，也不是 Excel 占着
   assert.deepEqual(readdirSync(dir), ['占着名字的文件夹.xlsx']);
 });
 

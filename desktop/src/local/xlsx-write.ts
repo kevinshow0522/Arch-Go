@@ -126,23 +126,29 @@ function pack(sheets: Sheet[]): Uint8Array {
   return zipSync(Object.fromEntries(Object.entries(parts).map(([name, xml]) => [name, strToU8(xml)])));
 }
 
+const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? '';
+const isFile = (file: string) => fs.stat(file).then(stat => stat.isFile(), () => false);
+const notExported = (error: unknown, why: string) =>
+  new ApiError('blocked', codeOf(error) === 'ENOSPC' ? '硬盘满了，没有导出。请清出一点空间，或者换个地方存。' : why);
+
 // 先写在旁边再改名：写到一半出了事，原来那份还是好的
 export async function writeXlsx(file: string, sheets: Sheet[]): Promise<void> {
   const data = pack(sheets);
   const temp = path.join(path.dirname(file), `导出中-${randomUUID()}.tmp`);
   try {
-    await fs.writeFile(temp, data, {flag: 'wx'});
+    await fs.writeFile(temp, data, {flag: 'wx', flush: true});
   } catch (error) {
     await discard(temp);
-    throw new ApiError('blocked', (error as NodeJS.ErrnoException).code === 'ENOSPC'
-      ? '硬盘满了，没有导出。请清出一点空间，或者换个地方存。'
-      : '这个文件夹里写不进东西，没有导出。请换个地方存。');
+    throw notExported(error, '这个文件夹里写不进东西，没有导出。请换个地方存。');
   }
   try {
     await patiently(() => fs.rename(temp, file));
-  } catch {
+  } catch (error) {
     await discard(temp);
-    throw new ApiError('blocked', '原来的那份换不掉：它可能正在 Excel 里打开着，或者设成了只读。请关掉它再导出，或者换个名字存。原来那份没有动。');
+    const held = ['EBUSY', 'EPERM', 'EACCES'].includes(codeOf(error)) && await isFile(file);
+    throw notExported(error, held
+      ? '原来的那份换不掉：它可能正在 Excel 里打开着，或者设成了只读。请关掉它再导出，或者换个名字存。原来那份没有动。'
+      : '没有导出：表格写好了，但是放不到选的位置。请换个名字，或者换个地方存。');
   }
 }
 
