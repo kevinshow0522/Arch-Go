@@ -622,7 +622,7 @@ test('放进去没登记的是新版、是另一份、是项目资料里本来�
     [files, ['项目资料/计划 (2).docx', '项目资料/计划（乙方）.docx', '项目资料/照片.jpg'].sort()]);
 });
 
-const NEWER = '关应用以后，这份资料又有了新的一版，所以没有再导。需要的话请重新选一次。';
+const NEWER = '这份资料现在的最新版，和开始导入时的不一样了，所以没有再导。请看一下哪一份更新，需要的话重新选一次。';
 
 // 一份资料每一版的内容
 const history = async (d: Awaited<ReturnType<typeof stage>>['d'], ...texts: string[]) => {

@@ -108,7 +108,7 @@ export function openImporter({workspace, client, library, unfinished, note}:
     const name = placed?.name ?? nameOf(file, item, known);
     const target = named(known, name);
     if (batch.resumed && target && hasNewer(batch, target)) {
-      throw new ApiError('changed', '关应用以后，这份资料又有了新的一版，所以没有再导。需要的话请重新选一次。');
+      throw new ApiError('changed', '这份资料现在的最新版，和开始导入时的不一样了，所以没有再导。请看一下哪一份更新，需要的话重新选一次。');
     }
     const copied = await workspace.importFile(projectId, file.path, name, copyingTo(name));
     const {material_id, version, duplicate} = await client.call('registerMaterial',
