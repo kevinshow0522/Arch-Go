@@ -436,7 +436,7 @@ test('版本表不能改也不能删', async t => {
   const rows: Record<string, string> = {
     material_versions: `'${material}', 1, '${sha}', '甲.pdf', '项目资料/甲.pdf', '${user}', '${at}'`,
     result_versions: `'${task}', 1, '${run}', 'gpt', '{}', '[]', '[]', '${user}', '${at}', NULL, NULL`,
-    computed_views: `'${task}', 1, '{}'`,
+    computed_views: `'${task}', 1, '一句结论', '{}'`,
     basis_acks: `'${task}', 1, 'material:甲', '${sha}', '看过', '${user}', '${at}'`,
     run_notes: `'${note}', '${run}', '${task}', 'progress', '{}', '${user}', '${at}'`,
     step_drops: `'${note}', '${task}', 0, '不用做', '${user}', '${at}'`,

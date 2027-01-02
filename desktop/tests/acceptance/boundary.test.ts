@@ -44,7 +44,7 @@ async function stage(t: TestContext) {
   const {run_id} = work;
   // 一件单独做的，软件已经算过一版
   const {project_id: thing} = await send(f.owner, 'startAlone', {module_id: 'k-double', name: '翻一倍'});
-  const compute = (expected_version: number) => ({project_id: thing, step_id: 'D1', expected_version, used: [], view: null,
+  const compute = (expected_version: number) => ({project_id: thing, step_id: 'D1', expected_version, used: [], headline: '翻倍了', view: null,
     engine: {name: '翻一倍', version: '1', setup: null}, result: {...resultOf('T4'), data: {tables: {结果: {columns: ['原来', '翻倍'], rows: []}}}}});
   await send(f.owner, 'saveComputed', compute(0));
   // 每个用户方法一份负责人能做成的输入

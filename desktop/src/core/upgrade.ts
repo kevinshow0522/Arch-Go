@@ -78,8 +78,8 @@ ${appendOnly(['project_events', 'read_log'])}
   {
     // projects.use：是项目、单独做的一件事，还是资料库。以前的都是项目。资料库一人一个
     // result_versions.computed_by：软件算出来的，记哪个算法、第几版、当时选的设置，写成 {name, version, setup}。别的都是空的
-    // computed_views：软件算出来的这一版要画的图、要显示的内容，不算成果正文
-    // alone_setups：单独做的一件事，现在放了什么、答了什么，还没算的也在
+    // computed_views：软件算出来的这一版，整句的结论（标题可能截短了），和要画的图、要显示的内容，不算成果正文
+    // alone_setups：单独做的一件事，现在放了什么、答了什么，还没算的也在。每个回答带着当时放的是哪几份
     to: 7,
     sql: `
 ALTER TABLE projects ADD COLUMN use TEXT NOT NULL DEFAULT '项目' CHECK (use IN ('项目', '单独做', '资料库'));
@@ -89,6 +89,7 @@ ALTER TABLE result_versions ADD COLUMN computed_by TEXT CHECK (computed_by IS NU
 CREATE TABLE computed_views (
   task_id TEXT NOT NULL,
   version INTEGER NOT NULL,
+  headline TEXT NOT NULL,
   view TEXT NOT NULL CHECK (json_valid(view)),
   PRIMARY KEY (task_id, version),
   FOREIGN KEY (task_id, version) REFERENCES result_versions (task_id, version)

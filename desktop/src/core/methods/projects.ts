@@ -80,11 +80,10 @@ function carriedFrom(ctx: Read, projectId: string) {
 }
 
 export type Use = '项目' | '单独做' | '资料库';
-type NewProject = {name: string; definition: ResolvedDef; use: Use; parent_id?: string | null};
+type NewProject = {id?: string; name: string; definition: ResolvedDef; use: Use; parent_id?: string | null};
 
 // 定义整份存下来，以后只读这一份：模块升级不影响已有的项目。建的人是负责人
-export function addProject({db, actor, now}: Ctx, {name, definition, use, parent_id = null}: NewProject): string {
-  const id = randomUUID();
+export function addProject({db, actor, now}: Ctx, {id = randomUUID(), name, definition, use, parent_id = null}: NewProject): string {
   db.prepare(`INSERT INTO projects (id, name, module_id, type_id, definition, parent_id, created_by, created_at, use)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(id, name, definition.id, definition.type_id, JSON.stringify(definition), parent_id, actor.user_id, now.toISOString(), use);
@@ -164,6 +163,8 @@ export const projectMethods: MethodDef[] = [
     projectOf: (_, input) => input.project_id,
     run(ctx, {project_id, user_id, role}) {
       const {db} = ctx;
+      const {use} = db.prepare('SELECT use FROM projects WHERE id = ?').get(project_id)!;
+      if (use !== '项目') throw new ApiError('invalid', `${use === '资料库' ? use : '单独做的事'}现在只有自己能看，不能加人。`);
       const user = db.prepare('SELECT name FROM users WHERE id = ?').get(user_id);
       if (!user) throw new ApiError('not_found', '没有这个用户。');
       const before = roleIn(db, project_id, user_id);

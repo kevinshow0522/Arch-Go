@@ -1,5 +1,6 @@
 // 单独做一件事：不建项目，自己做自己的；软件算的结果存成一版一版
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import type {TestContext} from 'node:test';
 import type {Client} from '../../src/core/service.ts';
@@ -26,7 +27,7 @@ async function alone(t: TestContext) {
     },
     compute: (project_id: string, o: Fields = {}, client: Client = f.owner) => send(client, 'saveComputed', {
       project_id, step_id: 'D1', expected_version: 0, result: doubled(3), used: [], view: {n: 3},
-      engine: {name: '翻一倍', version: '1', setup: {answers: {}}}, ...o}),
+      headline: '翻倍是 6', engine: {name: '翻一倍', version: '1', setup: {choices: []}}, ...o}),
   };
 }
 
@@ -105,11 +106,11 @@ test('同一件事做第二遍：存成第 2 版，第 1 版照样能看，设�
 
   // 两边同时算：后存的那边要先看过新的一版
   await rejects(f.compute(project_id), 'changed');
-  await f.compute(project_id, {expected_version: 1, result: doubled(5, source), used: [renewed], view: {n: 5},
+  await f.compute(project_id, {expected_version: 1, result: doubled(5, source), used: [renewed], view: {n: 5}, headline: '翻倍是 10，比上次多 4',
     engine: {name: '翻一倍', version: '2', setup: setup(3)}});
   const read = (version: number) => call(f.owner, 'readComputed', {project_id, step_id: 'D1', version});
-  assert.deepEqual(await read(1), {engine: {name: '翻一倍', version: '1'}, setup: setup(2), view: {n: 3}});
-  assert.deepEqual(await read(2), {engine: {name: '翻一倍', version: '2'}, setup: setup(3), view: {n: 5}});
+  assert.deepEqual(await read(1), {engine: {name: '翻一倍', version: '1'}, setup: setup(2), headline: '翻倍是 6', view: {n: 3}});
+  assert.deepEqual(await read(2), {engine: {name: '翻一倍', version: '2'}, setup: setup(3), headline: '翻倍是 10，比上次多 4', view: {n: 5}});
   const [first, latest] = [await call(f.owner, 'readResult', {project_id, step_id: 'D1', version: 1}), await call(f.owner, 'readResult', {project_id, step_id: 'D1'})];
   assert.deepEqual([first.result.title, latest.result.title, latest.version, latest.submitted_version, latest.stale], ['翻倍是 6', '翻倍是 10', 2, 2, []]);
   assert.deepEqual(latest.basis.map((item: any) => [item.name, item.version]), [['数.txt', 2]]);
@@ -138,7 +139,7 @@ test('结果记着哪个算法的哪一版；记录里写“软件算出第 1 �
   await f.compute(project_id);
   const step = {project_id, step_id: 'D1'};
   assert.deepEqual(JSON.parse(String(f.db.prepare('SELECT computed_by FROM result_versions').get()!.computed_by)),
-    {name: '翻一倍', version: '1', setup: {answers: {}}});
+    {name: '翻一倍', version: '1', setup: {choices: []}});
   assert.deepEqual((await call(f.owner, 'readResult', step)).computed_by, {name: '翻一倍', version: '1'});
   assert.deepEqual(await call(f.owner, 'getStepHistory', step),
     [{at: f.at(0).toISOString(), by_name: '赵甲', kind: '软件计算', text: '软件算出第 1 版', version: 1}]);
@@ -166,7 +167,7 @@ test('算出来的不标可信度，更不能有 ✔；缺了必有的表、图�
   assert.deepEqual(places(await rejects(change(r => { delete r.data; }), 'invalid')), ['data.tables.结果']);
   const view = (size: number) => ['字'.repeat(size)];
   assert.match((await rejects(f.compute(project_id, {view: view(1_400_000)}), 'invalid')).message, /太多/);
-  await rejects(send(f.owner, 'saveComputed', {project_id, step_id: 'D1', expected_version: 0, result: doubled(3), used: [],
+  await rejects(send(f.owner, 'saveComputed', {project_id, step_id: 'D1', expected_version: 0, result: doubled(3), used: [], headline: '翻倍是 6',
     engine: {name: '翻一倍', version: '1', setup: null}}), 'invalid');
   assert.equal(f.count('result_versions') + f.count('computed_views'), 0);
   await f.compute(project_id, {view: view(1_390_000)});
@@ -185,7 +186,7 @@ test('项目里由软件算的步骤也这样存：上游交回了才能存，�
   });
   const f = await bench(t, {modules});
   const save = (expected_version: number, client = f.member) => send(client, 'saveComputed', {project_id: f.projectId, step_id: 'T2', expected_version,
-    result: resultOf('T4'), used: [], view: null, engine: {name: '核对', version: '1', setup: null}});
+    result: resultOf('T4'), used: [], headline: '对上了', view: null, engine: {name: '核对', version: '1', setup: null}});
   assert.deepEqual((await rejects(save(0), 'blocked')).details, {missing: [{id: 'T1', reason: '还没交回'}]});
   await f.deliver('T1');
   await save(0);
@@ -201,12 +202,14 @@ test('放了什么、答了什么，没算以前也记着；换成新的就盖�
   const f = await alone(t);
   const project_id = await f.start();
   assert.deepEqual(await call(f.owner, 'readSetup', {project_id}), {slots: {}, answers: {}});
-  const first = {slots: {数: [{material_id: '甲', version: 1}]}, answers: {倍数: '2', 对照: {a: [1, null]}}};
+  const slots = {数: [{material_id: '甲', version: 1}]};
+  const first = {slots, answers: {倍数: [{value: '2', slots: {}}, {value: '3', slots}], 对照: []}};
   await send(f.owner, 'saveSetup', {project_id, ...first});
   const reopened = f.connect(f.open(), 'owner');
   assert.deepEqual(await call(reopened, 'readSetup', {project_id}), first);
-  await send(f.owner, 'saveSetup', {project_id, slots: {}, answers: {倍数: '3'}});
-  assert.deepEqual(await call(f.owner, 'readSetup', {project_id}), {slots: {}, answers: {倍数: '3'}});
+  await send(f.owner, 'saveSetup', {project_id, slots: {}, answers: {}});
+  assert.deepEqual(await call(f.owner, 'readSetup', {project_id}), {slots: {}, answers: {}});
+  await rejects(send(f.owner, 'saveSetup', {project_id, slots: {}, answers: {倍数: '3'}}), 'invalid'); // 没写是对着哪几份文件答的
   await rejects(send(f.owner, 'saveSetup', {project_id: f.projectId, slots: {}, answers: {}}), 'invalid');
   await rejects(call(f.owner, 'readSetup', {project_id: f.projectId}), 'invalid');
   assert.equal(f.count('alone_setups'), 1);
@@ -232,4 +235,26 @@ test('资料库一人一个，没有就建；项目列表和做过的里都没�
   await rejects(send(f.owner, 'renameAlone', {project_id: made.project_id, name: '甲'}), 'invalid');
   await f.put(made.project_id, '规范.pdf', 'a');
   assert.equal((await call(f.owner, 'listMaterials', {project_id: made.project_id})).length, 1);
+});
+
+test('单独做的事和资料库现在只有自己能看，加不了人，也移不掉自己；项目照旧', async t => {
+  const f = await alone(t);
+  const thing = await f.start();
+  const {project_id: library} = await send(f.owner, 'ensureLibrary', {module_id: 'k-shelf'});
+  for (const [project_id, message] of [[thing, '单独做的事现在只有自己能看，不能加人。'], [library, '资料库现在只有自己能看，不能加人。']] as const) {
+    for (const change of [{user_id: f.users.member, role: '负责人'}, {user_id: f.users.reader, role: '只读'}, {user_id: f.users.owner, role: null}]) {
+      assert.equal((await rejects(send(f.owner, 'setMember', {project_id, ...change}), 'invalid')).message, message);
+    }
+    await rejects(send(f.member, 'setMember', {project_id, user_id: f.users.member, role: '成员'}), 'not_found');
+    await rejects(call(f.member, 'getProject', {project_id}), 'not_found');
+  }
+  await send(f.owner, 'setMember', {project_id: f.projectId, user_id: f.users.outsider, role: '成员'});
+});
+
+test('编号可以先定好再开始：文件夹要先建好', async t => {
+  const f = await alone(t);
+  const project_id = randomUUID();
+  assert.deepEqual(await send(f.owner, 'startAlone', {project_id, module_id: 'k-double', name: '甲'}), {project_id});
+  assert.equal((await call(f.owner, 'listAlone'))[0].project_id, project_id);
+  await rejects(send(f.owner, 'startAlone', {project_id: '随便', module_id: 'k-double', name: '甲'}), 'invalid');
 });

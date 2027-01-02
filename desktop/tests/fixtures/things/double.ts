@@ -1,5 +1,6 @@
 // 一件假的事：一行一个数，每个数翻一倍。写“约 12”的要问算不算数
 import {readFile} from 'node:fs/promises';
+import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {ApiError} from '../../../src/core/errors.ts';
 import type {Files, Thing} from '../../../src/things/thing.ts';
@@ -20,6 +21,9 @@ const ON_RUN: Trouble = {
   报错: files => { throw Object.assign(new Error(`打不开 ${places(files)}`), {code: 'EIO'}); },
   报错带位置: files => { throw new ApiError('invalid', `打不开 ${places(files)}。`); },
   带位置: files => places(files),
+  带位置大写: files => places(files).toUpperCase(),
+  带位置换斜杠: files => places(files).replace(/[\\/]/g, slash => slash === '/' ? '\\' : '/'),
+  带旁边的位置: files => path.join(files.数![0]!.path, '..', '..', '工作文件', '草稿.txt'),
 };
 
 async function read(files: Files, trouble: Trouble) {
@@ -37,6 +41,7 @@ export const double: Thing<Setup, Found> = {
     {id: '数', title: '要翻倍的数', hint: '一行一个数的文字文件', extensions: ['.txt'], required: true},
     {id: '备注', title: '备注', hint: '没有也行', extensions: ['.txt', '.md'], required: false},
   ],
+  about: ask => ask === '约数' ? ['数'] : undefined,
   async look(files) {
     const {numbers} = await read(files, ON_LOOK);
     const about = numbers.filter(item => item.about).length;

@@ -21,8 +21,13 @@ const anything = z.unknown().refine(value => value !== undefined);
 const onlyProject = z.strictObject({project_id: text});
 const projectOfInput = (_: Ctx, input: {project_id: string}) => input.project_id;
 const materialVersion = z.strictObject({material_id: text, version: z.int().positive()});
+const slotFiles = z.record(text, z.array(materialVersion)); // 哪一格放了哪几份
+// 一个回答，和回答时各格放的是哪几份。换了文件还算不算数，由用它的人看
+const given = z.strictObject({value: text, slots: slotFiles});
 
-export type Setup = {slots: Record<string, z.infer<typeof materialVersion>[]>; answers: Record<string, Json>};
+export type Slots = z.infer<typeof slotFiles>;
+export type Given = z.infer<typeof given>;
+export type Setup = {slots: Slots; answers: Record<string, Given[]>}; // 一个问题对着不同的文件答过几次，后答的在后
 
 function requireAlone(db: DatabaseSync, projectId: string): void {
   const {use} = db.prepare('SELECT use FROM projects WHERE id = ?').get(projectId)!;
@@ -42,17 +47,17 @@ function usedRefs(db: DatabaseSync, projectId: string, used: z.infer<typeof mate
 }
 
 type Computed = {project_id: string; step_id: string; expected_version: number; result: Result; used: z.infer<typeof materialVersion>[];
-  engine: {name: string; version: string; setup: Json}; view: Json};
+  engine: {name: string; version: string; setup: Json}; headline: string; view: Json};
 
 export const aloneMethods: MethodDef[] = [
   {
     name: 'startAlone', who: 'user', write: true, minRole: null,
-    input: z.strictObject({module_id: text, name: text}),
+    input: z.strictObject({project_id: z.uuid().optional(), module_id: text, name: text}), // 先建好文件夹的，编号已经定了
     projectOf: () => null,
-    run(ctx, {module_id, name}) {
+    run(ctx, {project_id, module_id, name}) {
       const definition = ctx.modules.resolve(module_id, null);
       if (!definition.alone) throw new ApiError('invalid', '这件事不能单独做，要在项目里做。');
-      return {project_id: addProject(ctx, {name, definition, use: '单独做'})};
+      return {project_id: addProject(ctx, {id: project_id, name, definition, use: '单独做'})};
     },
   },
   {
@@ -99,7 +104,7 @@ export const aloneMethods: MethodDef[] = [
   {
     // 现在放了什么、答了什么。每件事只有一份，新的盖掉旧的；算过的那几版，各自记着当时的
     name: 'saveSetup', who: 'user', write: true, minRole: '成员',
-    input: z.strictObject({project_id: text, slots: z.record(text, z.array(materialVersion)), answers: z.record(text, anything)}),
+    input: z.strictObject({project_id: text, slots: slotFiles, answers: z.record(text, z.array(given))}),
     projectOf: projectOfInput,
     run({db, actor, now}, {project_id, slots, answers}) {
       requireAlone(db, project_id);
@@ -121,12 +126,12 @@ export const aloneMethods: MethodDef[] = [
     },
   },
   {
-    // 软件算出来的一版。used 是放进去算的全部资料，引用没引用都算依据
+    // 软件算出来的一版。used 是放进去算的全部资料，引用没引用都算依据。headline 是整句的结论，标题放不下时可以截短
     name: 'saveComputed', who: 'user', write: true, minRole: '成员',
     input: z.strictObject({project_id: text, step_id: text, expected_version: z.int().nonnegative(), result: resultSchema,
-      used: z.array(materialVersion), engine: z.strictObject({name: text, version: text, setup: anything}), view: anything}),
+      used: z.array(materialVersion), engine: z.strictObject({name: text, version: text, setup: anything}), headline: text, view: anything}),
     projectOf: projectOfInput,
-    run(ctx, {project_id, step_id, expected_version, result, used, engine, view}: Computed) {
+    run(ctx, {project_id, step_id, expected_version, result, used, engine, headline, view}: Computed) {
       const {db} = ctx;
       const {task, def, step} = openToSave(ctx, {project_id, step_id, expected_version});
       if (step.engine !== '本机') throw new ApiError('invalid', '这一步不是软件自己算的，不能存成算出来的。');
@@ -138,22 +143,22 @@ export const aloneMethods: MethodDef[] = [
       refuseWrong([...wrongContent(ctx, project_id, step, def, result, basis), ...computedMarks(result),
         ...missingParts(result, step, def.confirm_points), ...pagesBeyond(ctx, result, basis)]);
       const version = addVersion(ctx, task.id, 'user', {result, basis, waived, computed_by: engine});
-      db.prepare('INSERT INTO computed_views (task_id, version, view) VALUES (?, ?, ?)').run(task.id, version, shown);
+      db.prepare('INSERT INTO computed_views (task_id, version, headline, view) VALUES (?, ?, ?, ?)').run(task.id, version, headline, shown);
       markSubmitted(ctx, task.id, version);
       return {version};
     },
   },
   {
-    // 软件算的那一版：哪个算法、当时的设置、要画的图。成果正文用 readResult 看
+    // 软件算的那一版：哪个算法、当时的设置、整句的结论、要画的图。成果正文用 readResult 看
     name: 'readComputed', who: 'user', write: false, minRole: '只读',
     input: z.strictObject({project_id: text, step_id: text, version: z.int().positive()}),
     projectOf: projectOfInput,
     run({db}, {project_id, step_id, version}) {
-      const row = db.prepare(`SELECT r.computed_by, v.view FROM result_versions r JOIN computed_views v USING (task_id, version)
+      const row = db.prepare(`SELECT r.computed_by, v.headline, v.view FROM result_versions r JOIN computed_views v USING (task_id, version)
         WHERE task_id = ? AND version = ?`).get(findTask(db, project_id, step_id).id, version);
       if (!row) throw new ApiError('not_found', '没有这一版，或者它不是软件算出来的。');
       const {setup, ...engine} = JSON.parse(String(row.computed_by));
-      return {engine, setup, view: JSON.parse(String(row.view))};
+      return {engine, setup, headline: String(row.headline), view: JSON.parse(String(row.view))};
     },
   },
 ];

@@ -70,9 +70,11 @@ export function mainlineColumns(points: ConfirmPoint[], conclusion: string): str
   return own(points.find(point => point.conclusions.includes(conclusion))?.mainline, conclusion) ?? [];
 }
 
+const CHECK_MARK = '[✔✓✅☑🗸]';
+
 // 只有人能标 ✔，长得像的符号也一样。标在哪个字段、写在哪句话里都一样，所以逐个查文字和键名
 export function checkMarks(value: Json, at = ''): Problem[] {
-  const found = (text: string, where: string) => /[✔✓✅☑🗸]/u.test(text) ? [{at: where, reason: '只有人能标 ✔'}] : [];
+  const found = (text: string, where: string) => new RegExp(CHECK_MARK, 'u').test(text) ? [{at: where, reason: '只有人能标 ✔'}] : [];
   if (typeof value === 'string') return found(value, at);
   if (value === null || typeof value !== 'object') return [];
   if (Array.isArray(value)) return value.flatMap((item, index) => checkMarks(item, `${at}[${index}]`));
@@ -80,6 +82,16 @@ export function checkMarks(value: Json, at = ''): Problem[] {
     const where = at ? `${at}.${key}` : key;
     return [...found(key, where), ...checkMarks(item, where)];
   });
+}
+
+// 软件算的会照抄用户表格里的 ✔。那不是谁核对过的意思，存以前换成 √。\uFE0F 是让它显示成彩色的，一起去掉
+export function plainMarks<T extends Json>(value: T): T;
+export function plainMarks(value: Json): Json {
+  const plain = (text: string) => text.replace(new RegExp(`${CHECK_MARK}\uFE0F?`, 'gu'), '√');
+  if (typeof value === 'string') return plain(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(item => plainMarks(item));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [plain(key), plainMarks(item)]));
 }
 
 // 软件算出来的写明是算的，不标可信度；✔ 写在哪里都不行
