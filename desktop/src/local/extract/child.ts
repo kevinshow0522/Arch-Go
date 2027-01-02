@@ -3,6 +3,7 @@
 Object.defineProperty(process, 'type', {value: undefined, configurable: true});
 
 import {ApiError} from '../../core/errors.ts';
+import {listen, send as post} from '../child-port.ts';
 import {extractPages, renderPage} from './index.ts';
 import type {Page} from './index.ts';
 import type {Answer, Request} from './messages.ts';
@@ -10,14 +11,7 @@ import {checkPdfTools, usePdfData} from './pdf.ts';
 
 const BATCH = 1_000_000; // 攒到这么多字发一次
 
-// Electron 的 utilityProcess 用 parentPort，普通子进程用 process.send，消息内容一样
-type Port = {on(event: 'message', listener: (event: {data: unknown}) => void): void; postMessage(message: unknown): void};
-const port = (process as unknown as {parentPort?: Port}).parentPort;
-
-function send(answer: Answer): void {
-  if (port) port.postMessage(answer);
-  else process.send!(answer);
-}
+const send = (answer: Answer) => post(answer);
 
 async function extract(id: number, file: string, name: string): Promise<void> {
   let pages: Page[] = [];
@@ -60,12 +54,4 @@ async function answer(request: Request): Promise<void> {
 process.on('unhandledRejection', () => {});
 
 // 准备不成、或者出了意料外的错，就退出，由主进程处理
-const receive = (request: unknown) => {
-  answer(request as Request).catch(() => process.exit(1));
-};
-if (port) {
-  port.on('message', event => receive(event.data));
-} else {
-  process.on('message', receive);
-  process.on('disconnect', () => process.exit());
-}
+listen(answer);

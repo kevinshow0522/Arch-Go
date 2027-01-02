@@ -1,4 +1,4 @@
-// 打包应用，放进 dist/：主进程、预加载、读文件进程各一个文件，界面一个文件夹，再加上要用的资源
+// 打包应用，放进 dist/：主进程、预加载、读文件进程、计算进程各一个文件，界面一个文件夹，再加上要用的资源
 import {cpSync, existsSync, mkdirSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
@@ -29,6 +29,7 @@ await buildNode('src/app/main.ts', 'main.js', {external: [...EXTERNAL, /^pdfjs-d
 // 沙箱里的预加载脚本只能是 CommonJS
 await buildNode('src/app/preload.ts', 'preload.cjs', {format: 'cjs'});
 await buildNode('src/local/extract/child.ts', 'reader.js');
+await buildNode('src/things/child.ts', 'things.js');
 await build({...common, root: at('src/ui'), plugins: [react()],
   build: {outDir: path.join(dist, 'ui'), emptyOutDir: true, target: 'chrome156', modulePreload: {polyfill: false}, assetsInlineLimit: 0}});
 

@@ -64,6 +64,23 @@ test('窗口里没有 require 和 process；打不开新窗口，跳不到别的
   assert.equal(app.windows().length, 1);
 });
 
+test('打包好的计算进程在 Electron 里开得起来', async t => {
+  const {app} = await openApp(t, path.join(tempDir(t).dir, '数据'));
+  const answers = await app.evaluate(({utilityProcess}, script) => new Promise<unknown[]>(resolve => {
+    const child = utilityProcess.fork(script, [], {stdio: 'ignore'});
+    const got: unknown[] = [];
+    child.on('message', message => {
+      got.push(message);
+      if (got.length === 1) return child.postMessage({type: 'look', id: 7, module_id: '没有这件事', files: {}, setup: {}});
+      child.kill();
+      resolve(got);
+    });
+    child.on('exit', () => resolve(got));
+    child.postMessage({type: 'setup'});
+  }), path.join(DESKTOP, 'dist', 'things.js')) as any[];
+  assert.deepEqual(answers.map(({type, id}) => [type, id]), [['ready', undefined], ['failed', 7]]);
+});
+
 test('不下载；页面不让关也照样关', async t => {
   const {dir, dataDir} = await usedBefore(t);
   const {app, page} = await openApp(t, dataDir);

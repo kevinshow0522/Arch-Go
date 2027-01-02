@@ -45,18 +45,20 @@ export function startChild(script: string, execArgv: string[] = []): ReaderChild
   };
 }
 
-type Ending = '超时' | '退出' | '没启动' | '关了';
-type Job = {request: Request; timeoutMs: number; answer(message: Answer): void; end(why: Ending): void};
+export type Ending = '超时' | '退出' | '没启动' | '关了' | '停了';
+type Message = {type: string; id?: number};
+type Job<A> = {request: {id: number; [key: string]: unknown}; timeoutMs: number; answer(message: A): void; end(why: Ending): void};
 type Running = {child: ReaderChild; ready: boolean};
 
 const CLOSED = () => new ApiError('blocked', '读文件的程序已经关了。');
 const NOT_STARTED = () => new ApiError('blocked', '读文件的程序没有启动。请重新打开应用；还不行就重新安装。');
 
-// 一个进程，一次做一件，其余排队
-function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: number) {
-  const queue: Job[] = [];
+// 一个进程，一次做一件，其余排队。setup 是进程开起来以后先告诉它的，它准备好了回 ready。
+// 每一件要有一个回答；回 pages 是还有下文。计算也用它，见 calculator.ts
+export function openLane<A extends Message>(start: () => ReaderChild, setup: unknown, idleMs = IDLE_MS) {
+  const queue: Job<A>[] = [];
   const exits = new Set<Promise<void>>(); // 还没退出的进程，包括已经不要的
-  let job: Job | null = null;
+  let job: Job<A> | null = null;
   let running: Running | null = null;
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
@@ -68,7 +70,7 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
     old?.child.kill();
   }
 
-  function finish(done: (job: Job) => void): void {
+  function finish(done: (job: Job<A>) => void): void {
     const current = job;
     clearTimeout(timer);
     job = null;
@@ -101,21 +103,21 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
     });
     child.onMessage(message => {
       if (running !== own) return;
-      const answer = message as Answer;
+      const answer = message as A;
       if (answer.type === 'ready') {
         own.ready = true;
         clearTimeout(timer);
         if (job) send(own, job);
-      } else if (job && 'id' in job.request && job.request.id === answer.id) {
+      } else if (job && job.request.id === answer.id) {
         job.answer(answer);
         if (answer.type !== 'pages') finish(() => {});
       }
     });
     timer = setTimeout(() => giveUp('没启动'), START_MS);
-    child.send({type: 'setup', pdfData} satisfies Request);
+    child.send(setup);
   }
 
-  function send(target: Running, current: Job): void {
+  function send(target: Running, current: Job<A>): void {
     timer = setTimeout(() => giveUp('超时'), current.timeoutMs);
     target.child.send(current.request);
   }
@@ -134,10 +136,16 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
   }
 
   return {
-    add(added: Job): void {
-      if (closed) return added.end('关了');
-      queue.push(added);
+    // 返回的函数是中途不要了：正在做的连进程一起停，还在排队的不做了，做完了的没有影响
+    add(added: Job<A>): () => void {
+      if (closed) added.end('关了');
+      else queue.push(added);
       next();
+      return () => {
+        if (job === added) return giveUp('停了');
+        const at = queue.indexOf(added);
+        if (at >= 0) queue.splice(at, 1)[0]!.end('停了');
+      };
     },
     async close(): Promise<void> {
       closed = true;
@@ -157,7 +165,7 @@ function openLane(start: () => ReaderChild, pdfData: string | null, idleMs: numb
 export function startReader(options: ReaderOptions = {}): Reader {
   const script = options.script ?? fileURLToPath(new URL('./extract/child.ts', import.meta.url));
   const start = () => (options.start ?? startChild)(script);
-  const lane = () => openLane(start, options.pdfData ?? null, options.idleMs ?? IDLE_MS);
+  const lane = () => openLane<Answer>(start, {type: 'setup', pdfData: options.pdfData ?? null} satisfies Request, options.idleMs);
   const [forText, forPictures] = [lane(), lane()];
   let lastId = 0;
 
@@ -165,7 +173,7 @@ export function startReader(options: ReaderOptions = {}): Reader {
     extract: (path, name) => new Promise((resolve, reject) => {
       const pages: Page[] = [];
       const cannot = (reason: string) => resolve({state: '读不了', unit: null, pages: [], reason, retry: true});
-      forText.add({request: {type: 'extract', id: ++lastId, path, name}, timeoutMs: options.timeoutMs ?? EXTRACT_MS,
+      forText.add({request: {type: 'extract', id: ++lastId, path, name} satisfies Request, timeoutMs: options.timeoutMs ?? EXTRACT_MS,
         answer(message) {
           if (message.type === 'pages') for (const page of message.pages) pages.push(page);
           else if (message.type === 'extracted') resolve({...message.result, pages: message.result.unit === null ? [] : pages});
@@ -177,7 +185,8 @@ export function startReader(options: ReaderOptions = {}): Reader {
         }});
     }),
     render: (path, name, page, maxSide) => new Promise((resolve, reject) => {
-      forPictures.add({request: {type: 'render', id: ++lastId, path, name, page, maxSide}, timeoutMs: Math.min(options.timeoutMs ?? RENDER_MS, RENDER_MS),
+      forPictures.add({request: {type: 'render', id: ++lastId, path, name, page, maxSide} satisfies Request,
+        timeoutMs: Math.min(options.timeoutMs ?? RENDER_MS, RENDER_MS),
         answer(message) {
           if (message.type === 'rendered') resolve(message.picture);
           else if (message.type === 'failed') reject(new ApiError('invalid', message.message));
