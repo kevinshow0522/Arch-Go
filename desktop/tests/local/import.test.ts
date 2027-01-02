@@ -416,6 +416,10 @@ test('只读的人不能导入，项目文件夹里不留文件；不是成员�
   await rejects(importer(d.outsider).runImport(d.project_id, items), 'not_found');
   await rejects(importer(d.outsider).previewImport(d.project_id, [items[0]!.path]), 'not_found');
   assert.deepEqual(d.files(), []);
+  // 单独做的一件事也一样，它不在项目列表里
+  d.db.exec("UPDATE projects SET use = '单独做'");
+  await rejects(importer(d.viewer).runImport(d.project_id, items), 'forbidden');
+  assert.deepEqual(d.files(), []);
 });
 
 test('名字和文件夹名字都很长：“另一份”的名字缩短到能用', async t => {

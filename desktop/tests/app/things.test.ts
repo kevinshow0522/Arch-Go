@@ -188,6 +188,20 @@ test('算到一半停下：没有半截结果，还能再算；正在算的时�
   assert.deepEqual(await pc.local('runThing', {project_id}), {version: 1});
 });
 
+test('还在核对文件的时候停下，说的也是停下了，不说文件有问题', async t => {
+  const pc = await alone(t);
+  const project_id = await pc.ready('3');
+  const open = fs.open;
+  const mock = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+    void pc.local('stopThing', {project_id});
+    return open(...args);
+  });
+  const {details} = await pc.refused('local', 'runThing', {project_id}, 'blocked');
+  mock.mock.restore();
+  assert.deepEqual([details, pc.versions()], [{stopped: true}, 0]);
+  assert.deepEqual(await pc.local('runThing', {project_id}), {version: 1});
+});
+
 test('算到一半关掉应用：重开后这件事还在，没有半截结果', async t => {
   const pc = await alone(t);
   const project_id = await pc.ready('卡住');
@@ -209,6 +223,22 @@ test('算到一半关掉应用：重开后这件事还在，没有半截结果',
   const looked = await pc.local('setThing', {project_id}); // 什么都不改，就是再认一遍
   assert.deepEqual([looked.found, looked.asks[0].answer], [{count: 1, about: 1}, '算']);
   assert.deepEqual(await pc.local('runThing', {project_id}), {version: 1});
+});
+
+test('放进单独做的事里的资料也读文字；没读完就关了，重开接着读', async t => {
+  const pc = await alone(t, {waitMs: 100});
+  const {extracting} = pc.reader;
+  pc.reader.extracting = () => new Promise(() => {}); // 一直读不完
+  const project_id = await pc.ready('停车 300 个');
+  const read = async () => (await pc.local('readState', {project_id})).files[0].state?.state ?? null;
+  assert.equal(await read(), null);
+  pc.reader.extracting = extracting;
+  await pc.restart();
+  for (let tries = 0; await read() === null; tries++) {
+    assert.ok(tries < 200, '一直没有接着读');
+    await sleep(10);
+  }
+  assert.equal((await pc.local('searchPages', {project_id, query: '停车'})).hits.length, 1);
 });
 
 // 数一数认了几遍、算了几遍
