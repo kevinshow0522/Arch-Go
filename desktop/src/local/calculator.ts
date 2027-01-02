@@ -17,9 +17,10 @@ export type Calculator = {
   close(): Promise<void>;
 };
 
-export type CalculatorOptions = Omit<ReaderOptions, 'pdfData'> & {onTrouble?(trouble: Trouble): void}; // onTrouble：意料外的错，写日志用
+export type CalculatorOptions = Omit<ReaderOptions, 'pdfData'> & {onTrouble?(trouble: Trouble): void}; // onTrouble：没算成是哪一种，写日志用
 
 const NOT_DONE = '没有算成，也没有存结果。请再试一次；还不行，可能是资料里有应用认不出的内容。';
+const TROUBLES: Ending[] = ['超时', '退出', '没启动']; // 停了、关了是有意的，不算出事
 const WHY: Record<Ending, string> = {
   超时: '算得太久，已经停下，没有存结果。请把资料拆小一点再试。',
   退出: NOT_DONE,
@@ -36,7 +37,10 @@ export function startCalculator({script, start = startChild, timeoutMs = WORK_MS
   let lastId = 0;
 
   const ask = (type: 'look' | 'run') => (module_id: string, files: Files, setup: Choices, stop?: AbortSignal) => new Promise<any>((resolve, reject) => {
-    const end = (why: Ending) => reject(why === '停了' ? stopped() : new ApiError('blocked', WHY[why]));
+    const end = (why: Ending) => {
+      if (TROUBLES.includes(why)) onTrouble?.({name: why});
+      reject(why === '停了' ? stopped() : new ApiError('blocked', WHY[why]));
+    };
     if (stop?.aborted) return end('停了');
     const cancel = lane.add({request: {type, id: ++lastId, module_id, files, setup} satisfies Request, timeoutMs, end,
       answer(message) {

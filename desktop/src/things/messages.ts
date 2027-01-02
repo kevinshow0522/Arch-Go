@@ -6,7 +6,7 @@ export type Request =
   | {type: 'setup'}
   | {type: 'look' | 'run'; id: number; module_id: string; files: Files; setup: Record<string, Json>};
 
-// message 是给人看的；trouble 是意料外的错，只写进日志
+// message 是给人看的；trouble 是意料外的错，只写进日志。name 是哪一种，进程没了、算得太久的也记
 export type Trouble = {name: string; code?: unknown; stack?: string};
 export type Answer =
   | {type: 'ready'}

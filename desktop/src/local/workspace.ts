@@ -10,7 +10,7 @@ import {ApiError} from '../core/errors.ts';
 import {sameName} from '../core/names.ts';
 import type {Copy} from './unfinished.ts';
 
-const MATERIALS = '项目资料';
+export const MATERIALS = '项目资料';
 const OUTPUTS = ['工作文件', '成果输出'];
 const AREAS = [MATERIALS, ...OUTPUTS];
 
