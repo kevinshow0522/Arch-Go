@@ -14,7 +14,8 @@ import {METHODS} from '../../src/core/service.ts';
 import {computer} from './computer.ts';
 
 // 用户方法里，窗口特意用不了的
-const KEPT_BACK = ['openRunToken', 'registerMaterial', 'setMaterialPages'];
+const KEPT_BACK = ['openRunToken', 'registerMaterial', 'setMaterialPages', 'listAllProjects',
+  'startAlone', 'ensureLibrary', 'saveSetup', 'readSetup', 'saveComputed'];
 
 test('界面能调用户方法；调 gpt. 开头的、openRunToken、名单外的本机方法，都被拒绝', async t => {
   const pc = await computer(t);

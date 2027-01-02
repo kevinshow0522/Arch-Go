@@ -4,7 +4,7 @@
 
 底座管这些事：项目和成员、资料登记、每一步的成果和版本、谁正在做哪一步、上游改了提示重看、确认和主线卡、上级项目转出下级项目，还有给人看的记录和数据库升级。
 
-设计写在 [桌面应用设计](../docs/superpowers/specs/2026-12-26-windows-desktop-app-design.md) 和 [KI 六板块功能框架](../docs/superpowers/specs/2026-12-26-k-suite-framework.md)。
+设计写在 [桌面应用设计](../docs/superpowers/specs/2026-12-26-windows-desktop-app-design.md) 和 [KI 板块功能框架](../docs/superpowers/specs/2026-12-26-k-suite-framework.md)。
 
 ## 里面有什么
 
@@ -14,9 +14,11 @@
 | `src/local/` | 本机：把资料导入项目文件夹、取出文字、搜索，给 GPT 要读的内容 |
 | `src/app/` | 应用的外壳：开窗口，把窗口接到底座和本机，登录 ChatGPT，设置，日志 |
 | `src/ui/` | 窗口里的界面，用 React 写 |
+| `modules/` | 应用自带的模块：`library` 资料库，`area-check` 核对面积，`city-funds` 资金测算 |
 | `scripts/build.mjs` | 打包，结果放在 `dist/`，不上传 |
 | `tests/` | 测试。里面的项目、人名和资料都是虚构的 |
 | `tests/fixtures/modules/k-test/` | 测试用的假模块，下面拿它当例子 |
+| `tests/fixtures/alone/` | 测试用的三个专业模块：软件算的、GPT 做的、资料库 |
 | `spike/` | 第 0 步的检查工具，和底座无关，见它自己的 [说明](spike/README.md) |
 
 ## 怎么跑测试
@@ -69,6 +71,25 @@ npm run test:app
 - GPT 做的事，写的是开着那一轮的人。被别人停下的，写的是停下它的人。
 - 点“看过，不用改”（`acknowledgeChanges`）时，要写明看的成果是第几版（`version`）。进度里的 `version` 就是；它是空的，就用 `latest_version`。
 - 负责人标的“不给 GPT 看”，只有负责人能取消。成员标的，哪个成员都能取消；负责人再标一次，就算负责人标的。资料列表里的 `hidden_by_owner` 是 `true`，就是只有负责人能取消。
+
+## 单独做一件事
+
+不建项目，放进资料就能做一件事。底下其实是一个小项目（`projects.use` 是 `单独做`），所以资料、成果、版本、记录这些方法照样能用，只是 `listProjects` 里没有它。资料库也这样存（`use` 是 `资料库`）。
+
+| 方法 | 做什么 | 谁能用 |
+| --- | --- | --- |
+| `startAlone` | 开始一件事。只收写了 `alone` 的模块，开始的人是负责人 | 所有人 |
+| `listAlone` | 做过的，最近做过的在前，写明最近一版的标题和时间。写 `module_id` 就只列这一种 | 自己参加的 |
+| `renameAlone` | 改名字 | 负责人 |
+| `saveSetup`、`readSetup` | 现在放了什么、答了什么。还没算的也记着，重开应用还在 | 负责人、成员；看的时候只读也行 |
+| `ensureLibrary` | 找到自己的资料库，没有就建。一人一个 | 所有人 |
+| `listAllProjects` | 自己参加的每一处：项目、单独做的、资料库 | 自己参加的 |
+| `saveComputed` | 存一版软件算出来的。只收 `engine` 是 `本机` 的步骤，项目里的步骤也行 | 负责人、成员 |
+| `readComputed` | 那一版是哪个算法、当时的设置、要画的图 | 项目里的人 |
+
+- 放进去算的资料（`used`）全部记成依据，成果里引用没引用都一样。资料后来有了新版，这一版会提示重看；换上新的再算，存成下一版，旧的照样能看。
+- 软件算的成果不标可信度，也不能有 ✔，文字里的也不行。`readResult` 里的 `computed_by` 写明是哪个算法的哪一版，不是软件算的就是空的。步骤经过里写“软件算出第 1 版”。
+- 要画的图（`view`）单独存，写成 JSON 最多 4 MB。
 
 ## GPT 读资料
 
@@ -163,7 +184,7 @@ npm run test:app
 **窗口和主进程之间**（`src/app/channel.ts`）
 
 - 界面拿不到 Node、数据库和文件，只有 `window.ki` 的四样：`call` 叫底座的方法，`local` 叫本机方法，`onChange` 听哪里变了，`pathOf` 把拖进来的文件换成编号。
-- 两种方法都按名单放行，底座新加的方法不写进 `CALLS`，窗口就用不了。`gpt.` 开头的、`openRunToken`、`registerMaterial` 和 `setMaterialPages` 特意不给。
+- 两种方法都按名单放行，底座新加的方法不写进 `CALLS`，窗口就用不了。`gpt.` 开头的、`openRunToken`、`registerMaterial` 和 `setMaterialPages` 特意不给；`listAllProjects`、`startAlone`、`ensureLibrary`、`saveSetup`、`readSetup` 和 `saveComputed` 也不给，由主进程来叫。
 - 只理应用主窗口发来的请求。
 - 只认用户真的选过、拖过的。文件用编号，界面编出来的位置不认；项目文件夹要先在系统的窗口里选过。
 - 回答总是 `{ok: true, value}` 或 `{ok: false, error}`，里面没有凭证、令牌和堆栈。本机位置只有用户自己选的项目文件夹会给。
@@ -175,7 +196,7 @@ npm run test:app
 
 ## 数据库升级
 
-项目库里记着版本号，现在是 6。
+项目库里记着版本号，现在是 7。
 
 - 打开旧版本的库时会自动升级。升级前先在旁边存一份备份，名字像 `project.升级前-v4-2026-01-06-093005.db`。
 - 备份写不进去就不升级。升级中途出错，原来的库不变，这次的备份也删掉。
@@ -200,7 +221,7 @@ node --input-type=module -e "import('./src/core/module-definition.ts').then(m =>
 
 文件夹位置里的反斜杠 `\` 要写成 `/`。假模块的方法是虚构的，直接检查它时，把 `../workflow/skills` 换成 `tests/fixtures/skills`。
 
-正式的模块以后放在 `desktop/modules/`，第一个是“建筑项目”，在第 3 步写。
+正式的模块放在 `desktop/modules/`。现在有三个：资料库、核对面积、资金测算。能单独做的一件事也是一个模块，例子看 `tests/fixtures/alone/`。
 
 ### 整个模块
 
@@ -210,7 +231,10 @@ node --input-type=module -e "import('./src/core/module-definition.ts').then(m =>
 | `id` | 模块编号，不能和别的模块重复 | 必须写 | `k-test` |
 | `name` | 模块名称 | 必须写 | `测试模块` |
 | `kind` | `流程` 或 `专业` | 必须写 | `流程` |
-| `chapters` | 章节，每章写 `id` 和 `title` | 必须写 | `甲` 甲章、`乙` 乙章 |
+| `alone` | `true` 是能单独做，不用建项目。只有 `专业` 的能写，而且至少要有一步 | `false` | 没有写。`k-double` 是 `true` |
+| `gives` | 一句话，得到什么 | 没有。写了 `alone` 就必须写 | 没有写。`k-double` 写“每个数翻一倍是多少” |
+| `chapters` | 章节，每章写 `id` 和 `title`，还可以写 `board` | 必须写 | `甲` 甲章、`乙` 乙章 |
+| `chapters` 里的 `board` | 在哪个板块：`项目`、`资料`、`沟通`、`研究`、`城市`、`设计`、`室内`、`表达`、`校审`、`经营` 之一 | `项目` | 没有写。`k-double` 写 `校审` |
 | `steps` | 步骤，按做的顺序排 | 必须写 | `T1` 到 `T5` |
 | `confirm_points` | 要人确认的地方 | 必须写 | `P1`、`P2`、`P3` |
 | `types` | 项目类型，只写和上面不同的地方 | 没有别的类型 | `改造` |
@@ -234,8 +258,9 @@ node --input-type=module -e "import('./src/core/module-definition.ts').then(m =>
 | `concludes` | 这一步写哪几条结论，写结论编号 | 不写结论 | `T2` 写 `甲.1` |
 | `checklist` | 验收清单。GPT 交回时要逐条回答，有一条没做到就交不回 | 必须写，可以是空的 | `有依据` |
 | `output.tables` | 必须交的表，每张写表名和必有的列 | 没有 | `T1` 交 `清单`，列是 `名称`、`数量` |
-| `tools` | 这一步给 GPT 哪些工具 | 给全部做包的工具 | 没有写 |
-| `method` | 方法来自哪里，可以写几处。每处写 `skill`（Skill 的文件夹名）、`file`（文件名，不写就是 `SKILL.md`）和 `headings`（标题，至少一个） | 必须写，可以是空的 | `test-skill` 里的 `判断` |
+| `engine` | 谁来做：`gpt` 或 `本机`。`本机` 是软件自己算，不用登录，GPT 不能开工 | `gpt` | 没有写。`k-double` 的 `D1` 是 `本机` |
+| `tools` | 这一步给 GPT 哪些工具。`本机` 的不能写 | 给全部做包的工具 | 没有写 |
+| `method` | 方法来自哪里，可以写几处。每处写 `skill`（Skill 的文件夹名）、`file`（文件名，不写就是 `SKILL.md`）和 `headings`（标题，至少一个） | 必须写，可以是空的。`本机` 的不能写 | `test-skill` 里的 `判断` |
 
 - `segment`、`tier`、`online` 和 `inputs.materials` 现在只存着，还没有起作用。以后由界面和流程控制部分来用。
 - `after` 里的步骤如果写了结论，而这一步在 `inputs.conclusions` 里列了其中几条，就只算用了列出的这几条：别的内容改了，这一步不用重看。没列的，算用了整份成果。用了它的表，也算用了整份成果。
@@ -289,6 +314,8 @@ node --input-type=module -e "import('./src/core/module-definition.ts').then(m =>
 - `mainline` 里的结论都在这个确认点里。同一个确认点里，主线卡的一栏只由一条结论写。不同确认点可以写同一栏，后确认的替换先确认的。
 - `tools` 里只有允许给 GPT 的工具，而且至少有 `get_work_card`、`save_draft`、`submit_package`，不然这一步没法开工或交回。
 - `method` 里的 Skill、文件和标题都找得到，标题在那份文件里只出现一次。
+- 写了 `alone` 的，`kind` 是 `专业`，写了 `gives`，至少有一步。
+- `engine` 是 `本机` 的步骤没有写 `tools` 和 `method`。
 - 项目类型要改、要去掉的步骤都存在，`place_after` 写的步骤也存在。同一步不能又改又去掉，新增的步骤也不能和去掉的步骤用同一个编号。
 
 ### 改了模块，老项目会怎样

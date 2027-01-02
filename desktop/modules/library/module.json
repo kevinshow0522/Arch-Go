@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "library",
+  "name": "资料库",
+  "kind": "专业",
+  "chapters": [{"id": "资料库", "title": "资料库", "board": "资料"}],
+  "steps": [],
+  "confirm_points": []
+}

@@ -18,6 +18,8 @@ import type {Client, Service} from '../src/core/service.ts';
 export const fixtures = path.join(import.meta.dirname, 'fixtures');
 export const skillRoot = path.join(fixtures, 'skills');
 export const testModules = loadModules({moduleRoots: [path.join(fixtures, 'modules')], skillRoots: [skillRoot]});
+// 再加三个专业模块：k-double 能单独做、由软件算，k-minutes 能单独做、由 GPT 做，k-shelf 是资料库
+export const aloneModules = loadModules({moduleRoots: ['modules', 'alone'].map(name => path.join(fixtures, name)), skillRoots: [skillRoot]});
 
 const TEMP_NAME = '底座 测试-';
 

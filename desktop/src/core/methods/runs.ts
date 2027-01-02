@@ -196,6 +196,8 @@ export const runMethods: MethodDef[] = [
     run(ctx, {project_id, step_id}) {
       const {db, actor, now} = ctx;
       const task = findTask(db, project_id, step_id);
+      const step = definitionOf(ctx, project_id).steps.find(item => item.id === step_id)!;
+      if (step.engine === '本机') throw new ApiError('invalid', '这一步由软件自己算，不用 GPT 做。');
       const claim = liveClaim(ctx, task.id);
       if (claim) {
         const message = claim.kind === 'review' ? '这一步正在复核，请等复核结束，或者先停下复核。'
@@ -203,7 +205,6 @@ export const runMethods: MethodDef[] = [
         throw new ApiError('busy', message, {name: claim.name, run_id: claim.run_id, expires_at: claim.expires_at});
       }
 
-      const step = definitionOf(ctx, project_id).steps.find(item => item.id === step_id)!;
       const authorization = latestAuthorization(db, project_id, step_id);
       const confirmed = step.concludes.filter(id => conclusionState(ctx, project_id, id) === '已确认');
       const missing = [

@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "area-check",
+  "name": "核对面积",
+  "kind": "专业",
+  "alone": true,
+  "gives": "对不上的房间，差多少",
+  "chapters": [{"id": "核对面积", "title": "核对面积", "board": "校审"}],
+  "steps": [
+    {
+      "id": "核对面积",
+      "title": "核对面积",
+      "segment": "核对面积",
+      "chapter": "核对面积",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "engine": "本机",
+      "checklist": []
+    }
+  ],
+  "confirm_points": []
+}

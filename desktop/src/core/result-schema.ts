@@ -82,6 +82,16 @@ export function checkMarks(value: Json, at = ''): Problem[] {
   });
 }
 
+// 软件算出来的写明是算的，不标可信度；✔ 写在哪里都不行
+export function computedMarks(result: Result): Problem[] {
+  const marked = [
+    ...result.facts.map((item, index) => ({at: `facts[${index}]`, mark: item.mark})),
+    ...tablesOf(result).flatMap(([name, {rows}]) => rows.map((row, index) => ({at: `data.tables.${name}.rows[${index}]`, mark: row.mark}))),
+  ];
+  return [...checkMarks(result as Json),
+    ...marked.filter(({mark}) => mark && mark !== '✔').map(({at}) => ({at: `${at}.mark`, reason: '软件算出来的不标可信度'}))];
+}
+
 // 去掉不在 allowed 里的资料的编号，文字照留
 export function hideMaterials(result: Result, allowed: Set<string>): Json {
   const copy = structuredClone(result);

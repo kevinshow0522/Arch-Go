@@ -75,6 +75,36 @@ ${appendOnly(['project_events', 'read_log'])}
     to: 6,
     sql: 'ALTER TABLE read_log ADD COLUMN failure TEXT;',
   },
+  {
+    // projects.use：是项目、单独做的一件事，还是资料库。以前的都是项目。资料库一人一个
+    // result_versions.computed_by：软件算出来的，记哪个算法、第几版、当时选的设置，写成 {name, version, setup}。别的都是空的
+    // computed_views：软件算出来的这一版要画的图、要显示的内容，不算成果正文
+    // alone_setups：单独做的一件事，现在放了什么、答了什么，还没算的也在
+    to: 7,
+    sql: `
+ALTER TABLE projects ADD COLUMN use TEXT NOT NULL DEFAULT '项目' CHECK (use IN ('项目', '单独做', '资料库'));
+CREATE UNIQUE INDEX one_library_each ON projects (created_by) WHERE use = '资料库';
+ALTER TABLE result_versions ADD COLUMN computed_by TEXT CHECK (computed_by IS NULL OR (json_valid(computed_by) AND origin = 'user'));
+
+CREATE TABLE computed_views (
+  task_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  view TEXT NOT NULL CHECK (json_valid(view)),
+  PRIMARY KEY (task_id, version),
+  FOREIGN KEY (task_id, version) REFERENCES result_versions (task_id, version)
+) STRICT;
+
+CREATE TABLE alone_setups (
+  project_id TEXT PRIMARY KEY REFERENCES projects (id),
+  slots TEXT NOT NULL CHECK (json_valid(slots)),
+  answers TEXT NOT NULL CHECK (json_valid(answers)),
+  updated_by TEXT NOT NULL REFERENCES users (id),
+  updated_at TEXT NOT NULL
+) STRICT;
+
+${appendOnly(['computed_views'])}
+`,
+  },
 ];
 
 export const VERSION = UPGRADES.at(-1)!.to;

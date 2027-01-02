@@ -10,7 +10,8 @@ import type {TestContext} from 'node:test';
 import {pathToFileURL} from 'node:url';
 import {openDatabase} from '../../src/core/database.ts';
 import {openService} from '../../src/core/service.ts';
-import {bench, call, fixtures, rejects, send, tempDir, testModules, throws} from '../helpers.ts';
+import type {Client} from '../../src/core/service.ts';
+import {aloneModules, bench, call, fact, fixtures, rejects, resultOf, send, tempDir, testModules, throws} from '../helpers.ts';
 
 // 第 1 步结束时的库，用当时的服务真实操作后导出的，以后不改
 const V4 = readFileSync(path.join(fixtures, 'v4.sql'), 'utf8');
@@ -65,7 +66,7 @@ function place(t: TestContext) {
 }
 
 for (const mode of ['wal', 'delete']) {
-  test(`版本 4 的库打开后变成 6，数据一条不少，旁边多一份“升级前”备份（${mode}）`, t => {
+  test(`版本 4 的库打开后变成 7，数据一条不少，旁边多一份“升级前”备份（${mode}）`, t => {
     const p = place(t);
     makeV4(p.file, {mode});
     const {columns, before, oldSchema} = readOnly(p.file, db =>
@@ -73,7 +74,7 @@ for (const mode of ['wal', 'delete']) {
     assert.deepEqual(TABLES.filter(table => !before[table].length), [], '每张表都要有内容，才看得出丢没丢');
 
     const db = p.open();
-    assert.equal(pragma(db, 'user_version'), 6);
+    assert.equal(pragma(db, 'user_version'), 7);
     assert.deepEqual(contents(db, columns), before);
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
     assert.equal(pragma(db, 'integrity_check'), 'ok');
@@ -89,7 +90,7 @@ for (const mode of ['wal', 'delete']) {
     });
     db.close();
     p.open().close();
-    assert.equal(p.backups().length, 1, '已经是 6 了，再打开不再备份');
+    assert.equal(p.backups().length, 1, '已经是 7 了，再打开不再备份');
   });
 }
 
@@ -104,8 +105,18 @@ test('升级出来的库和新建的库，结构一模一样', t => {
   assert.deepEqual(readdirSync(path.join(p.dir, '新建')).filter(isBackup), [], '新建的库不用备份');
 });
 
-// 版本 5 只比 6 少 read_log.failure 这一列
-test('版本 5 的库升到 6：读过的记录都在，照旧写“读了”；旁边有备份', async t => {
+// 每一版比前一版多的东西，去掉就是前一版的库
+const UNDO: [version: number, sql: string][] = [
+  [7, `DROP TABLE alone_setups; DROP TABLE computed_views; DROP INDEX one_library_each;
+    ALTER TABLE projects DROP COLUMN use; ALTER TABLE result_versions DROP COLUMN computed_by`],
+  [6, 'ALTER TABLE read_log DROP COLUMN failure'],
+];
+function goBack(db: DatabaseSync, to: number): void {
+  for (const [version, sql] of UNDO) if (version > to) db.exec(sql);
+  db.exec(`PRAGMA user_version = ${to}`);
+}
+
+test('版本 5 的库升到 7：读过的记录都在，照旧写“读了”；旁边有备份', async t => {
   const f = await bench(t);
   const paper = await f.material('规划条件.pdf', 'a');
   await f.pages(paper, 8);
@@ -114,7 +125,7 @@ test('版本 5 的库升到 6：读过的记录都在，照旧写“读了”；
   await round.gpt.recordRead({tool: 'search_materials', query: '停车', failure: null});
   const wanted = schema(f.db);
   f.service.close();
-  f.db.exec('ALTER TABLE read_log DROP COLUMN failure; PRAGMA user_version = 5');
+  goBack(f.db, 5);
   const rows = (db: DatabaseSync) => db.prepare('SELECT * FROM read_log').all().map(row => ({...row}));
   const before = rows(f.db);
   assert.equal(before.length, 2);
@@ -123,13 +134,42 @@ test('版本 5 的库升到 6：读过的记录都在，照旧写“读了”；
   const history = await call(f.connect(f.open(), 'reader'), 'getStepHistory', {project_id: f.projectId, step_id: 'T1'});
   assert.deepEqual(history.filter((item: any) => item.kind === '读资料').map((item: any) => item.text), ['读了 规划条件.pdf 第 1–8 页', '搜了“停车”']);
   readOnly(f.dbPath, db => {
-    assert.equal(pragma(db, 'user_version'), 6);
+    assert.equal(pragma(db, 'user_version'), 7);
     assert.deepEqual(rows(db), before.map(row => ({...row, failure: null})));
     assert.deepEqual(schema(db), wanted, '和新建的库一样');
   });
   const [backup] = readdirSync(path.dirname(f.dbPath)).filter(isBackup);
   assert.match(backup, /升级前-v5-/);
   assert.deepEqual(readOnly(path.join(path.dirname(f.dbPath), backup), rows), before);
+});
+
+test('版本 6 的库升到 7：项目、成果、记录都在', async t => {
+  const f = await bench(t, {modules: aloneModules});
+  const project_id = f.projectId;
+  const paper = await f.material('规划条件.pdf', 'a');
+  await f.deliver('T1', {facts: [fact({material_id: paper, page: 3, grade: 'A'})]});
+  const round = await f.round('T2');
+  await round.draft(resultOf('T2'));
+  await round.submit();
+  const wanted = schema(f.db);
+  const look = async (client: Client) => ({
+    projects: await call(client, 'listProjects'), project: await call(client, 'getProject', {project_id}),
+    materials: await call(client, 'listMaterials', {project_id}), progress: await call(client, 'getProgress', {project_id}),
+    results: await Promise.all(['T1', 'T2'].map(step_id => call(client, 'readResult', {project_id, step_id}))),
+    history: await Promise.all(['T1', 'T2'].map(step_id => call(client, 'getStepHistory', {project_id, step_id}))),
+  });
+  const before = await look(f.owner);
+  f.service.close();
+  goBack(f.db, 6);
+  f.db.close();
+
+  const owner = f.connect(f.open(), 'owner');
+  assert.deepEqual(await look(owner), before);
+  assert.deepEqual(before.results.map(result => result.computed_by), [null, null]);
+  assert.deepEqual((await call(owner, 'listAllProjects')).map((item: any) => item.use), ['项目']);
+  await send(owner, 'startAlone', {module_id: 'k-double', name: '升级后做的'});
+  readOnly(f.dbPath, db => assert.deepEqual(schema(db), wanted, '和新建的库一样'));
+  assert.match(readdirSync(path.dirname(f.dbPath)).find(isBackup)!, /升级前-v6-/);
 });
 
 test('升级后接着用：旧记录查得到；原来标了“不给 GPT 看”的，算负责人标的', async t => {
@@ -175,7 +215,7 @@ for (const withShm of [true, false]) {
     const names = (db: DatabaseSync) => db.prepare('SELECT name FROM users ORDER BY rowid').all().map(row => row.name);
 
     const db = p.open();
-    assert.equal(pragma(db, 'user_version'), 6);
+    assert.equal(pragma(db, 'user_version'), 7);
     assert.deepEqual(names(db), ['赵甲', '钱乙', '孙丙', '李丁', '周戊']);
     assert.deepEqual(readOnly(p.backups()[0], names), names(db));
   });
@@ -282,7 +322,7 @@ test('几个程序同时打开同一个版本 4 的库：一个升级，别的�
     while (Date.now() < Number(start)) {}
     for (let i = 0; i < ${files}; i++) {
       const db = openDatabase(folder + '/' + i + '/project.db');
-      if (db.prepare('PRAGMA user_version').get().user_version !== 6) throw new Error('不是 6');
+      if (db.prepare('PRAGMA user_version').get().user_version !== 7) throw new Error('不是 7');
       db.prepare('INSERT INTO users VALUES (?, ?, ?)').run(crypto.randomUUID(), '周戊', '2026-01-06');
       db.close();
     }`;
@@ -323,7 +363,7 @@ test('版本比程序新：拒绝打开，提示用新版应用，不改文件�
   const p = place(t);
   p.open().close();
   const db = new DatabaseSync(p.file);
-  db.exec('PRAGMA user_version=7; PRAGMA journal_mode=DELETE');
+  db.exec('PRAGMA user_version=8; PRAGMA journal_mode=DELETE');
   db.close();
   const before = hash(p.file);
   assert.match(throws(() => openDatabase(p.file), 'invalid').message, /更新的应用.*请用新版应用打开/);

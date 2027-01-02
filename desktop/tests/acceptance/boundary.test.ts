@@ -7,7 +7,7 @@ import type {Json} from '../../src/core/errors.ts';
 import {GPT_TOOLS} from '../../src/core/module-definition.ts';
 import {METHODS} from '../../src/core/service.ts';
 import type {Client, MethodDef} from '../../src/core/service.ts';
-import {bench, call, fact, rejects, resultOf, seenIn, send} from '../helpers.ts';
+import {aloneModules, bench, call, fact, rejects, resultOf, seenIn, send} from '../helpers.ts';
 import type {Bench} from '../helpers.ts';
 
 type Input = {[key: string]: Json};
@@ -23,7 +23,7 @@ function contents(f: Bench): Record<string, unknown[]> {
 
 // 负责人自己开着一轮做包、一轮复核，项目里每种用户操作都正好有东西可做
 async function stage(t: TestContext) {
-  const f = await bench(t);
+  const f = await bench(t, {modules: aloneModules});
   const material_id = await f.material('规划条件.pdf', 'a');
   await f.pages(material_id, 8);
   await f.authorize('T2', {material_ids: [material_id]});
@@ -42,11 +42,25 @@ async function stage(t: TestContext) {
 
   const {projectId: project_id} = f;
   const {run_id} = work;
+  // 一件单独做的，软件已经算过一版
+  const {project_id: thing} = await send(f.owner, 'startAlone', {module_id: 'k-double', name: '翻一倍'});
+  const compute = (expected_version: number) => ({project_id: thing, step_id: 'D1', expected_version, used: [], view: null,
+    engine: {name: '翻一倍', version: '1', setup: null}, result: {...resultOf('T4'), data: {tables: {结果: {columns: ['原来', '翻倍'], rows: []}}}}});
+  await send(f.owner, 'saveComputed', compute(0));
   // 每个用户方法一份负责人能做成的输入
   const inputs: Record<string, Input> = {
     listModules: {},
     createProject: {name: '下级项目', module_id: 'k-test', type_id: null, parent: {project_id, conclusions: ['甲.1']}},
     listProjects: {},
+    listAllProjects: {},
+    startAlone: {module_id: 'k-double', name: '再来一件'},
+    listAlone: {},
+    renameAlone: {project_id: thing, name: '改过的'},
+    ensureLibrary: {module_id: 'k-shelf'},
+    saveSetup: {project_id: thing, slots: {}, answers: {}},
+    readSetup: {project_id: thing},
+    saveComputed: compute(1),
+    readComputed: {project_id: thing, step_id: 'D1', version: 1},
     getProject: {project_id},
     setMember: {project_id, user_id: f.users.outsider, role: '成员'},
     registerMaterial: {project_id, name: '新资料.pdf', rel_path: '项目资料/新资料.pdf', sha256: 'b'.repeat(64), size: 1},

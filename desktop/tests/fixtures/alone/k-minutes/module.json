@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "k-minutes",
+  "name": "记一记",
+  "kind": "专业",
+  "alone": true,
+  "gives": "一份记录",
+  "chapters": [{"id": "记", "title": "记一记", "board": "沟通"}],
+  "steps": [
+    {
+      "id": "M1",
+      "title": "记一记",
+      "segment": "记",
+      "chapter": "记",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "checklist": ["有依据"],
+      "method": []
+    }
+  ],
+  "confirm_points": []
+}

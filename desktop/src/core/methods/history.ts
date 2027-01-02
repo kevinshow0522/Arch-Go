@@ -36,8 +36,8 @@ function describeEvent(event: Event): {kind: string; text: string} {
 
 type Entry = {
   at: string;
-  by_name: string; // GPT 做的、自动停下的，写开着这一轮的人
-  kind: '开工' | '停下' | '续接点' | '提问' | '回答' | '存草稿' | '交回' | '用户修改' | '和方法不一致' | '看过不用改' | '退回'
+  by_name: string; // GPT 做的、自动停下的，写开着这一轮的人；软件算的，写点开始的人
+  kind: '开工' | '停下' | '续接点' | '提问' | '回答' | '存草稿' | '交回' | '用户修改' | '软件计算' | '和方法不一致' | '看过不用改' | '退回'
     | '这一步不做了' | '复核' | '读资料';
   text: string;
   version: number | null; // 说的是哪一版成果
@@ -105,10 +105,11 @@ function questionEntries({db}: Ctx, task: Task): Entry[] {
 
 function resultEntries({db}: Ctx, task: Task): Entry[] {
   const rows: Row[] = db.prepare(`
-    SELECT v.created_at AS at, u.name AS by_name, v.version, v.origin FROM result_versions v JOIN users u ON u.id = v.created_by
+    SELECT v.created_at AS at, u.name AS by_name, v.version, v.origin, v.computed_by IS NOT NULL AS computed FROM result_versions v JOIN users u ON u.id = v.created_by
     WHERE v.task_id = ? ORDER BY v.version`).all(task.id);
   return rows.map(row => {
     const {origin, version} = row;
+    if (row.computed) return entry(row, '软件计算', `软件算出第 ${version} 版`, version);
     if (origin === 'gpt') return entry(row, '存草稿', `GPT 存了第 ${version} 版草稿`, version);
     // 可能是从头写的，也可能只改了 GPT 草稿里的几个字，库里分不出来
     return entry(row, '用户修改',

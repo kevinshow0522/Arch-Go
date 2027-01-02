@@ -461,7 +461,7 @@ test('只读的人：在本机读出文字，不登记页数，也不当成故�
   library.resume();
   await until(() => calls.includes('listMaterials'));
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(calls, ['listProjects', 'listMaterials'], '读过的不再去登记');
+  assert.deepEqual(calls, ['listAllProjects', 'listMaterials'], '读过的不再去登记');
   library.enqueue({project_id: d.project_id, material_id: '没有', version: 1});
   await until(() => library.status().waiting === 0);
 });

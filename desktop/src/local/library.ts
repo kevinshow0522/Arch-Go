@@ -424,7 +424,7 @@ export function openLibrary(options: {path: string; workspace: Workspace; client
 
   // “还没读”不另外记：文字不在库里，或者页数没登记、和读出来的对不上
   async function findUnread(): Promise<void> {
-    for (const {project_id, role} of await client.call('listProjects', {}) as {project_id: string; role: string}[]) {
+    for (const {project_id, role} of await client.call('listAllProjects', {}) as {project_id: string; role: string}[]) {
       let files: Registered[] = [];
       try {
         files = await registered(project_id);

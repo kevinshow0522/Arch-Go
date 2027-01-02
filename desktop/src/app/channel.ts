@@ -18,7 +18,8 @@ export type Ki = {
 };
 
 // 窗口能用的项目服务方法，和做成以后是哪里变了（只是读的写 null）。新加的方法不写进来，窗口就用不了。
-// 特意不给的：openRunToken 的回答里有 GPT 凭证；registerMaterial 和 setMaterialPages 由导入和读取来做
+// 特意不给的：openRunToken 的回答里有 GPT 凭证；registerMaterial 和 setMaterialPages 由导入和读取来做；
+// startAlone、ensureLibrary、saveSetup、readSetup、saveComputed 由本机方法来叫，listAllProjects 只有主进程用得到
 const CALLS = new Map<unknown, Change['what'] | null>(Object.entries({
   listModules: null, listProjects: null, getProject: null, listPeople: null, listMaterials: null, readResult: null, getProgress: null,
   getConfirmation: null, listConfirmations: null, getMainline: null,
@@ -26,6 +27,7 @@ const CALLS = new Map<unknown, Change['what'] | null>(Object.entries({
   createProject: '项目', setMember: '项目', setMaterialHidden: '资料',
   authorizeWork: '项目', startRun: '项目', renewRun: '项目', stopRun: '项目', releaseTask: '项目',
   answerQuestion: '项目', saveUserResult: '项目', dropStep: '项目', acknowledgeChanges: '项目',
+  listAlone: null, readComputed: null, renameAlone: '项目',
   startReview: '项目', requestConfirmation: '项目', confirm: '项目', returnConfirmation: '项目', withdrawConfirmation: '项目',
 }));
 

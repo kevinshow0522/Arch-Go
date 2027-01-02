@@ -69,7 +69,8 @@ test('读出步骤、章节和确认点', () => {
   assert.equal(r.type_id, null);
   assert.deepEqual(r.chapters.map(c => c.id), ['甲', '乙']);
   assert.deepEqual(r.confirm_points.map(p => p.id), ['P1', 'P2', 'P3']);
-  assert.deepEqual(set().list(), [{id: 'k-test', name: '测试模块', kind: '流程', types: [{id: '改造', name: '改造项目'}]}]);
+  assert.deepEqual(set().list(), [{id: 'k-test', name: '测试模块', kind: '流程', alone: false, gives: null, engines: ['gpt'],
+    types: [{id: '改造', name: '改造项目'}]}]);
 });
 
 test('没写的可选字段补上默认值', () => {
@@ -82,6 +83,48 @@ test('没写的可选字段补上默认值', () => {
   assert.ok(first.tools.includes('search_materials'));
   assert.deepEqual(byId(r, 'T2').output, {tables: {}});
   assert.deepEqual(r.confirm_points[2].mainline, {});
+  assert.deepEqual([r.alone, r.gives, r.chapters.map(c => c.board), first.engine], [false, null, ['项目', '项目'], 'gpt']);
+});
+
+const alone = (name: string) => JSON.parse(readFileSync(path.join(fixtures, 'alone', name, 'module.json'), 'utf8'));
+const brokenAlone = (name: string, patch: (d: any) => void) => {
+  const d = alone(name);
+  patch(d);
+  return refusal(JSON.stringify(d)).message;
+};
+
+test('能单独做的：写明在哪个板块、得到什么、谁来做；软件自己算的步骤不用写方法，也没有工具', () => {
+  const modules = loadModules({moduleRoots: [path.join(fixtures, 'alone')], skillRoots: [skillRoot]});
+  assert.deepEqual(modules.list().map(({id, kind, alone, gives, engines}) => [id, kind, alone, gives, engines]), [
+    ['k-double', '专业', true, '每个数翻一倍是多少', ['本机']],
+    ['k-minutes', '专业', true, '一份记录', ['gpt']],
+    ['k-shelf', '专业', false, null, []],
+  ]);
+  const {chapters, steps: [step]} = modules.resolve('k-double', null);
+  assert.deepEqual([chapters[0]!.board, step!.engine, step!.tools, step!.method], ['校审', '本机', [], []]);
+  assert.equal(modules.resolve('k-minutes', null).steps[0]!.tools.length, 10, '给 GPT 做的，不写就是全部工具');
+});
+
+test('应用自带的模块都能加载：资料库、核对面积、资金测算', () => {
+  const desktop = path.resolve(import.meta.dirname, '..', '..');
+  const modules = loadModules({moduleRoots: [path.join(desktop, 'modules')], skillRoots: [path.join(desktop, '..', 'workflow', 'skills')]});
+  const boards = (id: string) => modules.resolve(id, null).chapters.map(chapter => chapter.board);
+  assert.deepEqual(modules.list().map(({id, name, alone, engines}) => [id, name, alone, engines, boards(id)]), [
+    ['area-check', '核对面积', true, ['本机'], ['校审']],
+    ['city-funds', '资金测算', true, ['本机'], ['城市']],
+    ['library', '资料库', false, [], ['资料']],
+  ]);
+});
+
+test('单独做的写得不对：拒绝加载，说明原因', () => {
+  assert.match(brokenAlone('k-double', d => { d.kind = '流程'; }), /只有“专业”的模块能单独做/);
+  assert.match(brokenAlone('k-double', d => { delete d.gives; }), /gives/);
+  assert.match(brokenAlone('k-double', d => { d.steps = []; }), /没有步骤/);
+  assert.match(brokenAlone('k-double', d => { d.chapters[0].board = '别的'; }), /board/);
+  assert.match(brokenAlone('k-double', d => { d.steps[0].engine = '别的'; }), /步骤 D1.*engine/);
+  assert.match(brokenAlone('k-double', d => { d.steps[0].tools = ['get_work_card']; }), /步骤 D1.*软件自己算.*tools/);
+  assert.match(brokenAlone('k-double', d => { d.steps[0].method = [{skill: 'test-skill', headings: ['收集']}]; }), /步骤 D1.*软件自己算.*method/);
+  assert.match(brokenAlone('k-minutes', d => { delete d.steps[0].method; }), /步骤 M1：缺少字段「method」/, '给 GPT 做的还是必须写');
 });
 
 test('项目类型只列增减，原定义不变', () => {

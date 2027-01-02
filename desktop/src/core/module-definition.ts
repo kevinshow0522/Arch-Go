@@ -12,6 +12,10 @@ export const GPT_TOOLS = {
 // 少了这几个工具，这一步就没法开工或交回
 const NEEDED_TOOLS = ['get_work_card', 'save_draft', 'submit_package'];
 
+export const BOARDS = ['项目', '资料', '沟通', '研究', '城市', '设计', '室内', '表达', '校审', '经营'] as const;
+export type Board = typeof BOARDS[number];
+export type Engine = 'gpt' | '本机'; // 这一步谁来做：GPT，或者软件自己算
+
 export type StepDef = {
   id: string; title: string; segment: string; chapter: string;
   required: boolean; tier: '深度' | '常规'; online: boolean;
@@ -21,6 +25,7 @@ export type StepDef = {
   concludes: string[]; // 本步写哪几条结论的编号
   checklist: string[];
   output: {tables: Record<string, string[]>}; // 表名 → 必有的列
+  engine: Engine; // 以前建的项目存的定义里没有，就是 gpt
   tools: string[]; // 不写就是全部 work 工具
   method: {skill: string; file: string; headings: string[]}[]; // file 默认 SKILL.md
 };
@@ -34,10 +39,13 @@ export type TypeDef = {
   add_confirm_points: ConfirmPoint[];
 };
 export type ModuleDef = {format: 1; id: string; name: string; kind: '流程' | '专业';
-  chapters: {id: string; title: string}[]; steps: StepDef[]; confirm_points: ConfirmPoint[]; types: TypeDef[]};
+  alone: boolean; // 能不能单独做
+  gives: string | null; // 一句话，得到什么
+  chapters: {id: string; title: string; board: Board}[]; steps: StepDef[]; confirm_points: ConfirmPoint[]; types: TypeDef[]};
 export type ResolvedDef = Omit<ModuleDef, 'types'> & {type_id: string | null};
 export type ModuleSet = {
-  list(): {id: string; name: string; kind: string; types: {id: string; name: string}[]}[];
+  // engines 是它的步骤由谁来做，没有步骤就是空的
+  list(): {id: string; name: string; kind: string; alone: boolean; gives: string | null; engines: Engine[]; types: {id: string; name: string}[]}[];
   resolve(moduleId: string, typeId: string | null): ResolvedDef;
   methodText(step: StepDef): {skill: string; heading: string; text: string}[];
 };
@@ -65,6 +73,7 @@ const stepShape = {
   concludes: texts,
   checklist: z.array(text),
   output: z.strictObject({tables: z.record(text, z.array(text)).default({})}).prefault({}),
+  engine: z.enum(['gpt', '本机']).default('gpt'),
   tools: z.array(text).default(() => [...GPT_TOOLS.work]),
   method: z.array(z.strictObject({
     skill: text.refine(value => inside(value) && !/[\\/]/.test(value)),
@@ -72,6 +81,10 @@ const stepShape = {
     headings: z.array(text).min(1),
   })),
 };
+
+// 软件自己算的步骤不用写工具和方法，补成空的；写了的由 check 拦下
+const stepWith = <T extends z.ZodRawShape>(shape: T) => z.preprocess(
+  (step: any) => step?.engine === '本机' ? {tools: [], method: [], ...step} : step, z.strictObject(shape));
 
 const confirmPoint = z.strictObject({
   id: text,
@@ -85,13 +98,15 @@ const moduleSchema = z.strictObject({
   id: text,
   name: text,
   kind: z.enum(['流程', '专业']),
-  chapters: z.array(z.strictObject({id: text, title: text})),
-  steps: z.array(z.strictObject(stepShape)),
+  alone: z.boolean().default(false),
+  gives: text.nullable().default(null),
+  chapters: z.array(z.strictObject({id: text, title: text, board: z.enum(BOARDS).default('项目')})),
+  steps: z.array(stepWith(stepShape)),
   confirm_points: z.array(confirmPoint),
   types: z.array(z.strictObject({
     id: text,
     name: text,
-    add_steps: z.array(z.strictObject({...stepShape, place_after: text})).default([]),
+    add_steps: z.array(stepWith({...stepShape, place_after: text})).default([]),
     remove_steps: texts,
     // 项目类型只能收紧要求，所以 required 只能写 true
     change_steps: z.record(text, z.strictObject({
@@ -193,6 +208,12 @@ function check(def: ResolvedDef, skillRoots: string[]): string[] {
     for (const id of duplicates(ids)) problems.push(`${label} ${id}：编号重复`);
   }
 
+  if (def.alone) {
+    if (def.kind !== '专业') problems.push('字段「alone」：只有“专业”的模块能单独做');
+    if (def.gives === null) problems.push('缺少字段「gives」：能单独做的，要写得到什么');
+    if (!def.steps.length) problems.push('能单独做，却没有步骤');
+  }
+
   const writers = new Map<string, string>();
   for (const step of def.steps) {
     for (const id of step.concludes) {
@@ -232,8 +253,12 @@ function check(def: ResolvedDef, skillRoots: string[]): string[] {
     for (const tool of step.tools) {
       if (!(GPT_TOOLS.work as readonly string[]).includes(tool)) problems.push(`${where}：工具「${tool}」不能给 GPT 用`);
     }
-    for (const tool of NEEDED_TOOLS) {
-      if (!step.tools.includes(tool)) problems.push(`${where}：tools 里缺少必备的工具「${tool}」`);
+    if (step.engine === '本机') {
+      for (const field of ['tools', 'method'] as const) if (step[field].length) problems.push(`${where}：由软件自己算，不能写 ${field}`);
+    } else {
+      for (const tool of NEEDED_TOOLS) {
+        if (!step.tools.includes(tool)) problems.push(`${where}：tools 里缺少必备的工具「${tool}」`);
+      }
     }
     for (const {skill, file, headings} of step.method) {
       for (const heading of headings) {
@@ -430,8 +455,8 @@ export function loadModules(options: {moduleRoots: string[]; skillRoots: string[
   }
 
   return {
-    list: () => [...modules.values()].map(({id, name, kind, types}) =>
-      ({id, name, kind, types: types.map(type => ({id: type.id, name: type.name}))})),
+    list: () => [...modules.values()].map(({id, name, kind, alone, gives, steps, types}) =>
+      ({id, name, kind, alone, gives, engines: [...new Set(steps.map(step => step.engine))], types: types.map(type => ({id: type.id, name: type.name}))})),
 
     resolve(moduleId, typeId) {
       const module = modules.get(moduleId);

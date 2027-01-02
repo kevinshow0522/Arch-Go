@@ -198,7 +198,7 @@ test('等着写库的时候这一轮被结束了：也写不进去', async t => 
 // 不查角色的方法谁都能调，以后新增的方法不能忘了写 minRole
 test('用户方法里只有这几个不查角色', () => {
   const open = [...METHODS.values()].filter(m => m.who === 'user' && m.minRole === null).map(m => m.name);
-  assert.deepEqual(open.sort(), ['createProject', 'listModules', 'listProjects']);
+  assert.deepEqual(open.sort(), ['createProject', 'ensureLibrary', 'listAllProjects', 'listAlone', 'listModules', 'listProjects', 'startAlone']);
 });
 
 test('每个写方法都要求 request_id', async t => {
@@ -435,7 +435,8 @@ test('版本表不能改也不能删', async t => {
       VALUES ('${confirmation}', '${f.projectId}', 'P1', '${sha}', '[]', 'open', '${user}', '${at}');`);
   const rows: Record<string, string> = {
     material_versions: `'${material}', 1, '${sha}', '甲.pdf', '项目资料/甲.pdf', '${user}', '${at}'`,
-    result_versions: `'${task}', 1, '${run}', 'gpt', '{}', '[]', '[]', '${user}', '${at}', NULL`,
+    result_versions: `'${task}', 1, '${run}', 'gpt', '{}', '[]', '[]', '${user}', '${at}', NULL, NULL`,
+    computed_views: `'${task}', 1, '{}'`,
     basis_acks: `'${task}', 1, 'material:甲', '${sha}', '看过', '${user}', '${at}'`,
     run_notes: `'${note}', '${run}', '${task}', 'progress', '{}', '${user}', '${at}'`,
     step_drops: `'${note}', '${task}', 0, '不用做', '${user}', '${at}'`,
@@ -447,7 +448,7 @@ test('版本表不能改也不能删', async t => {
   for (const [table, values] of Object.entries(rows)) {
     db.exec(`INSERT INTO ${table} VALUES (${values})`);
     const before = db.prepare(`SELECT * FROM ${table}`).all();
-    assert.throws(() => db.exec(`UPDATE ${table} SET created_at = '改掉'`), /只能加新版/, table);
+    assert.throws(() => db.exec(`UPDATE ${table} SET rowid = rowid`), /只能加新版/, table);
     assert.throws(() => db.exec(`DELETE FROM ${table}`), /只能加新版/, table);
     assert.throws(() => db.exec(`INSERT OR REPLACE INTO ${table} VALUES (${values})`), /只能加新版/, table);
     assert.deepEqual(db.prepare(`SELECT * FROM ${table}`).all(), before);

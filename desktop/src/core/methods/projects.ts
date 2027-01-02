@@ -79,6 +79,21 @@ function carriedFrom(ctx: Read, projectId: string) {
   };
 }
 
+export type Use = '项目' | '单独做' | '资料库';
+type NewProject = {name: string; definition: ResolvedDef; use: Use; parent_id?: string | null};
+
+// 定义整份存下来，以后只读这一份：模块升级不影响已有的项目。建的人是负责人
+export function addProject({db, actor, now}: Ctx, {name, definition, use, parent_id = null}: NewProject): string {
+  const id = randomUUID();
+  db.prepare(`INSERT INTO projects (id, name, module_id, type_id, definition, parent_id, created_by, created_at, use)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, name, definition.id, definition.type_id, JSON.stringify(definition), parent_id, actor.user_id, now.toISOString(), use);
+  db.prepare("INSERT INTO members (project_id, user_id, role) VALUES (?, ?, '负责人')").run(id, actor.user_id);
+  const addTask = db.prepare('INSERT INTO tasks (id, project_id, step_id) VALUES (?, ?, ?)');
+  for (const step of definition.steps) addTask.run(randomUUID(), id, step.id);
+  return id;
+}
+
 export const projectMethods: MethodDef[] = [
   {
     name: 'listModules', who: 'user', write: false, minRole: null,
@@ -91,20 +106,11 @@ export const projectMethods: MethodDef[] = [
     input: z.strictObject({name: text, module_id: text, type_id: text.nullable(), parent: parentInput.optional()}),
     projectOf: () => null,
     run(ctx, {name, module_id, type_id, parent}) {
-      const {db, actor, now, modules} = ctx;
-      // 整份存下来，以后只读这一份：模块升级不影响已有的项目
-      const definition = modules.resolve(module_id, type_id);
+      const definition = ctx.modules.resolve(module_id, type_id);
       if (parent) checkCarried(ctx, definition, parent);
-      const id = randomUUID();
-      db.prepare(`INSERT INTO projects (id, name, module_id, type_id, definition, parent_id, created_by, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, name, module_id, type_id, JSON.stringify(definition), parent?.project_id ?? null, actor.user_id,
-          now.toISOString());
-      db.prepare("INSERT INTO members (project_id, user_id, role) VALUES (?, ?, '负责人')").run(id, actor.user_id);
-      const addTask = db.prepare('INSERT INTO tasks (id, project_id, step_id) VALUES (?, ?, ?)');
-      for (const step of definition.steps) addTask.run(randomUUID(), id, step.id);
+      const id = addProject(ctx, {name, definition, use: '项目', parent_id: parent?.project_id});
       // 只记编号；内容和摘要以后从上级现查
-      const addInput = db.prepare('INSERT INTO project_inputs (project_id, conclusion, parent_id) VALUES (?, ?, ?)');
+      const addInput = ctx.db.prepare('INSERT INTO project_inputs (project_id, conclusion, parent_id) VALUES (?, ?, ?)');
       for (const conclusion of parent?.conclusions ?? []) addInput.run(id, conclusion, parent!.project_id);
       return {project_id: id};
     },
@@ -115,6 +121,16 @@ export const projectMethods: MethodDef[] = [
     projectOf: () => null,
     run: ({db, actor}) => db.prepare(`
       SELECT p.id AS project_id, p.name, p.module_id, p.type_id, m.role
+      FROM projects p JOIN members m ON m.project_id = p.id
+      WHERE m.user_id = ? AND p.use = '项目' ORDER BY p.rowid`).all(actor.user_id) as any,
+  },
+  {
+    // 连单独做的和资料库也在里面。读文字、导入要把每一处都照顾到
+    name: 'listAllProjects', who: 'user', write: false, minRole: null,
+    input: z.strictObject({}),
+    projectOf: () => null,
+    run: ({db, actor}) => db.prepare(`
+      SELECT p.id AS project_id, p.name, p.module_id, p.use, m.role
       FROM projects p JOIN members m ON m.project_id = p.id
       WHERE m.user_id = ? ORDER BY p.rowid`).all(actor.user_id) as any,
   },

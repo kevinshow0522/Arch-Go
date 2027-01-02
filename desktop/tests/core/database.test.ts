@@ -15,10 +15,10 @@ const src = path.join(import.meta.dirname, '..', '..', 'src', 'core');
 const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 const count = (db: DatabaseSync, table: string) => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n;
 
-test('新库版本号是 6，旧服务打不开', async t => {
+test('新库版本号是 7，旧服务打不开', async t => {
   const f = await fixture(t);
   f.service.close();
-  assert.equal(readFileSync(f.dbPath).readUInt32BE(60), 6);
+  assert.equal(readFileSync(f.dbPath).readUInt32BE(60), 7);
   const before = hash(f.dbPath);
   const old = path.join(src, '..', '..', '..', 'workflow', 'kigaga-workflow-v0.3', 'src', 'project-service.mjs');
   const {ProjectService} = await import(pathToFileURL(old).href);
@@ -40,7 +40,7 @@ function refused(dbPath: string): void {
 
 test('版本 1–3 和更新的、没有本应用标记的库都不打开，也不改文件', t => {
   const {dir} = tempDir(t);
-  for (const version of [1, 2, 3, 5, 6]) {
+  for (const version of [1, 2, 3, 5, 6, 7]) {
     for (const mode of ['delete', 'wal']) {
       const dbPath = path.join(dir, `旧库 ${version} ${mode}`, '库.db');
       mkdirSync(path.dirname(dbPath));
@@ -91,7 +91,7 @@ for (const withShm of [true, false]) {
     const {dir, closers} = tempDir(t);
     for (const [name, inFile, sql] of [
       ['旧版', 3, 'CREATE TABLE 后加的表 (id TEXT)'],
-      ['新版', 6, 'PRAGMA user_version=7'], // 主文件里还写着 6
+      ['新版', 7, 'PRAGMA user_version=8'], // 主文件里还写着 7
     ] as const) {
       const left = crashed({dir: path.join(dir, name), closers},
         `PRAGMA user_version=${inFile}; PRAGMA wal_checkpoint(TRUNCATE); ${sql}`, withShm);

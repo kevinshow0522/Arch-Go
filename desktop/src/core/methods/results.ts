@@ -23,13 +23,14 @@ const stepInput = {project_id: text, step_id: text};
 export const stepOf = (def: ResolvedDef, stepId: string): StepDef => def.steps.find(step => step.id === stepId)!;
 
 export function addVersion(ctx: Ctx, taskId: string, origin: 'gpt' | 'user' | 'external',
-  {result, basis, waived, edited_from = null}: {result: Result; basis: Ref[]; waived: string[]; edited_from?: number | null}): number {
+  {result, basis, waived, edited_from = null, computed_by = null}:
+    {result: Result; basis: Ref[]; waived: string[]; edited_from?: number | null; computed_by?: Json}): number {
   const {db, actor, now} = ctx;
   const version = latestVersion(db, taskId) + 1;
   db.prepare(`INSERT INTO result_versions (task_id, version, run_id, origin, payload, basis, waived, created_by, created_at,
-    edited_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    edited_from, computed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(taskId, version, actor.kind === 'gpt' ? actor.run_id : null, origin, JSON.stringify(result), JSON.stringify(basis),
-      JSON.stringify(waived), actor.user_id, now.toISOString(), edited_from);
+      JSON.stringify(waived), actor.user_id, now.toISOString(), edited_from, computed_by === null ? null : JSON.stringify(computed_by));
   return version;
 }
 
@@ -134,6 +135,25 @@ type Seen = Pick<Ref, 'kind' | 'id'> & {current_version: number | null};
 
 const showClaim = ({run_id, user_id, name, expires_at}: Claim) => ({run_id, user_id, name, expires_at});
 
+type Saving = {project_id: string; step_id: string; expected_version: number}; // expected_version 是看到的最新一版，还没有成果就是 0
+
+// 人交的、软件算的，存以前都要查：没有人在做，结论没有确认，也没有别人刚存的新的一版
+export function openToSave(ctx: Ctx, {project_id, step_id, expected_version}: Saving): {task: Task; def: ResolvedDef; step: StepDef} {
+  const {db} = ctx;
+  const task = findTask(db, project_id, step_id);
+  const def = definitionOf(ctx, project_id);
+  const step = stepOf(def, step_id);
+  const claim = liveClaim(ctx, task.id);
+  if (claim) throw new ApiError('busy', '这一步正有人在做或复核，请等这一轮结束，或者先停下再改。', showClaim(claim));
+  endExpired(ctx, task.id); // 要在存新的一版之前，那一轮存没存过成果才看得准
+  refuseConfirmed(ctx, project_id, step);
+  const latest = latestVersion(db, task.id);
+  if (latest !== expected_version) {
+    throw new ApiError('changed', '这一步的成果已经有了更新的一版，请看过再改。', {latest_version: latest});
+  }
+  return {task, def, step};
+}
+
 export const resultMethods: MethodDef[] = [
   {
     name: 'answerQuestion', who: 'user', write: true, minRole: '成员',
@@ -157,22 +177,12 @@ export const resultMethods: MethodDef[] = [
   },
   {
     name: 'saveUserResult', who: 'user', write: true, minRole: '成员',
-    input: z.strictObject({...stepInput, expected_version: z.int().nonnegative(), // 看到的最新一版，还没有成果就是 0
+    input: z.strictObject({...stepInput, expected_version: z.int().nonnegative(),
       result: resultSchema, origin: z.enum(['user', 'external'])}),
     projectOf: (_, input) => input.project_id,
     run(ctx, {project_id, step_id, expected_version, result, origin}) {
       const {db} = ctx;
-      const task = findTask(db, project_id, step_id);
-      const def = definitionOf(ctx, project_id);
-      const step = stepOf(def, step_id);
-      const claim = liveClaim(ctx, task.id);
-      if (claim) throw new ApiError('busy', '这一步正有人在做或复核，请等这一轮结束，或者先停下再改。', showClaim(claim));
-      endExpired(ctx, task.id); // 要在存新的一版之前，那一轮存没存过成果才看得准
-      refuseConfirmed(ctx, project_id, step);
-      const latest = latestVersion(db, task.id);
-      if (latest !== expected_version) {
-        throw new ApiError('changed', '这一步的成果已经有了更新的一版，请看过再改。', {latest_version: latest});
-      }
+      const {task, def, step} = openToSave(ctx, {project_id, step_id, expected_version});
 
       // 用户改的是显示给他的那一版，写明的跳过跟着它；没有那一版，或者重新登记，才看最近的授权
       const shown = origin === 'user' ? shownVersion(ctx, task.id) : null;
@@ -185,7 +195,7 @@ export const resultMethods: MethodDef[] = [
       // 和“看过，不用改”一样，先看显示给用户的那一版，不是没交回的新草稿
       const old = shown === null ? [] : outdatedRefs(ctx, task.id, shown);
       // 用户也可能是照着那份新草稿改的，所以它用过的也要看，在显示的那一版上点过“看过”的不算
-      const draft = shown === null ? [] : outdatedRefs(ctx, task.id, latest, shown);
+      const draft = shown === null ? [] : outdatedRefs(ctx, task.id, expected_version, shown);
       const kept = [...old, ...draft.filter(ref => !old.some(other => refKey(other) === refKey(ref)))];
       const unseen = shown === null ? [] : unseenUpstream(ctx, task.id, shown);
       refuseWrong([
@@ -213,9 +223,11 @@ export const resultMethods: MethodDef[] = [
         .get(task.id, version ?? shownVersion(ctx, task.id));
       if (!row) throw new ApiError('not_found', version ? '没有这一版成果。' : '这一步还没有成果。');
       const basis: Ref[] = JSON.parse(String(row.basis));
+      const computed = JSON.parse(row.computed_by as string);
       return {
         step_id, version: Number(row.version), latest_version: latestVersion(db, task.id), submitted_version: task.submitted_version,
         origin: String(row.origin),
+        computed_by: computed && {name: computed.name, version: computed.version}, // 哪个算法的哪一版，不是软件算的就是 null
         author: {user_id: String(row.created_by), name: String(row.name)},
         created_at: String(row.created_at),
         result: JSON.parse(String(row.payload)),

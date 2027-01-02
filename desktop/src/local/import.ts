@@ -155,7 +155,7 @@ export function openImporter({workspace, client, library, unfinished, note}:
   async function runNow(batch: Batch): Promise<ImportResult[]> {
     const {project_id: projectId, left} = batch;
     const known = await registered(projectId);
-    const projects = await client.call('listProjects', {}) as {project_id: string; role: string}[];
+    const projects = await client.call('listAllProjects', {}) as {project_id: string; role: string}[];
     // 先查，不然文件复制进去了却登记不上
     if (projects.find(item => item.project_id === projectId)?.role === '只读') {
       throw new ApiError('forbidden', '你在这个项目里只能看，不能导入资料。');

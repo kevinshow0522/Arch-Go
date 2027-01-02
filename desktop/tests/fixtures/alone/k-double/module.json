@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "id": "k-double",
+  "name": "翻一倍",
+  "kind": "专业",
+  "alone": true,
+  "gives": "每个数翻一倍是多少",
+  "chapters": [{"id": "算", "title": "翻一倍", "board": "校审"}],
+  "steps": [
+    {
+      "id": "D1",
+      "title": "翻一倍",
+      "segment": "算",
+      "chapter": "算",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "engine": "本机",
+      "checklist": [],
+      "output": {"tables": {"结果": ["原来", "翻倍"]}}
+    }
+  ],
+  "confirm_points": []
+}

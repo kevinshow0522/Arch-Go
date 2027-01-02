@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "k-shelf",
+  "name": "书架",
+  "kind": "专业",
+  "chapters": [{"id": "书架", "title": "书架", "board": "资料"}],
+  "steps": [],
+  "confirm_points": []
+}

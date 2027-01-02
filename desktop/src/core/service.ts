@@ -5,6 +5,7 @@ import {digest} from './basis.ts';
 import {openDatabase, transaction} from './database.ts';
 import {ApiError} from './errors.ts';
 import type {Json} from './errors.ts';
+import {aloneMethods} from './methods/alone.ts';
 import {confirmationMethods} from './methods/confirmations.ts';
 import {gptWorkMethods} from './methods/gpt-work.ts';
 import {historyMethods} from './methods/history.ts';
@@ -61,7 +62,7 @@ function register(defs: MethodDef[]): ReadonlyMap<string, MethodDef> {
 }
 
 export const METHODS = register([...projectMethods, ...materialMethods, ...runMethods, ...resultMethods, ...gptWorkMethods,
-  ...readingMethods, ...confirmationMethods, ...historyMethods]);
+  ...readingMethods, ...confirmationMethods, ...historyMethods, ...aloneMethods]);
 
 function tokenStore(): TokenStore {
   const actors = new Map<string, Actor>(); // 键是凭证的 SHA-256

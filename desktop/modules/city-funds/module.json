@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "city-funds",
+  "name": "资金测算",
+  "kind": "专业",
+  "alone": true,
+  "gives": "总投资、已落实的钱、还缺多少",
+  "chapters": [{"id": "资金测算", "title": "资金测算", "board": "城市"}],
+  "steps": [
+    {
+      "id": "资金测算",
+      "title": "资金测算",
+      "segment": "资金测算",
+      "chapter": "资金测算",
+      "required": true,
+      "tier": "常规",
+      "online": false,
+      "engine": "本机",
+      "checklist": []
+    }
+  ],
+  "confirm_points": []
+}
