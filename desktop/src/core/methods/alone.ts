@@ -22,8 +22,9 @@ const onlyProject = z.strictObject({project_id: text});
 const projectOfInput = (_: Ctx, input: {project_id: string}) => input.project_id;
 const materialVersion = z.strictObject({material_id: text, version: z.int().positive()});
 const slotFiles = z.record(text, z.array(materialVersion)); // 哪一格放了哪几份
-// 一个回答，和回答时各格放的是哪几份。换了文件还算不算数，由用它的人看
-const given = z.strictObject({value: text, slots: slotFiles});
+const verbatim = z.string().min(1); // 问题的编号和选项照原样：里面可能是图层名，两头的空格也算
+// 一个回答，和看着问题时各格放的是哪几份。换了文件还算不算数，由用它的人看
+const given = z.strictObject({value: verbatim, slots: slotFiles});
 
 export type Slots = z.infer<typeof slotFiles>;
 export type Given = z.infer<typeof given>;
@@ -104,7 +105,7 @@ export const aloneMethods: MethodDef[] = [
   {
     // 现在放了什么、答了什么。每件事只有一份，新的盖掉旧的；算过的那几版，各自记着当时的
     name: 'saveSetup', who: 'user', write: true, minRole: '成员',
-    input: z.strictObject({project_id: text, slots: slotFiles, answers: z.record(text, z.array(given))}),
+    input: z.strictObject({project_id: text, slots: slotFiles, answers: z.record(verbatim, z.array(given))}),
     projectOf: projectOfInput,
     run({db, actor, now}, {project_id, slots, answers}) {
       requireAlone(db, project_id);

@@ -35,6 +35,7 @@ type Answers = Record<string, string>; // 现在算数的回答
 // 算的时候用的：哪几份文件，问了什么、选了什么。写成话，以后不再问这个了也看得懂
 type Choice = {id: string; question: string; value: string; label: string};
 type Basis = {slots: Slots; choices: Choice[]};
+type Changes = {slots: Slots; answers: Record<string, string | null>; shown?: Slots};
 type Look = {key: string; stop: AbortController; answer: Promise<Looked>};
 type Shown = {version: number; made_at: string; headline: string; result: Result;
   engine: {name: string; version: string} | null; setup: Basis | null; view: any};
@@ -46,13 +47,15 @@ const sameFiles = (a: Slots[string] = [], b: Slots[string] = []) => a.length ===
 const quoted = (names: string[]) => names.map(name => `“${name}”`).join('、');
 const shortened = (line: string) => Array.from(line).length > MAX_TITLE ? `${Array.from(line).slice(0, MAX_TITLE - 1).join('')}…` : line;
 
-// 一个回答只对当时的那几份文件算数：它管的那几格里，放的还要和回答时一样
-function counts({thing, setup}: Opened, ask: string, given: Given): boolean {
-  const about = thing?.about?.(ask) ?? thing?.slots.map(({id}) => id) ?? [];
-  return about.every(id => sameFiles(given.slots[id], setup.slots[id]));
+// 一个回答只对看着问题时的那几份文件算数：它管的那几格里，放的要和 slots 一样。
+// 没说管哪几格的，说了一个没有的格的，都当成管所有的格：宁可多问一次
+function counts(thing: Thing<any, any>, ask: string, given: Given, slots: Slots): boolean {
+  const all = thing.slots.map(({id}) => id);
+  const about = thing.about?.(ask) ?? all;
+  return (about.every(id => all.includes(id)) ? about : all).every(id => sameFiles(given.slots[id], slots[id]));
 }
-const answersOf = (now: Opened): Answers => Object.fromEntries(Object.entries(now.setup.answers).flatMap(([ask, list]) =>
-  list.filter(given => counts(now, ask, given)).map(({value}) => [ask, value])));
+const answersOf = ({thing, setup}: Opened): Answers => thing === null ? {} : Object.fromEntries(Object.entries(setup.answers)
+  .flatMap(([ask, list]) => list.filter(given => counts(thing, ask, given, setup.slots)).map(({value}) => [ask, value])));
 
 // 不在选项里的不算选了
 const choicesOf = (asks: Ask[], answers: Answers): Choice[] => asks.flatMap(({id, question, options}) =>
@@ -192,9 +195,10 @@ export function thingMethods({dataDir, current, workspace, calculator, things, d
     return kept;
   }
 
-  // 只改写了的：slots 里每一处整个换掉，answers 里写 null 的去掉。给别的文件的回答留着，换回来还用得上
-  async function change(now: Opened, slots: Slots, answers: Record<string, string | null>): Promise<Opened> {
-    const {project_id, module, name, setup} = now;
+  // 只改写了的：slots 里每一处整个换掉，answers 里写 null 的去掉。给别的文件的回答留着，换回来还用得上。
+  // 回答记给 shown，不记给现在放着的：新文件还在认的时候，屏幕上还是旧文件的问题
+  async function change(now: Opened, {slots, answers, shown}: Changes): Promise<Opened> {
+    const {project_id, module, name, thing, setup} = now;
     const known = (await filesIn(project_id)).flat();
     const next: Setup = {slots: {...setup.slots}, answers: {...setup.answers}};
     for (const [id, items] of Object.entries(slots)) {
@@ -202,8 +206,10 @@ export function thingMethods({dataDir, current, workspace, calculator, things, d
         .map(({material_id, version}) => ({material_id, version}));
     }
     for (const [ask, value] of Object.entries(answers)) {
-      const others = (setup.answers[ask] ?? []).filter(given => !counts({...now, setup: next}, ask, given));
-      next.answers[ask] = value === null ? others : [...others, {value, slots: next.slots}];
+      if (!thing) throw new ApiError('blocked', '这件事现在不能由软件算，没有存下回答。');
+      if (!shown) throw new ApiError('invalid', '没有说明回答的是哪几份文件的问题，没有存。');
+      const others = (setup.answers[ask] ?? []).filter(given => !counts(thing, ask, given, shown));
+      next.answers[ask] = value === null ? others : [...others, {value, slots: shown}];
     }
     await write('saveSetup', {project_id, ...next});
     if (name !== module.name || !nothing(setup) || nothing(next)) return {...now, setup: next};
@@ -265,13 +271,14 @@ export function thingMethods({dataDir, current, workspace, calculator, things, d
       const files = await locate(now, stop);
       const run = await calculator.run(module.id, files, Object.fromEntries(choices.map(({id, value}) => [id, value])), stop);
       return {run: plainMarks(run as Json) as Run, input: {step_id, expected_version: latest_version ?? 0,
-        used: Object.values(slots).flat(), engine: {...thing.engine, setup: {slots, choices} satisfies Basis}}};
+        used: Object.values(slots).flat(), engine: {...thing.engine, setup: {slots, choices: plainMarks(choices)} satisfies Basis}}};
     });
     // 标题就是一句话结论，做过的列表里看得到。太长的截短，整句和这一版一起存
     return write('saveComputed', {project_id, ...input, result: {...run.result, title: shortened(run.headline)}, headline: run.headline, view: run.view});
   }
 
-  const file = z.strictObject({material_id: text, version: z.int().positive()});
+  const slotFiles = z.record(text, z.array(z.strictObject({material_id: text, version: z.int().positive()})));
+  const verbatim = z.string().min(1); // 问题的编号和选项照原样：里面可能是图层名，两头的空格也算
   return {
     // 十个板块，和每个板块能做的事。ready 是接入了：有模块，要软件算的也会算。slots 是要放什么，还没开始也能先给人看
     listThings: method({board: z.enum(BOARDS).optional()}, async ({board}) => {
@@ -295,13 +302,14 @@ export function thingMethods({dataDir, current, workspace, calculator, things, d
     }, {holds: true}),
 
     // 放什么、答什么，都可以只写改了的；什么都不写就是再认一遍。
-    // problem 是认不下去的原因；found 是认出来的，asks 是要问的，answer 是已经答的，给别的文件答的不算
-    setThing: method({...project, slots: z.record(text, z.array(file)).default({}), answers: z.record(text, text.nullable()).default({})},
-      async ({project_id, slots, answers}) => {
+    // problem 是认不下去的原因；found 是认出来的，asks 是要问的，answer 是已经答的，给别的文件答的不算。
+    // 写了 answers 就要写 shown：看到这些问题的那个回答里，各格放的是哪几份
+    setThing: method({...project, slots: slotFiles.default({}), answers: z.record(verbatim, verbatim.nullable()).default({}), shown: slotFiles.optional()},
+      async ({project_id, slots, answers, shown}) => {
         refuseRunning(project_id);
         const now = await inTurn(async () => {
           const before = await opened(project_id);
-          return Object.keys(slots).length || Object.keys(answers).length ? change(before, slots, answers) : before;
+          return Object.keys(slots).length || Object.keys(answers).length ? change(before, {slots, answers, shown}) : before;
         });
         let looked: Looked = {found: null, asks: []};
         let problem: string | null = null;

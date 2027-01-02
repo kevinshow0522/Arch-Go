@@ -203,7 +203,7 @@ test('放了什么、答了什么，没算以前也记着；换成新的就盖�
   const project_id = await f.start();
   assert.deepEqual(await call(f.owner, 'readSetup', {project_id}), {slots: {}, answers: {}});
   const slots = {数: [{material_id: '甲', version: 1}]};
-  const first = {slots, answers: {倍数: [{value: '2', slots: {}}, {value: '3', slots}], 对照: []}};
+  const first = {slots, answers: {倍数: [{value: '2', slots: {}}, {value: '3', slots}], ' 图层 ': [{value: ' 墙 ', slots}], 对照: []}}; // 空格照样
   await send(f.owner, 'saveSetup', {project_id, ...first});
   const reopened = f.connect(f.open(), 'owner');
   assert.deepEqual(await call(reopened, 'readSetup', {project_id}), first);

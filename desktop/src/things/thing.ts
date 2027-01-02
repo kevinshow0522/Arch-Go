@@ -16,7 +16,7 @@ export type Thing<Setup, Found> = {
   module_id: string;
   engine: {name: string; version: string}; // 算法改了，版本要跟着改
   slots: Slot[];
-  // 一个问题的回答管哪几格：这几格里换了文件，就要重新问。[] 是换什么都还算数。没写的、返回 undefined 的，管所有的格。
+  // 一个问题的回答管哪几格：这几格里换了文件，就要重新问。[] 是换什么都还算数。没写的、返回 undefined 的、说了一个没有的格的，管所有的格。
   // 只看问题的编号，不看文件：重开应用以后，还没认就要用
   about?(ask: string): string[] | undefined;
   // 先认一遍，认不准的列成要问的。已经答了的照样列出来，用户还能改

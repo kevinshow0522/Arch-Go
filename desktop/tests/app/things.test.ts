@@ -14,6 +14,7 @@ import {startCalculator} from '../../src/local/calculator.ts';
 import type {Calculator} from '../../src/local/calculator.ts';
 import {extractFile} from '../../src/local/extract/index.ts';
 import {THINGS} from '../../src/things/index.ts';
+import type {Thing} from '../../src/things/thing.ts';
 import {double} from '../fixtures/things/double.ts';
 import {aloneModules, fixtures, skillRoot} from '../helpers.ts';
 import {until} from '../local/desk.ts';
@@ -21,6 +22,10 @@ import {computer} from './computer.ts';
 
 const own = path.resolve(import.meta.dirname, '../../modules');
 const ownModules = loadModules({moduleRoots: [own], skillRoots: [skillRoot]});
+
+// 像页面那样：问题是在哪一个回答里看到的，就把那时放着的文件带回去
+const shownIn = ({slots}: any) => Object.fromEntries(slots.map(({id, files}: any) =>
+  [id, files.map(({material_id, version}: any) => ({material_id, version}))]));
 
 async function alone(t: TestContext, options: Partial<HostOptions> = {}) {
   const pc = await computer(t, {modules: aloneModules, ...options});
@@ -41,6 +46,9 @@ async function alone(t: TestContext, options: Partial<HostOptions> = {}) {
       await pc.local('setThing', {project_id, slots: {数: await bring(project_id, [[name, content]])}});
       return project_id;
     },
+    // 答问题。seen 是看到问题的那个回答，不写就是现在这样
+    answer: async (project_id: string, answers: Record<string, string | null>, seen?: any) =>
+      pc.local('setThing', {project_id, answers, shown: shownIn(seen ?? await pc.local('readThing', {project_id}))}),
     // 存了几版
     versions: () => Number(pc.db.prepare('SELECT count(*) AS n FROM result_versions').get()!.n),
   };
@@ -62,7 +70,7 @@ test('从头走到尾：开始、放文件、答问题、算、看、导出。�
   const [ask] = (await double.look({数: [{...material, name: '', path: path.join(folder, '项目资料', '河湾小学.txt')}], 备注: []}, {})).asks;
   assert.deepEqual([put.found, put.asks, put.problem], [{count: 2, about: 1}, [{...ask, answer: null, earlier: false}], null]);
 
-  const answered = await pc.local('setThing', {project_id, answers: {约数: '不算'}});
+  const answered = await pc.answer(project_id, {约数: '不算'}, put);
   assert.deepEqual([answered.asks[0].answer, answered.answers, answered.slots], ['不算', {约数: '不算'}, put.slots]);
   assert.deepEqual(await pc.local('runThing', {project_id}), {version: 1});
 
@@ -106,14 +114,14 @@ test('认不准的没答完、要放的没放，不能开始算，说明缺哪�
 
   await pc.local('setThing', {project_id, slots: {数: await pc.bring(project_id, [['数.txt', '约4']])}});
   for (const answers of [{}, {约数: '随便'}, {约数: null}] as Record<string, string | null>[]) {
-    const {asks} = await pc.local('setThing', {project_id, answers});
+    const {asks} = await pc.answer(project_id, answers);
     assert.deepEqual([asks[0].answer, asks[0].earlier], [null, false], '不在选项里的不算答了');
     const open = await pc.refused('local', 'runThing', {project_id}, 'blocked');
     assert.match(open.message, /还没有选：“写着“约”的算不算？”/);
     assert.deepEqual(open.details, {slots: [], asks: ['约数']});
   }
   assert.equal(pc.versions(), 0);
-  await pc.local('setThing', {project_id, answers: {约数: '算'}});
+  await pc.answer(project_id, {约数: '算'});
   await pc.local('runThing', {project_id});
   assert.equal(pc.versions(), 1);
 });
@@ -149,7 +157,7 @@ test('名字：第一次放文件时用文件的名字；改过名字的、已�
 test('换一版再做：存成第 2 版，第 1 版照样能看、能导出；资料有了新版会说', async t => {
   const pc = await alone(t);
   const project_id = await pc.ready('3\n约4');
-  await pc.local('setThing', {project_id, answers: {约数: '算'}});
+  await pc.answer(project_id, {约数: '算'});
   await pc.local('runThing', {project_id});
   const [renewed] = await pc.bring(project_id, [['数.txt', '10']], '新版');
   assert.equal(renewed.version, 2);
@@ -208,7 +216,7 @@ test('还在核对文件的时候停下，说的也是停下了，不说文件�
 test('算到一半关掉应用：重开后这件事还在，没有半截结果', async t => {
   const pc = await alone(t);
   const project_id = await pc.ready('卡住');
-  await pc.local('setThing', {project_id, answers: {约数: '算'}});
+  await pc.answer(project_id, {约数: '算'});
   const cut = pc.refused('local', 'runThing', {project_id}, 'blocked');
   await sleep(200);
   const started = Date.now();
@@ -221,7 +229,8 @@ test('算到一半关掉应用：重开后这件事还在，没有半截结果',
   assert.equal((await pc.call('listAlone'))[0].project_id, project_id);
   assert.equal(pc.versions(), 0);
 
-  await pc.local('setThing', {project_id, slots: {数: await pc.bring(project_id, [['好的.txt', '约2']])}, answers: {约数: '算'}});
+  await pc.local('setThing', {project_id, slots: {数: await pc.bring(project_id, [['好的.txt', '约2']])}});
+  await pc.answer(project_id, {约数: '算'});
   await pc.restart();
   const looked = await pc.local('setThing', {project_id}); // 什么都不改，就是再认一遍
   assert.deepEqual([looked.found, looked.asks[0].answer], [{count: 1, about: 1}, '算']);
@@ -244,15 +253,15 @@ test('放进单独做的事里的资料也读文字；没读完就关了，重�
   assert.equal((await pc.local('searchPages', {project_id, query: '停车'})).hits.length, 1);
 });
 
-// 计算的进程照旧，只是记下认了几遍、算了几遍，各收到了哪些回答；change 改算出来的
-function counted(change = (run: any) => run) {
+// 计算的进程照旧，只是记下认了几遍、算了几遍，各收到了哪些回答；change 改算出来的，asking 改认出来的
+function counted(change = (run: any) => run, asking = (looked: any) => looked) {
   const calculator = startCalculator({script: path.join(fixtures, 'things', 'child.ts')});
   const done: string[] = [];
   const given: Json[] = [];
   const count = (name: 'look' | 'run') => async (...args: Parameters<Calculator['look']>): Promise<any> => {
     done.push(name);
     given.push(args[2]);
-    return name === 'run' ? change(await calculator.run(...args)) : calculator.look(...args);
+    return name === 'run' ? change(await calculator.run(...args)) : asking(await calculator.look(...args));
   };
   return {done, given, calculator: {...calculator, look: count('look'), run: count('run')}};
 }
@@ -261,7 +270,7 @@ test('认过的不再认；又换了文件，前一次认就不要了；认不�
   const {done, calculator} = counted();
   const pc = await alone(t, {calculator});
   const project_id = await pc.ready('约3');
-  await pc.local('setThing', {project_id, answers: {约数: '算'}});
+  await pc.answer(project_id, {约数: '算'});
   await pc.local('setThing', {project_id});
   await pc.local('runThing', {project_id});
   assert.deepEqual(done, ['look', 'look', 'run']);
@@ -286,7 +295,7 @@ test('给一份文件的回答不带到别的文件上：没问的不算选过�
   const {given, calculator} = counted();
   const pc = await alone(t, {calculator});
   const project_id = await pc.ready('约3', '一.txt');
-  await pc.local('setThing', {project_id, answers: {约数: '不算'}});
+  await pc.answer(project_id, {约数: '不算'});
   await pc.local('runThing', {project_id});
   const [first] = (await pc.local('readThing', {project_id})).slots[0].files.map(({material_id, version}: any) => ({material_id, version}));
   const [second, third] = await pc.bring(project_id, [['二.txt', '5'], ['三.txt', '约7']]);
@@ -301,7 +310,7 @@ test('给一份文件的回答不带到别的文件上：没问的不算选过�
   assert.deepEqual([asked(again), again.answers], [[[null, true, '不算']], {}], '上次选的当成建议');
   assert.deepEqual((await pc.refused('local', 'runThing', {project_id}, 'blocked')).details, {slots: [], asks: ['约数']});
   assert.equal(pc.versions(), 2);
-  await pc.local('setThing', {project_id, answers: {约数: '算'}});
+  await pc.answer(project_id, {约数: '算'});
   await pc.local('runThing', {project_id});
   assert.deepEqual(given.at(-1), {约数: '算'});
 
@@ -309,18 +318,91 @@ test('给一份文件的回答不带到别的文件上：没问的不算选过�
   assert.deepEqual([asked(back), back.answers], [[['不算', false, '算']], {约数: '不算'}], '还是当时给这一份选的');
   const both = await pc.local('setThing', {project_id, slots: {数: [first, third]}});
   assert.deepEqual(asked(both), [[null, true, '算']], '多放一份也要重新问，建议的是最后选的那个');
-  const turned = await pc.local('setThing', {project_id, slots: {数: [third, first]}, answers: {约数: '不算'}});
-  assert.deepEqual(asked(turned), [['不算', false, '算']]);
-  assert.deepEqual(asked(await pc.local('setThing', {project_id, slots: {数: [first, third]}})), [['不算', false, '算']], '次序换了还是那几份');
-  const cleared = await pc.local('setThing', {project_id, answers: {约数: null}});
+  assert.deepEqual(asked(await pc.answer(project_id, {约数: '不算'}, both)), [['不算', false, '算']]);
+  assert.deepEqual(asked(await pc.local('setThing', {project_id, slots: {数: [third, first]}})), [['不算', false, '算']], '次序换了还是那几份');
+  const cleared = await pc.answer(project_id, {约数: null});
   assert.deepEqual([asked(cleared), cleared.answers], [[[null, true, '算']], {}], '去掉的是现在这个，以前的还能当建议');
+});
+
+test('新文件还在认的时候，点了旧文件的问题：回答记给旧文件，新文件的要自己答', async t => {
+  const gate = Promise.withResolvers<void>();
+  let slow = false;
+  const {done, calculator} = counted(undefined, async looked => {
+    if (slow) await gate.promise;
+    return looked;
+  });
+  const pc = await alone(t, {calculator});
+  const project_id = await pc.ready('约3', '旧图.txt');
+  const seen = await pc.local('setThing', {project_id}); // 屏幕上还是旧图的问题
+  const [fresh] = await pc.bring(project_id, [['新图.txt', '约7']]);
+  slow = true;
+  const swapped = pc.local('setThing', {project_id, slots: {数: [fresh]}});
+  await until(() => done.length === 2);
+  const clicked = pc.answer(project_id, {约数: '不算'}, seen);
+  await until(() => String(pc.db.prepare('SELECT answers FROM alone_setups').get()!.answers).includes('不算'));
+  gate.resolve();
+  assert.deepEqual(asked(await swapped), [[null, false, '算']]);
+  const after = await clicked;
+  assert.deepEqual([after.slots[0].files[0].name, asked(after), after.answers], ['新图.txt', [[null, true, '不算']], {}]);
+  assert.deepEqual(done, ['look', 'look'], '新图不用再认一遍');
+  assert.deepEqual((await pc.refused('local', 'runThing', {project_id}, 'blocked')).details, {slots: [], asks: ['约数']});
+
+  await pc.answer(project_id, {约数: '算'}, after);
+  assert.deepEqual(asked(await pc.answer(project_id, {约数: null}, seen)), [['算', false, '算']], '去掉的是给旧图的，新图的还在');
+  const back = await pc.local('setThing', {project_id, ...{slots: shownIn(seen)}});
+  assert.deepEqual([asked(back), back.answers], [[[null, true, '算']], {}]);
+  await pc.answer(project_id, {约数: '不算'}, back);
+  assert.deepEqual((await pc.local('setThing', {project_id, slots: {数: [fresh]}})).answers, {约数: '算'}, '两份各记各的');
+});
+
+test('没说是看着哪几份文件答的，不收；原来答的不动', async t => {
+  const pc = await alone(t);
+  const project_id = await pc.ready('约3');
+  await pc.answer(project_id, {约数: '不算'});
+  for (const answers of [{约数: '算'}, {约数: null}]) await pc.refused('local', 'setThing', {project_id, answers}, 'invalid');
+  await pc.refused('local', 'setThing', {project_id, answers: {约数: '算'}, shown: {数: ['数.txt']}}, 'invalid');
+  assert.deepEqual((await pc.local('readThing', {project_id})).answers, {约数: '不算'});
+  assert.deepEqual((await pc.answer(project_id, {约数: '算'}, {slots: []})).answers, {约数: '不算'}, '没带上它管的那一格，就不算给现在这份的');
+});
+
+test('算法拿掉以后不收回答，以前给各份文件答的都留着', async t => {
+  const pc = await alone(t);
+  const project_id = await pc.ready('约3', '一.txt');
+  const first = await pc.answer(project_id, {约数: '不算'});
+  await pc.local('setThing', {project_id, slots: {数: await pc.bring(project_id, [['二.txt', '约5']])}});
+  const second = await pc.answer(project_id, {约数: '算'});
+  await pc.restart({things: []});
+  for (const answers of [{约数: '算'}, {约数: null}]) {
+    await pc.refused('local', 'setThing', {project_id, answers, shown: shownIn(second)}, 'blocked');
+  }
+  assert.deepEqual((await pc.local('readThing', {project_id})).answers, {}, '没有人认，就说不上算不算数');
+  await pc.restart();
+  assert.deepEqual((await pc.local('readThing', {project_id})).answers, {约数: '算'});
+  assert.deepEqual((await pc.local('setThing', {project_id, slots: shownIn(first)})).answers, {约数: '不算'});
+});
+
+test('问题和选项里的 ✔ 也换成 √ 再记；选项两头有空格的照样选得上', async t => {
+  const value = ' ✔ 墙 ';
+  const {given, calculator} = counted(undefined, looked => ({...looked,
+    asks: [{id: '图层: ', question: '✔ 是哪个图层？', why: '', options: [{value, label: '☑ 墙'}, {value: '✔ 墙', label: '别的'}], suggested: null}]}));
+  const pc = await alone(t, {calculator});
+  const project_id = await pc.ready('3');
+  const {asks} = await pc.answer(project_id, {'图层: ': value});
+  assert.equal(asks[0].answer, value);
+  await pc.local('runThing', {project_id});
+  assert.deepEqual(given.at(-1), {'图层: ': value}, '算的时候收到的是原样的');
+  assert.deepEqual((await pc.local('readThing', {project_id})).run.setup.choices,
+    [{id: '图层: ', question: '√ 是哪个图层？', value: ' √ 墙 ', label: '√ 墙'}]);
+  pc.screen.saveTo = path.join(pc.outside, '图层.xlsx');
+  await pc.local('exportThing', {project_id, version: 1});
+  assert.match((await extractFile(pc.screen.saveTo, '图层.xlsx')).pages[1]!.text, /当时选的\t√ 是哪个图层？ √ 墙\n/);
 });
 
 test('一个问题管哪几格由这件事说：管的没换就还算数，哪格都不管的一直算数，没说的管所有的格', async t => {
   const pc = await alone(t);
   const project_id = await pc.ready('约3');
   const [note, other] = await pc.bring(project_id, [['备注.txt', '甲'], ['另一份.txt', '约5']]);
-  await pc.local('setThing', {project_id, answers: {约数: '不算', 没问过的: '甲'}});
+  await pc.answer(project_id, {约数: '不算', 没问过的: '甲'});
   const answersWith = async (slots: Record<string, Json>) => (await pc.local('setThing', {project_id, slots})).answers;
   assert.deepEqual(await answersWith({备注: [note]}), {约数: '不算'}, '只管“数”这一格；不认识的管所有的格');
   assert.deepEqual(await answersWith({备注: []}), {约数: '不算', 没问过的: '甲'});
@@ -329,6 +411,11 @@ test('一个问题管哪几格由这件事说：管的没换就还算数，哪�
   await pc.restart({things: [silent]});
   assert.deepEqual((await pc.local('readThing', {project_id})).answers, {约数: '不算', 没问过的: '甲'}, '重开以后，还没认就分得清');
   assert.deepEqual(await answersWith({备注: [note]}), {});
+
+  await pc.restart({things: [{...double, about: () => ['数', '写错的']}]});
+  await pc.answer(project_id, {约数: '不算', 没问过的: '甲'});
+  assert.deepEqual(await answersWith({备注: []}), {约数: '不算', 没问过的: '甲'}, '这是以前没放备注时答的');
+  assert.deepEqual(await answersWith({备注: [other]}), {}, '说了一个没有的格，当成管所有的格');
 
   await pc.restart({things: [{...double, about: () => []}]});
   const kept = await pc.local('setThing', {project_id, slots: {数: [other]}});
@@ -420,7 +507,7 @@ test('几个改动一起来，一个都不丢', async t => {
   const project_id = await pc.open();
   const [numbers, note] = await pc.bring(project_id, [['数.txt', '约1'], ['备注.txt', '甲']]);
   await Promise.all([pc.ask('local', 'setThing', {project_id, slots: {数: [numbers]}}),
-    pc.ask('local', 'setThing', {project_id, slots: {备注: [note]}}), pc.ask('local', 'setThing', {project_id, answers: {约数: '算'}})]);
+    pc.ask('local', 'setThing', {project_id, slots: {备注: [note]}}), pc.ask('local', 'setThing', {project_id, answers: {约数: '算'}, shown: {数: [numbers]}})]);
   const now = await pc.local('readThing', {project_id});
   assert.deepEqual([now.slots.map((slot: any) => slot.files.length), now.answers], [[1, 1], {约数: '算'}]);
 });
@@ -514,6 +601,14 @@ test('人改过的一版也能看，只是没有图；不能当成算出来的�
   assert.deepEqual(await pc.local('runThing', {project_id}), {version: 3});
 });
 
+// about 说到的、却没有的格。问题的编号只有认了才知道，这里拿它写法里出现的每段文字去问一遍；
+// 编号写在别处的（例如另外一张对照表），这样查不到，由那件事自己的测试来查
+function missingSlots({about, slots}: Thing<any, any>): string[] {
+  const words = [...String(about).matchAll(/(['"`])(.*?)\1/g)].map(([, , word]) => word!);
+  const named = [...words, '没有这个问题'].flatMap(ask => about?.(ask) ?? []);
+  return named.filter(id => !slots.some(slot => slot.id === id));
+}
+
 // ── 十个板块有什么 ──────────────────────────────────
 
 test('十个板块照定稿的次序；有模块、会算的才算接入，不手写', async t => {
@@ -537,6 +632,13 @@ test('十个板块照定稿的次序；有模块、会算的才算接入，不�
   await pc.refused('local', 'listThings', {board: '没有'}, 'invalid');
 });
 
+test('about 里写错的格查得出来', () => {
+  assert.deepEqual(missingSlots(double), []);
+  assert.deepEqual(missingSlots({...double, about: undefined}), []);
+  assert.deepEqual(missingSlots({...double, about: ask => ask === '约数' ? ['数', '书'] : undefined}), ['书']);
+  assert.deepEqual(missingSlots({...double, about: ask => ask.startsWith('房间:') ? ['备住'] : ['数']}).filter(id => id !== '数'), ['备住']);
+});
+
 test('目录、模块和会算的事对得上', () => {
   const modules = new Map(ownModules.list().map(item => [item.id, item]));
   for (const {board, things} of CATALOG) {
@@ -549,7 +651,9 @@ test('目录、模块和会算的事对得上', () => {
     }
   }
   const listed = CATALOG.flatMap(item => item.things).map(item => item.module_id);
-  for (const {module_id, engine, slots} of THINGS) {
+  for (const thing of THINGS) {
+    const {module_id, engine, slots} = thing;
+    assert.deepEqual(missingSlots(thing), [], `${module_id} 的 about 说了没有的格`);
     assert.ok(listed.includes(module_id), module_id);
     assert.deepEqual(modules.get(module_id)?.engines, ['本机']);
     assert.ok(engine.name && engine.version);

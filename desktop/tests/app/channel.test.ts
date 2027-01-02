@@ -114,7 +114,7 @@ test('返回值和报错里没有凭证、令牌、堆栈和本机绝对路径�
   await ask('listThings');
   await ask('setThing', {...own, slots: {数: [bad]}});
   await ask('runThing', own);
-  await ask('setThing', {...own, slots: {数: [good]}, answers: {约数: '算'}});
+  await ask('setThing', {...own, slots: {数: [good]}, answers: {约数: '算'}, shown: {数: [good]}});
   assert.deepEqual((await ask('runThing', own) as any).value, {version: 1});
   await ask('stopThing', own);
   await ask('readThing', own);
